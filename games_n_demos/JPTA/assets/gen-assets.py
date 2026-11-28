@@ -12,8 +12,11 @@
 #	                                                    by DMA when needed
 #	                the enemies, power ups and digits   loaded by DMA at the
 #	                from KakaduEnemies.png at 5 bpp     start to KAKADU_RAM
-#	  level.h     the two background maps (see tmx2bg.py), the tile palette
-#	              and the collision tables
+#	                the two background maps (see        loaded by DMA at the
+#	                tmx2bg.py), one byte a tile         start to the program's
+#	                                                    level_bg0 / level_bg1
+#	  level.h     where the maps are in flash, the tile palette and the
+#	              collision tables
 #	  john.h      John's frames: flash address, size and palette
 #	  kakadu.h    the enemy and power up frames: where they are and their size
 #
@@ -37,10 +40,6 @@ TILESET1 = 0xc000
 FIRST_SPRITE_TILE = 448			# tiles from here on are John's
 SPRITE_RAM = TILESET1 + (FIRST_SPRITE_TILE - 256) // 16 * 16 * 64
 STRIDES = {256: 0, 128: 1, 64: 2, 32: 3}	# map width -> layer stride code
-
-def words(data):
-	"""Bytes to little endian words: the hardware takes the even byte from bits 7:0."""
-	return [data[i] | (data[i + 1] << 8) for i in range(0, len(data), 2)]
 
 def c_array(name, values, per_line=16, ctype="unsigned short"):
 	s = "static const %s %s[%d] = {\n" % (ctype, name, len(values))
@@ -305,8 +304,13 @@ for v in john_data:
 kak_offset = len(bundle)
 for v in kak_data:
 	bundle += bytes((v & 0xff, v >> 8))
+map_offset = len(bundle)
+bundle += bg[0] + bg[1]
 with open("bundle.bin", "wb") as f:
 	f.write(bundle)
+
+def flash_word(offset):
+	return FLASH_IMAGE_WORD + (BUNDLE_OFFSET + offset) // 2
 
 with open("level.h", "w") as f:
 	f.write("/* level.h: generated from level1.tmx by gen-assets.py, do not edit */\n\n")
@@ -315,11 +319,15 @@ with open("level.h", "w") as f:
 	f.write("#define LEVEL_STRIDE\t%d\t/* layer stride code for LEVEL_W */\n" % STRIDES[w])
 	f.write("#define TILESET0\t0x%04x\t/* word address of tiles 0-255 */\n" % TILESET0)
 	f.write("#define TILESET1\t0x%04x\t/* word address of tiles 256-511 */\n\n" % TILESET1)
+	f.write("/* The two background maps, one byte per tile, row by row, 0xff where the\n")
+	f.write(" * other background has the tile: LEVEL_MAP_WORDS words each in flash at\n")
+	f.write(" * LEVEL_FLASH0 and LEVEL_FLASH1 (word addresses), for the program to\n")
+	f.write(" * copy to memory by DMA */\n")
+	f.write("#define LEVEL_FLASH0\t0x%xUL\n" % flash_word(map_offset))
+	f.write("#define LEVEL_FLASH1\t0x%xUL\n" % flash_word(map_offset + w * h))
+	f.write("#define LEVEL_MAP_WORDS\t%d\n\n" % (w * h // 2))
 	f.write("/* 0xRGB, 4 bits a channel */\n")
 	f.write(c_array("tiles_palette", rgb444(tiles, 16)))
-	f.write("\n/* One byte per tile, row by row, 0xff where the other background has the tile */\n")
-	f.write(c_array("level_bg0", words(bg[0])))
-	f.write(c_array("level_bg1", words(bg[1])))
 	f.write("\n/* Collision, for tiles 0-511: bit (y * 4 + x) is set where the 4x4 pixel\n")
 	f.write(" * block x, y of the tile is solid */\n")
 	f.write(c_array("tile_solid", tile_mask))
@@ -331,7 +339,7 @@ with open("john.h", "w") as f:
 	f.write("/* john.h: generated from JohnSprites.png by gen-assets.py, do not edit */\n\n")
 	f.write("/* Frames of JOHN_W x JOHN_H pixels at 5 bpp, JOHN_WORDS words a row,\n")
 	f.write(" * one after another in flash from JOHN_FLASH (a word address) */\n")
-	f.write("#define JOHN_FLASH\t0x%xUL\n" % (FLASH_IMAGE_WORD + (BUNDLE_OFFSET + john_offset) // 2))
+	f.write("#define JOHN_FLASH\t0x%xUL\n" % flash_word(john_offset))
 	f.write("#define JOHN_W\t\t%d\n" % JOHN_W)
 	f.write("#define JOHN_H\t\t%d\n" % JOHN_H)
 	f.write("#define JOHN_WORDS\t%d\n" % JOHN_WORDS)
@@ -358,7 +366,7 @@ with open("kakadu.h", "w") as f:
 	f.write("/* kakadu.h: generated from KakaduEnemies.png by gen-assets.py, do not edit */\n\n")
 	f.write("/* The frames, at 5 bpp in rows 64 words apart: copy KAKADU_WORDS words\n")
 	f.write(" * from flash at KAKADU_FLASH to KAKADU_RAM (word addresses) */\n")
-	f.write("#define KAKADU_FLASH\t0x%xUL\n" % (FLASH_IMAGE_WORD + (BUNDLE_OFFSET + kak_offset) // 2))
+	f.write("#define KAKADU_FLASH\t0x%xUL\n" % flash_word(kak_offset))
 	f.write("#define KAKADU_RAM\t0x%04x\n" % KAKADU_RAM)
 	f.write("#define KAKADU_WORDS\t%d\n\n" % len(kak_data))
 	f.write("struct kframe {\n\tunsigned short addr;\t/* word address of the top left corner */\n")

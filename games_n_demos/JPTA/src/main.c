@@ -10,6 +10,11 @@
  * other has the tile. To keep the picture together the two layers always
  * get the same scroll position, written to both in the same vertical blank.
  *
+ * The maps (128x32 tiles, 4K bytes each) are in flash with the rest of the
+ * asset bundle and are copied by DMA at the start to level_bg0 and
+ * level_bg1, in the program's memory, where the layers show them from and
+ * the collision tests read them.
+ *
  * Video memory (word addresses): tiles 0-255 at 0x8000 and tiles 256-511
  * at 0xc000, copied there from the asset bundle by the boot loader. That
  * fills it, except for the unused tiles 448-511 (SPRITE_RAM), so John's
@@ -75,6 +80,10 @@ static void flash_copy(unsigned long from, unsigned short to, unsigned short wor
 		__sleep();
 }
 
+/* The level's two background maps, copied from flash at the start */
+static unsigned short level_bg0[LEVEL_MAP_WORDS];
+static unsigned short level_bg1[LEVEL_MAP_WORDS];
+
 /*
  * Background layers. The registers start at 0x5d00 (layer 0) and 0x5d05
  * (layer 1): control, X, Y, tile map address, tile set address.
@@ -86,8 +95,17 @@ static void flash_copy(unsigned long from, unsigned short to, unsigned short wor
 static unsigned short layer_reg[2][5];	/* written at the next vblank */
 
 /*
- * A layer's Y register can't be negative, so the map is started a whole row
- * early (above the top of the screen) and Y moved down by a row to match.
+ * The layer reads a row of tiles from the map address plus the row and the
+ * column of X, and goes on from there one byte a tile. Only that first
+ * column wraps around within the row, so a column past the end of a row
+ * would be read from the start of the next row (the emulator wraps each
+ * one instead). To keep every column on the screen inside its row on both,
+ * the camera's whole 32 pixels (two tiles, a word of the map) move the map
+ * address and X keeps only the rest, plus a word's worth so that the start
+ * is never left of the map: then X is always small and nothing wraps.
+ *
+ * Y can't be negative, so the map is started a whole row early (above the
+ * top of the screen) and Y moved down by a row to match.
  */
 static void set_layer(short layer, const unsigned short* map, unsigned short tileset,
 		      short x, short y)
@@ -96,9 +114,9 @@ static void set_layer(short layer, const unsigned short* map, unsigned short til
 	short k = (BG_TOP + 15) / 16;		/* rows to start early */
 
 	r[0] = BG_ENABLE | BG_PAL(0) | BG_STRIDE(LEVEL_STRIDE);
-	r[1] = (x + 16 - BG_LEFT) & 0x3ff;
+	r[1] = (x & 31) + 32 + 16 - BG_LEFT;
 	r[2] = y + k * 16 - BG_TOP;
-	r[3] = WORD_ADDR(map) - k * (LEVEL_W / 2);
+	r[3] = WORD_ADDR(map) - k * (LEVEL_W / 2) + (x >> 5) - 1;
 	r[4] = tileset;
 }
 
@@ -266,6 +284,12 @@ static short approach(short v, short target)
 
 static const unsigned char* const map0 = (const unsigned char*)level_bg0;
 static const unsigned char* const map1 = (const unsigned char*)level_bg1;
+
+static void load_level(void)
+{
+	flash_copy(LEVEL_FLASH0, WORD_ADDR(level_bg0), LEVEL_MAP_WORDS);
+	flash_copy(LEVEL_FLASH1, WORD_ADDR(level_bg1), LEVEL_MAP_WORDS);
+}
 
 /* The tile (0-511) in a map cell */
 static short tile_at(short px, short py)
@@ -530,6 +554,7 @@ int main(void)
 	global_interrupt_enable();
 
 	flash_copy(KAKADU_FLASH, KAKADU_RAM, KAKADU_WORDS);
+	load_level();
 	john_start();
 	actors_start();
 
