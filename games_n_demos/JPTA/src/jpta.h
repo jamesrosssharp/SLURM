@@ -56,7 +56,7 @@ void john_start(void);
 
 /* actors.c */
 void actors_start(void);
-void actors_update(void);			/* move them, and meet John */
+void actors_update(short cam_x, short cam_y);	/* move those near the screen, and meet John */
 void actors_shoot(short x, short y, short dir);	/* a shot from x, y, going left (-1) or right (1) */
 void actors_draw(short cam_x, short cam_y);
 void hud_draw(void);
