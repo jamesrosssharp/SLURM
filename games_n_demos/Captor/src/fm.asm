@@ -5,30 +5,42 @@
 // the song and the envelopes) then fm_mix, which renders 256 samples of
 // every voice into fm_mixbuf and copies them into the half just played.
 //
-// A voice (struct fm_voice, sound.h), all 16 bit:
+// A voice is two operators as on the OPL2: a modulator, with feedback, and
+// a carrier, each with a waveform of 256 steps (a phase's top byte picks
+// the step). struct fm_voice (sound.c), all 16 bit:
 //
-//	 0 mph	modulator phase (noise: the random value)
+//	 0 mph	modulator phase
 //	 2 minc	modulator phase increment
-//	 4 cph	carrier phase (noise: a new random value each time it wraps)
+//	 4 cph	carrier phase
 //	 6 cinc	carrier phase increment
-//	 8 mlev	modulator level: 32767 is an index of 2 pi
-//	10 env	carrier level, moved by denv each sample
-//	12 denv
-//	14 mode	0 off, 1 FM, 2 noise
+//	 8 mlev	modulator level ...
+//	10 dmlev ... moved by this each 4 samples
+//	12 clev	carrier level ...
+//	14 dclev ... and its change
+//	16 h1	the modulator's last output ...
+//	18 h2	... and the one before
+//	20 fbf	feedback: (h1 + h2) * fbf / 65536 * fbg is added to the
+//	22 fbg	modulator's phase
+//	24 mwave modulator waveform (address)
+//	26 cwave carrier waveform
+//	28 mode	0 off, 1 FM, 2 additive
 //
-// FM sample:	m = sin(mph) * mlev / 65536 * 4
-//		out = sin(cph + m) * env / 65536
+// FM:		h = wave_m(mph + feedback) * mlev / 65536
+//		out = wave_c(cph + 16 h) * clev / 65536
+// additive:	out = h + wave_c(cph) * clev / 65536
 //
-// The sine table has 256 steps; a phase's top byte picks the step.
+// In fm_mix r13 - r15 are free for the voices: the stack pointer and the
+// link registers wait in x120 - x122 (the C compiler does not use the
+// extended registers).
 
 	.section text
 
 AUDIO_RIGHT_PTR	equ	0x3402
 AUDIO_LEFT_RAM	equ	0x3000
 AUDIO_RIGHT_RAM	equ	0x3200
-VOICE_SIZE	equ	16
-LCG_MUL		equ	25173
-LCG_ADD		equ	13849
+VOICE_SIZE	equ	32
+FM_GAIN		equ	2
+FM_CLAMP	equ	16383		// 32767 / FM_GAIN
 
 audio_handler:
 	sub	r13, 26
@@ -68,126 +80,284 @@ audio_handler:
 	add	r13, 26
 	iret
 
-// Render all the voices and copy them to the audio core. Clobbers r1 - r12.
+// Render all the voices and copy them to the audio core. Clobbers r1 - r12
+// and x120 - x127.
 fm_mix:
-	mov	r12, 256		// umulu by 256: the top byte of a phase
+	mov	x120, r13
+	mov	x121, r14
+	mov	x122, r15
+	mov	r12, 512		// umulu by 512: a phase's top byte, x 2
 	mov	r10, fm_voices
-	st	[fm_vp], r10
+	mov	x123, r10		// the voice
 	ld	r10, [fm_n_voices]
-	st	[fm_vleft], r10
+	mov	x124, r10		// voices left
 
 fm_mix.voice:
-	ld	r10, [fm_vp]
-	ld	r9, [r10, 14]
-	cmp	r9, 1
-	bz	fm_mix.fm
-	cmp	r9, 2
-	bz	fm_mix.noise
-	ba	fm_mix.next
+	mov	r10, x123
+	ld	r9, [r10, 28]
+	cmp	r9, 0
+	bz	fm_mix.next
 
-fm_mix.fm:
 	ld	r2, [r10, 0]
 	ld	r3, [r10, 2]
 	ld	r4, [r10, 4]
 	ld	r5, [r10, 6]
 	ld	r6, [r10, 8]
-	ld	r7, [r10, 10]
-	ld	r8, [r10, 12]
+	ld	r7, [r10, 12]
+	ld	r8, [r10, 16]
+	ld	r11, [r10, 18]
+	ld	r13, [r10, 20]
+	ld	r14, [r10, 24]
+	ld	r15, [r10, 26]
+	ld	r1, [r10, 22]
+	mov	x125, r1		// fbg
+	ld	r1, [r10, 10]
+	mov	x126, r1		// dmlev
+	ld	r1, [r10, 14]
+	mov	x127, r1		// dclev
 	mov	r1, fm_mixbuf
-	mov	r11, 256
+	cmp	r9, 1
+	bz	fm_mix.fm
+	ba	fm_mix.add
 
-fm_mix.fm_loop:
-	add	r2, r3			// modulator
-	mov	r9, r2
-	umulu	r9, r12
-	add	r9, r9
-	ld	r9, [r9, fm_sine]
-	mulu	r9, r6
-	add	r9, r9
-	add	r9, r9
+// Each pass does 4 samples. h1 and h2 swap places from one sample to the
+// next: the newest output goes over the older one.
+fm_mix.fm:
+	add	r2, r3			// modulator phase, plus the feedback
+	mov	r9, r8
+	add	r9, r11
+	mulu	r9, r13
+	mul	r9, x125
+	add	r9, r2
+	umulu	r9, r12			// the step's byte offset
+	add	r9, r14
+	ld	r9, [r9, 0]
+	mulu	r9, r6			// h: the modulator's output
+	mov	r11, r9
+	mul	r9, 16			// 4 cycles of phase at full level
 	add	r4, r5			// carrier
 	add	r9, r4
 	umulu	r9, r12
-	add	r9, r9
-	ld	r9, [r9, fm_sine]
+	add	r9, r15
+	ld	r9, [r9, 0]
 	mulu	r9, r7
-	add	r7, r8
 	ld	r10, [r1, 0]		// mix
 	add	r10, r9
 	st	[r1, 0], r10
-	add	r1, 2
-	sub	r11, 1
-	bnz	fm_mix.fm_loop
-
-	ld	r10, [fm_vp]
-	st	[r10, 0], r2
-	st	[r10, 4], r4
-	st	[r10, 10], r7
-	ba	fm_mix.next
-
-fm_mix.noise:
-	ld	r2, [r10, 0]
-	ld	r4, [r10, 4]
-	ld	r5, [r10, 6]
-	ld	r7, [r10, 10]
-	ld	r8, [r10, 12]
-	mov	r3, LCG_MUL
-	mov	r6, LCG_ADD
-	mov	r1, fm_mixbuf
-	mov	r11, 256
-
-fm_mix.noise_loop:
-	add	r4, r5
-	bnc	fm_mix.noise_hold
-	mul	r2, r3			// a new random value
-	add	r2, r6
-fm_mix.noise_hold:
-	mov	r9, r2
+	add	r2, r3			// modulator phase, plus the feedback
+	mov	r9, r8
+	add	r9, r11
+	mulu	r9, r13
+	mul	r9, x125
+	add	r9, r2
+	umulu	r9, r12			// the step's byte offset
+	add	r9, r14
+	ld	r9, [r9, 0]
+	mulu	r9, r6			// h: the modulator's output
+	mov	r8, r9
+	mul	r9, 16			// 4 cycles of phase at full level
+	add	r4, r5			// carrier
+	add	r9, r4
+	umulu	r9, r12
+	add	r9, r15
+	ld	r9, [r9, 0]
 	mulu	r9, r7
-	add	r7, r8
+	ld	r10, [r1, 2]		// mix
+	add	r10, r9
+	st	[r1, 2], r10
+	add	r2, r3			// modulator phase, plus the feedback
+	mov	r9, r8
+	add	r9, r11
+	mulu	r9, r13
+	mul	r9, x125
+	add	r9, r2
+	umulu	r9, r12			// the step's byte offset
+	add	r9, r14
+	ld	r9, [r9, 0]
+	mulu	r9, r6			// h: the modulator's output
+	mov	r11, r9
+	mul	r9, 16			// 4 cycles of phase at full level
+	add	r4, r5			// carrier
+	add	r9, r4
+	umulu	r9, r12
+	add	r9, r15
+	ld	r9, [r9, 0]
+	mulu	r9, r7
+	ld	r10, [r1, 4]		// mix
+	add	r10, r9
+	st	[r1, 4], r10
+	add	r2, r3			// modulator phase, plus the feedback
+	mov	r9, r8
+	add	r9, r11
+	mulu	r9, r13
+	mul	r9, x125
+	add	r9, r2
+	umulu	r9, r12			// the step's byte offset
+	add	r9, r14
+	ld	r9, [r9, 0]
+	mulu	r9, r6			// h: the modulator's output
+	mov	r8, r9
+	mul	r9, 16			// 4 cycles of phase at full level
+	add	r4, r5			// carrier
+	add	r9, r4
+	umulu	r9, r12
+	add	r9, r15
+	ld	r9, [r9, 0]
+	mulu	r9, r7
+	ld	r10, [r1, 6]		// mix
+	add	r10, r9
+	st	[r1, 6], r10
+	add	r6, x126
+	add	r7, x127
+	add	r1, 8
+	cmp	r1, fm_mixbuf + 512
+	bnz	fm_mix.fm
+	ba	fm_mix.store
+
+fm_mix.add:
+	add	r2, r3			// modulator, as for FM
+	mov	r9, r8
+	add	r9, r11
+	mulu	r9, r13
+	mul	r9, x125
+	add	r9, r2
+	umulu	r9, r12
+	add	r9, r14
+	ld	r9, [r9, 0]
+	mulu	r9, r6
+	mov	r11, r9
+	add	r4, r5			// carrier, on its own
+	mov	r10, r4
+	umulu	r10, r12
+	add	r10, r15
+	ld	r10, [r10, 0]
+	mulu	r10, r7
+	add	r9, r10			// both are heard
 	ld	r10, [r1, 0]
 	add	r10, r9
 	st	[r1, 0], r10
-	add	r1, 2
-	sub	r11, 1
-	bnz	fm_mix.noise_loop
+	add	r2, r3			// modulator, as for FM
+	mov	r9, r8
+	add	r9, r11
+	mulu	r9, r13
+	mul	r9, x125
+	add	r9, r2
+	umulu	r9, r12
+	add	r9, r14
+	ld	r9, [r9, 0]
+	mulu	r9, r6
+	mov	r8, r9
+	add	r4, r5			// carrier, on its own
+	mov	r10, r4
+	umulu	r10, r12
+	add	r10, r15
+	ld	r10, [r10, 0]
+	mulu	r10, r7
+	add	r9, r10			// both are heard
+	ld	r10, [r1, 2]
+	add	r10, r9
+	st	[r1, 2], r10
+	add	r2, r3			// modulator, as for FM
+	mov	r9, r8
+	add	r9, r11
+	mulu	r9, r13
+	mul	r9, x125
+	add	r9, r2
+	umulu	r9, r12
+	add	r9, r14
+	ld	r9, [r9, 0]
+	mulu	r9, r6
+	mov	r11, r9
+	add	r4, r5			// carrier, on its own
+	mov	r10, r4
+	umulu	r10, r12
+	add	r10, r15
+	ld	r10, [r10, 0]
+	mulu	r10, r7
+	add	r9, r10			// both are heard
+	ld	r10, [r1, 4]
+	add	r10, r9
+	st	[r1, 4], r10
+	add	r2, r3			// modulator, as for FM
+	mov	r9, r8
+	add	r9, r11
+	mulu	r9, r13
+	mul	r9, x125
+	add	r9, r2
+	umulu	r9, r12
+	add	r9, r14
+	ld	r9, [r9, 0]
+	mulu	r9, r6
+	mov	r8, r9
+	add	r4, r5			// carrier, on its own
+	mov	r10, r4
+	umulu	r10, r12
+	add	r10, r15
+	ld	r10, [r10, 0]
+	mulu	r10, r7
+	add	r9, r10			// both are heard
+	ld	r10, [r1, 6]
+	add	r10, r9
+	st	[r1, 6], r10
+	add	r6, x126
+	add	r7, x127
+	add	r1, 8
+	cmp	r1, fm_mixbuf + 512
+	bnz	fm_mix.add
 
-	ld	r10, [fm_vp]
+fm_mix.store:
+	mov	r10, x123
 	st	[r10, 0], r2
 	st	[r10, 4], r4
-	st	[r10, 10], r7
+	st	[r10, 8], r6
+	st	[r10, 12], r7
+	st	[r10, 16], r8
+	st	[r10, 18], r11
 
 fm_mix.next:
-	ld	r10, [fm_vp]
+	mov	r10, x123
 	add	r10, VOICE_SIZE
-	st	[fm_vp], r10
-	ld	r10, [fm_vleft]
+	mov	x123, r10
+	mov	r10, x124
 	sub	r10, 1
-	st	[fm_vleft], r10
+	mov	x124, r10
 	bnz	fm_mix.voice
 
 	// Copy to the half of the buffer the audio core is not playing,
-	// emptying the mix buffer for next time
+	// emptying the mix buffer for next time. The voices cannot overflow
+	// the mix (each is at most FM_CMAX / 2), but the patches leave a lot
+	// of room: the copy is FM_GAIN times louder, clamped rather than
+	// wrapping round if it gets too loud.
 	in	r2, [r0, AUDIO_RIGHT_PTR]
 	and	r2, 0x100
 	xor	r2, 0x100
 	mov	r1, fm_mixbuf
 	mov	r11, 256
+	mov	r12, FM_CLAMP
+	mov	r13, -FM_CLAMP
 fm_mix.out:
 	ld	r9, [r1, 0]
 	st	[r1, 0], r0
+	cmp	r9, r12
+	ble	fm_mix.not_high
+	mov	r9, r12
+fm_mix.not_high:
+	cmp	r9, r13
+	bge	fm_mix.not_low
+	mov	r9, r13
+fm_mix.not_low:
+	mul	r9, FM_GAIN
 	out	[r2, AUDIO_LEFT_RAM], r9
 	out	[r2, AUDIO_RIGHT_RAM], r9
 	add	r1, 2
 	add	r2, 1
 	sub	r11, 1
 	bnz	fm_mix.out
-	ret
 
-fm_vp:
-	dw	0
-fm_vleft:
-	dw	0
+	mov	r13, x120
+	mov	r14, x121
+	mov	r15, x122
+	ret
 
 	.section hidata
 

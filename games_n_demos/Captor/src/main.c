@@ -3,7 +3,6 @@
  *
  * Controls: the d-pad flies the plane, A fires, B makes an evasive roll.
  * Press A on the title screen to start; left alone, the title runs a demo.
- * Left and right on the title screen choose the music.
  */
 
 #include <game_io.h>

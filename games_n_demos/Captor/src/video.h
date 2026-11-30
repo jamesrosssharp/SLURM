@@ -24,6 +24,10 @@ void video_init(void);
 /* Copy the finished frame to the hardware: call at the start of vblank */
 void video_vblank(void);
 
+/* Fade the whole screen towards black, or white: level 0 (as it is) to 15
+ * (all black or white). Shown from the next vblank. */
+void video_fade(short level, short white);
+
 /* Sprites, in screen coordinates. Drawn in order: later ones on top. */
 void sprite_begin(void);
 void sprite_draw(const struct sprite_frame* f, short x, short y, short pal);

@@ -15,7 +15,7 @@
 #	  frames.h      sprite frames (parts lists and hit boxes)
 #	  spawns.h      positions on the map for ground and sea targets
 #	  assets.asm    palettes and the tile map buffers (legacy slurmasm)
-#	  songs.h       the music's tables (fmsongs.py turns the MIDI files in
+#	  songs.h       the music's tables (fmsongs.py turns the tracker songs in
 #	                songs/ into the event streams at the end of the bundle)
 #
 #	Flash and memory layout: the flash image holds the program at offset 0
