@@ -1,0 +1,300 @@
+/*
+ * music.c: the song and the sample reads of the title music (music.h).
+ *
+ * Each audio interrupt, music.asm mixes the block from a buffer per
+ * channel, then calls music_block(), which moves each channel's place in
+ * its sample on (round its loop, or to its end), follows the song's events
+ * that are due, and queues a flash read per channel sounding: the bytes the
+ * next block will play, into the channel's buffer. The reads go one after
+ * another, each started by the flash interrupt of the one before
+ * (flash_handler, music.asm); they take a few ms, well inside the block.
+ *
+ * The song's events (18K or so) don't fit in memory either: they are read
+ * through a buffer of two halves. Moving on into one half, the player
+ * queues a read of the next part of the song into the other, which it has
+ * finished with; that is done long before the player gets to it.
+ */
+
+#include <game_io.h>
+#include "music.h"
+#include "song.h"
+
+#define HIDATA		__attribute__((section(".hidata")))
+
+#define SPI_FLASH_ADDR_LO	0x4000
+#define SPI_FLASH_ADDR_HI	0x4001
+#define SPI_FLASH_CMD		0x4002
+#define SPI_FLASH_DMA_ADDR	0x4005
+#define SPI_FLASH_DMA_COUNT	0x4006
+
+#define AUDIO_LEFT_RAM	0x3000
+#define AUDIO_RIGHT_RAM	0x3200
+#define AUDIO_CONTROL	0x3400
+#define INT_ENABLE	0x7000
+#define INT_CLEAR	0x7001		/* write 1s: pending interrupts taken */
+#define INT_PENDING	0x7002
+#define INT_AUDIO	4
+#define INT_FLASH	8
+
+#define BUF_BYTES	MUSIC_PAD	/* more than a block reads */
+#define EV_HALF		256		/* bytes in each half of the events' buffer */
+
+#define WORD_ADDR(p)	((unsigned short)(p) >> 1)
+
+void flash_copy(unsigned long from, unsigned short to, unsigned short words);	/* main.c */
+
+/* music.asm mixes these: see the offsets there */
+struct mix_chan {
+	unsigned char* ptr;		/* the next sample byte */
+	unsigned short frac;		/* and the fraction of the way to the one after */
+	unsigned short step_frac, step_int;	/* bytes a sample, 16.16 */
+	short vol;			/* 0 - 63 */
+	short active;
+};
+struct mix_chan mix_chans[MUSIC_CHANNELS];
+const short mix_n_chans = MUSIC_CHANNELS;
+
+/* the flash reads for the next block: flash_handler (music.asm) starts
+ * each after the one before */
+struct dma {
+	unsigned short lo, hi, dest, count;
+};
+struct dma dma_q[MUSIC_CHANNELS + 2];	/* the channels, and the events' */
+volatile short dma_n, dma_i;		/* reads queued, and the one going */
+volatile short dma_busy;
+unsigned short music_overruns;		/* reads not done in time */
+
+static struct chan {
+	const struct music_sample* s;
+	unsigned long pos;		/* sample byte for the next block */
+	unsigned long fetched;		/* sample byte at the start of the buffer */
+} chans[MUSIC_CHANNELS];
+
+static unsigned char bufs[MUSIC_CHANNELS][BUF_BYTES] HIDATA __attribute__((aligned(2)));
+static unsigned char evbuf[2 * EV_HALF] HIDATA __attribute__((aligned(2)));
+static unsigned short ev_i;		/* the next byte in evbuf */
+static unsigned short ev_next;		/* the song's byte to read into the next half */
+static unsigned char ev_wait;
+static volatile short playing;
+
+/* start a read */
+static void dma_start(const struct dma* d)
+{
+	__out(SPI_FLASH_ADDR_LO, d->lo);
+	__out(SPI_FLASH_ADDR_HI, d->hi);
+	__out(SPI_FLASH_DMA_ADDR, d->dest);
+	__out(SPI_FLASH_DMA_COUNT, d->count);
+	__out(SPI_FLASH_CMD, 1);
+}
+
+/* a read, taken over from flash_handler while the interrupts are off: wait
+ * until it's done, and leave no flash interrupt pending */
+static void dma_wait(void)
+{
+	while (!(__in(INT_PENDING) & INT_FLASH))
+		;
+	__out(INT_CLEAR, INT_FLASH);
+}
+
+static void queue(unsigned long flash, unsigned short dest, unsigned short words)
+{
+	struct dma* d = &dma_q[dma_n++];
+	d->lo = (unsigned short)flash;
+	d->hi = flash >> 16;
+	d->dest = dest;
+	d->count = words - 1;
+}
+
+/* a half of the events' buffer, from the song's byte 'from' */
+static void queue_events(short half, unsigned short from)
+{
+	queue(MUSIC_FLASH + (from >> 1), WORD_ADDR(evbuf + half * EV_HALF), EV_HALF / 2);
+}
+
+static unsigned char ev_byte(void)
+{
+	unsigned char b = evbuf[ev_i];
+
+	ev_i = (ev_i + 1) & (2 * EV_HALF - 1);
+	if (!(ev_i & (EV_HALF - 1)))
+	{
+		/* into the other half: the one left gets the next part */
+		queue_events(ev_i ? 0 : 1, ev_next);
+		ev_next += EV_HALF;
+	}
+	return b;
+}
+
+static void note_on(short c, unsigned long offset)
+{
+	unsigned char s = ev_byte();
+	unsigned short step = ev_byte();	/* 2.14 */
+
+	step |= ev_byte() << 8;
+	chans[c].s = &MUSIC_SAMPLE[s];
+	chans[c].pos = offset;
+	mix_chans[c].frac = 0;
+	mix_chans[c].step_int = step >> 14;
+	mix_chans[c].step_frac = step << 2;
+	mix_chans[c].vol = ev_byte();
+	mix_chans[c].active = 1;
+}
+
+static void follow_song(void)
+{
+	if (ev_wait && --ev_wait)
+		return;
+	while (!ev_wait)
+	{
+		unsigned char e = ev_byte();
+		unsigned char c = e & 15;
+
+		if (e == 0)
+		{
+			/* round again, from the start of the song in the next block */
+			ev_i = 0;
+			ev_next = 2 * EV_HALF;
+			queue_events(0, 0);
+			queue_events(1, EV_HALF);
+			ev_wait = 1;
+		}
+		else if (e < 0x80)
+			ev_wait = e;
+		else if (e < 0x90)
+			note_on(c, 0);
+		else if (e < 0xa0)
+			mix_chans[c].vol = ev_byte();
+		else if (e < 0xb0)
+			mix_chans[c].active = 0;
+		else if (e < 0xc0)
+		{
+			unsigned short step = ev_byte();
+			step |= ev_byte() << 8;
+			mix_chans[c].step_int = step >> 14;
+			mix_chans[c].step_frac = step << 2;
+		}
+		else
+		{
+			/* a note on from an offset */
+			unsigned long offset = ev_byte();
+			offset |= (unsigned short)ev_byte() << 8;
+			offset |= (unsigned long)ev_byte() << 16;
+			note_on(c, offset);
+		}
+	}
+}
+
+static void play_block(void)
+{
+	short c;
+
+	/* where the block left each channel */
+	for (c = 0; c < MUSIC_CHANNELS; c++)
+	{
+		struct chan* ch = &chans[c];
+		const struct music_sample* s = ch->s;
+
+		if (!mix_chans[c].active)
+			continue;
+		ch->pos = ch->fetched + (unsigned short)(mix_chans[c].ptr - bufs[c]);
+		if (s->loop_start < s->loop_end)
+		{
+			while (ch->pos >= s->loop_end)
+				ch->pos -= s->loop_end - s->loop_start;
+		}
+		else if (ch->pos >= s->length)
+			mix_chans[c].active = 0;
+	}
+
+	follow_song();
+
+	/* the reads for the next block */
+	for (c = 0; c < MUSIC_CHANNELS; c++)
+	{
+		struct chan* ch = &chans[c];
+		struct mix_chan* m = &mix_chans[c];
+		unsigned long start;
+		unsigned short skip, bytes;
+
+		if (!m->active)
+			continue;
+		start = ch->pos & ~1UL;
+		skip = (unsigned short)(ch->pos - start);
+		/* the block reads up to (256 steps + the fraction) past pos */
+		bytes = skip + (m->step_int << 8) +
+			(unsigned short)(((unsigned long)m->step_frac * 256 + m->frac) >> 16) + 2;
+		queue(ch->s->flash + (start >> 1), WORD_ADDR(bufs[c]), (bytes + 1) >> 1);
+		ch->fetched = start;
+		m->ptr = bufs[c] + skip;
+	}
+}
+
+/* Called by the audio interrupt (music.asm) after it has mixed a block */
+void music_block(void)
+{
+	if (dma_busy)
+	{
+		/* the last block's reads are not done (they always should be):
+		 * finish them here rather than read over them */
+		music_overruns++;
+		while (dma_busy)
+		{
+			dma_wait();
+			if (++dma_i < dma_n)
+				dma_start(&dma_q[dma_i]);
+			else
+				dma_busy = 0;
+		}
+	}
+	dma_n = 0;
+	if (playing)
+		play_block();
+	if (dma_n)
+	{
+		dma_i = 0;
+		dma_busy = 1;
+		dma_start(&dma_q[0]);
+	}
+}
+
+static void audio_clear(void)
+{
+	short i;
+
+	for (i = 0; i < 512; i++)
+	{
+		__out(AUDIO_LEFT_RAM + i, 0);
+		__out(AUDIO_RIGHT_RAM + i, 0);
+	}
+}
+
+void music_start(void)
+{
+	short i;
+
+	/* the start of the song, while the flash is still ours */
+	flash_copy(MUSIC_FLASH, WORD_ADDR(evbuf), EV_HALF);
+	ev_i = 0;
+	ev_next = 2 * EV_HALF;
+	ev_wait = 0;
+	for (i = 0; i < MUSIC_CHANNELS; i++)
+		mix_chans[i].active = 0;
+	dma_busy = 0;
+	playing = 1;
+
+	audio_clear();
+	__out(AUDIO_CONTROL, 1);
+	__out(INT_ENABLE, __in(INT_ENABLE) | INT_AUDIO);
+}
+
+void music_stop(void)
+{
+	global_interrupt_disable();
+	__out(INT_ENABLE, __in(INT_ENABLE) & ~INT_AUDIO);
+	playing = 0;
+	global_interrupt_enable();
+	while (dma_busy)		/* the last reads (flash_handler) */
+		__sleep();
+	__out(AUDIO_CONTROL, 0);
+	audio_clear();
+}

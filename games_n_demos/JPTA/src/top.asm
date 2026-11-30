@@ -8,7 +8,7 @@ HSYNC_VEC:
 VSYNC_VEC:
 	ba vsync_handler
 AUDIO_VEC:
-	ba dummy_handler
+	ba audio_handler
 SPI_FLASH:
 	ba flash_handler
 GPIO_VEC:
@@ -96,12 +96,7 @@ dummy_handler:
 	out [r0, 0x7001], r1
 	iret
 
-flash_handler:
-	mov r1, 1
-	st [flash_complete], r1
-	mov r1, 8
-	out [r0, 0x7001], r1
-	iret
+// flash_handler and audio_handler are in music.asm
 
 vsync_handler:
 	mov r1, 1
@@ -161,7 +156,6 @@ __subtract32.done:
 	.global __in
 	.global __sleep
 	.global dummy_handler
-	.global flash_handler
 	.global vsync_handler
 	.global __subtract32
 	.end

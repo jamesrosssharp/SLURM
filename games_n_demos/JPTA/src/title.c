@@ -10,11 +10,14 @@
  * later: the shield and the chain go where the enemies will (KAKADU_RAM),
  * the title art where John's frames will (SPRITE_RAM). So the sprites are
  * all put away before the game starts.
+ *
+ * The music, INTRO.IT, plays throughout (music.c), and stops for the game.
  */
 
 #include <game_io.h>
 #include "jpta.h"
 #include "title.h"
+#include "music.h"
 
 extern void load_palette(const short* palette, int offset, int len);
 
@@ -113,6 +116,7 @@ void title_screen(void)
 	load_palette((const short*)shield_palette, PAL_SHIELD * 16, 32);
 	flash_copy(TITLE_BG_FLASH, TITLE_BG_RAM, TITLE_BG_WORDS);
 	flash_copy(TITLE_ART_FLASH, TITLE_ART_RAM, TITLE_ART_WORDS);
+	music_start();
 
 	while (1)
 	{
@@ -146,6 +150,8 @@ void title_screen(void)
 		draw_wide(TITLE_ART_RAM, TITLE_X, title_y, TITLE_W, TITLE_H, PAL_TITLE);
 		frame_end();
 	}
+
+	music_stop();
 
 	/* off the screen before the game copies its own over them */
 	sprites_begin();

@@ -15,10 +15,17 @@
 #	                the two background maps (see        loaded by DMA, 32
 #	                tmx2bg.py), one byte a tile         columns at a time,
 #	                                                    as the view moves
+#	                the title screen's sprites          loaded by DMA for the title
+#	                the title music's events and        left in flash, streamed
+#	                samples (INTRO.IT)                  by the music player
 #	  level.h     where the maps are in flash, the tile palette and the
 #	              collision tables
 #	  john.h      John's frames: flash address, size and palette
 #	  kakadu.h    the enemy and power up frames: where they are and their size
+#	  title.h     the title screen's sprites (from Title.png): where they are
+#	              and their palettes
+#	  song.h      the title music (INTRO.IT, by it2stream.py): where its
+#	              events and samples are in flash
 #
 #	The bottom 64 rows of the second tile set (tiles 448-511) are left free
 #	for John: the program copies the frame on show there by DMA. The
@@ -32,6 +39,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tmx2bg
+import it2stream
 
 FLASH_IMAGE_WORD = 0x80000		# flash word address of the image
 BUNDLE_OFFSET = 65024			# bytes, see game.mk
@@ -296,13 +304,16 @@ for row in ksheet:
 #
 #	The title screen, from Title.png: the chain (rows 0-17, seven frames of
 #	it turning, 14 pixels apart, each joining onto itself top to bottom),
-#	the GST shield (the 32x32 square at 171, 19: a disc on a flat square)
-#	and the title art (everything else, rows 19-74). All are 5 bpp sprites.
+#	the GST shield (the 32x32 square at SHIELD_SQ: a disc on a flat square)
+#	and the title art (what's in TITLE_BOX). All are 5 bpp sprites.
 #
 #	The shield is the background, tiled across the screen: a copy of the
-#	title's palette, darkened so the title reads over it. It and the chain frames go in a sheet at KAKADU_RAM (free
-#	until the game starts, when the enemies are copied over them), and the
-#	title art in SPRITE_RAM (free until John's first frame is copied there).
+#	title's palette, darkened so the title reads over it. It and the chain
+#	frames go in a sheet at the top of KAKADU_RAM (free until the game
+#	starts, when the enemies are copied over them), below it the title
+#	music's buffers (src/music.c, section hidata: the linker puts that at
+#	the start of KAKADU_RAM), and the title art in SPRITE_RAM (free until
+#	John's first frame is copied there).
 #
 
 title = Image.open("Title.png")
@@ -313,8 +324,9 @@ SHEET_WORDS = 64		# words a row: the sprites' 256 nibble stride
 CHAIN_H = 18			# rows: the chain repeats every 18
 CHAIN_W = 15			# pixels, 5 words: each frame centred in it
 CHAIN_FRAMES = 7
-SHIELD_SQ = (171, 19, 32)	# the shield's square: x, y, size
-SHIELD_REPEAT = 8		# 256 rows: more than the screen's 240
+SHIELD_SQ = (0, 76, 32)		# the shield's square: x, y, size
+TITLE_BOX = (0, 19, 171, 56)	# the title art: x, y, w, h
+SHIELD_REPEAT = 5		# 160 rows: see draw_shields() (title.c)
 SHIELD_DIM = 0.7		# the shield's colours, times this
 
 def pack_rows(rows, words):
@@ -336,20 +348,23 @@ for k in range(CHAIN_FRAMES):
 if any((tpx2[x, CHAIN_H] != 0) != (tpx2[x, 0] != 0) for x in range(title.width)):
 	tmx2bg.fail("Title.png: the chain should repeat every %d rows" % CHAIN_H)
 
-# The shield: the whole square, repeated down a strip SHIELD_REPEAT times
-# so one sprite can show a column of them the height of the screen
+# The shield: the whole square, repeated down a strip SHIELD_REPEAT times.
+# A column of the screen is that strip from some row, then from its top
+# again: two sprites, if the strip is at least as long as the rest of the
+# screen after the most it can start down it (a shield less a row).
 sx, sy, ss = SHIELD_SQ
 SHIELD_W = SHIELD_H = ss
 shield_tile = [[tpx2[sx + x, sy + y] for x in range(ss)] for y in range(ss)]
 if any(v == 0 for row in shield_tile for v in row):
 	tmx2bg.fail("Title.png: the shield's square has see-through pixels")
 shield = shield_tile * SHIELD_REPEAT
+if 240 - (len(shield) - (ss - 1)) > len(shield):
+	tmx2bg.fail("a strip of %d shields is too short for two sprites to fill the screen" % SHIELD_REPEAT)
 shield_rgb = [tuple(int(v * SHIELD_DIM) for v in title.getpalette()[3 * i:3 * i + 3]) for i in range(32)]
 
-# The title art: everything below the chain but the shield's square
-TITLE_Y0, TITLE_Y1 = CHAIN_H + 1, title.height
-art = [(x, y) for y in range(TITLE_Y0, TITLE_Y1) for x in range(title.width)
-       if tpx2[x, y] and not (sx <= x < sx + ss and sy <= y < sy + ss)]
+# The title art: what's in its box
+bx, by, bw, bh = TITLE_BOX
+art = [(x, y) for y in range(by, by + bh) for x in range(bx, bx + bw) if tpx2[x, y]]
 ax0, ax1 = min(x for x, _ in art), max(x for x, _ in art)
 ay0, ay1 = min(y for _, y in art), max(y for _, y in art)
 TITLE_W, TITLE_H = ax1 - ax0 + 1, ay1 - ay0 + 1
@@ -358,17 +373,16 @@ title_rows = [[tpx2[x, y] if (x, y) in art else 0 for x in range(ax0, ax1 + 1)] 
 if TITLE_W > SHEET_WORDS * 3 or TITLE_H > 64:
 	tmx2bg.fail("the title art is %dx%d, more than %dx64" % (TITLE_W, TITLE_H, SHEET_WORDS * 3))
 
-# The sheet at KAKADU_RAM: the shield's strip down the left, and the chain
-# frames side by side to the right of its top
-TITLE_BG_RAM = KAKADU_RAM
+# The sheet at the top of KAKADU_RAM: the shield's strip down the left, and
+# the chain frames side by side to the right of its top
 SHIELD_WORDS = (SHIELD_W + 2) // 3
 chain_rows = [sum((f[y] for f in chain), []) for y in range(CHAIN_H)]
 sheet = [r + [0] * (SHIELD_WORDS * 3 - len(r)) for r in shield]
 for y in range(CHAIN_H):
 	sheet[y] = sheet[y] + chain_rows[y]
 title_bg_data = pack_rows(sheet, SHEET_WORDS)
-if len(title_bg_data) > KAKADU_ROWS * SHEET_WORDS:
-	tmx2bg.fail("the shield and the chain need %d words, more than %d" % (len(title_bg_data), KAKADU_ROWS * SHEET_WORDS))
+TITLE_BG_RAM = KAKADU_RAM + KAKADU_ROWS * SHEET_WORDS - len(title_bg_data)
+MUSIC_RAM_BYTES = (TITLE_BG_RAM - KAKADU_RAM) * 2	# below it, for the music
 title_art_data = pack_rows(title_rows, SHEET_WORDS)
 
 def rgb444_list(rgb):
@@ -393,6 +407,21 @@ for v in title_bg_data:
 title_art_offset = len(bundle)
 for v in title_art_data:
 	bundle += bytes((v & 0xff, v >> 8))
+
+# The title music, INTRO.IT (it2stream.py): the events, then the samples,
+# each followed by its padding. All of it stays in flash.
+music = it2stream.convert("INTRO.IT")
+if len(music["stream"]) >= 65536:
+	tmx2bg.fail("INTRO.IT: %d bytes of events, more than the player can count" % len(music["stream"]))
+music_offset = len(bundle)
+bundle += music["stream"]
+music_table = []
+for s in music["samples"]:
+	music_table.append((len(bundle), len(s["data"]), s["lbeg"], s["lend"]))
+	bundle += it2stream.padded(s)
+if music["ignored"]:
+	print("INTRO.IT: not played: %s" % ", ".join("%s (%s)" % kv for kv in sorted(music["ignored"].items())))
+
 with open("bundle.bin", "wb") as f:
 	f.write(bundle)
 
@@ -499,3 +528,20 @@ with open("title.h", "w") as f:
 	f.write(c_array("title_palette", rgb444(title, 32)))
 	f.write("\n")
 	f.write(c_array("shield_palette", rgb444_list(shield_rgb)))
+
+with open("song.h", "w") as f:
+	f.write("/* song.h: generated from INTRO.IT by gen-assets.py (it2stream.py), do not edit */\n\n")
+	f.write("#ifndef SONG_H\n#define SONG_H\n\n")
+	f.write("#define MUSIC_FLASH\t0x%xUL\t/* flash word address of the events */\n" % flash_word(music_offset))
+	f.write("#define MUSIC_STREAM_BYTES\t%d\n" % len(music["stream"]))
+	f.write("#define MUSIC_CHANNELS\t%d\n" % music["channels"])
+	f.write("#define MUSIC_SAMPLES\t%d\n" % len(music["samples"]))
+	f.write("#define MUSIC_PAD\t%d\t/* bytes after each sample in flash */\n" % it2stream.PAD)
+	f.write("#define MUSIC_RAM_BYTES\t%d\t/* the most the player's buffers (hidata) can take */\n\n" % MUSIC_RAM_BYTES)
+	f.write("/* The samples: flash word address, length, loop (end == length: none) */\n")
+	f.write("static const struct music_sample {\n")
+	f.write("\tunsigned long flash;\n\tunsigned long length, loop_start, loop_end;\n")
+	f.write("} MUSIC_SAMPLE[MUSIC_SAMPLES] = {\n")
+	for (off, n, lb, le) in music_table:
+		f.write("\t{ 0x%xUL, %dUL, %dUL, %dUL },\n" % (flash_word(off), n, lb, le))
+	f.write("};\n\n#endif\n")
