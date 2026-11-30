@@ -6,11 +6,11 @@ RESET_VEC:
 HSYNC_VEC:
 	ba dummy_handler
 VSYNC_VEC:
-	ba dummy_handler
+	ba vsync_handler
 AUDIO_VEC:
-	ba dummy_handler
+	ba audio_handler	// music.asm
 SPI_FLASH:
-	ba dummy_handler
+	ba flash_handler	// music.asm
 GPIO_VEC:
 	ba dummy_handler
 VECTORS:
@@ -97,6 +97,18 @@ dummy_handler:
 	out [r0, 0x7001], r1
 	iret
 
+// Vertical blank: the main loop builds the next frame. Takes only the
+// vsync interrupt, so as not to lose an audio or flash one pending.
+vsync_handler:
+	sub r13, 2
+	st [r13, 0], r1
+	st [int_flag], r0
+	mov r1, 2
+	out [r0, 0x7001], r1
+	ld r1, [r13, 0]
+	add r13, 2
+	iret
+
 
 	.global my_vector_table
 	.global RESET_VEC
@@ -118,4 +130,5 @@ dummy_handler:
 	.global __in
 	.global __sleep
 	.global dummy_handler
+	.global vsync_handler
 	.end

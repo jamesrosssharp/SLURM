@@ -3,18 +3,22 @@
  *
  * Controls: the d-pad moves the jet, A fires. Press A on the title
  * screen to start; left alone, the title runs a demo game.
+ *
+ * The music is DANCE.S3M (assets), played throughout by music.c, which
+ * streams its samples from flash.
  */
 
 #include <game_io.h>
 #include "game.h"
 #include "video.h"
+#include "music.h"
 
 /* Cleared by the interrupt handler (top.asm) on every vertical blank. */
 volatile short int_flag = 1;
 
 static void enable_interrupts(void)
 {
-	__out(0x7000, 0x2);	/* vsync */
+	__out(0x7000, __in(0x7000) | 0x2);	/* vsync (music_init(): audio, flash) */
 	global_interrupt_enable();
 }
 
@@ -22,6 +26,8 @@ int main(void)
 {
 	video_init();
 	game_init();
+	music_init();
+	music_play();
 	enable_interrupts();
 
 	while (1)

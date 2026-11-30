@@ -10,7 +10,6 @@ extern void load_sprite_x(short sprite, short x);
 extern void load_sprite_y(short sprite, short y);
 extern void load_sprite_h(short sprite, short h);
 extern void load_sprite_a(short sprite, short a);
-extern void load_palette(short* palette, int offset, int len);
 extern void load_bl_copper_list(void);
 extern void update_bl_copper_list(void);
 
@@ -38,6 +37,55 @@ static unsigned short shadow_x[MAX_SPRITES];
 static unsigned short shadow_y[MAX_SPRITES];
 static unsigned short shadow_h[MAX_SPRITES];
 static unsigned short shadow_a[MAX_SPRITES];
+
+/*
+ * Palettes, kept here so they can be faded: video_vblank() writes them to
+ * the hardware when they change, each channel scaled towards black.
+ */
+
+#define PAL_BANKS	6
+
+static short palettes[PAL_BANKS * 16];
+static unsigned char fade_tab[16];	/* a channel's value through the fade */
+static short fade_level;
+static short pal_dirty;
+static short intro;			/* video_intro() */
+
+void video_palette(short bank, const short* colours)
+{
+	short i;
+#pragma clang loop unroll(disable)
+	for (i = 0; i < 16; i++)
+		palettes[bank * 16 + i] = colours[i];
+	pal_dirty = 1;
+}
+
+void video_fade(short level)
+{
+	short v;
+
+	fade_level = level;
+#pragma clang loop unroll(disable)
+	for (v = 0; v < 16; v++)
+		fade_tab[v] = (v * (15 - level) + 7) / 15;
+	pal_dirty = 1;
+}
+
+/* a 12 bit colour (and its alpha, untouched) through the fade */
+static unsigned short faded(unsigned short c)
+{
+	return (c & 0xf000) | fade_tab[(c >> 8) & 15] << 8 | fade_tab[(c >> 4) & 15] << 4 |
+	       fade_tab[c & 15];
+}
+
+__attribute__((noinline)) static void write_palettes(void)
+{
+	short i;
+#pragma clang loop unroll(disable)
+	for (i = 0; i < PAL_BANKS * 16; i++)
+		__out(0x5e00 + i, faded(palettes[i]));
+	pal_dirty = 0;
+}
 
 static short n_sprites;		/* sprites in the frame being built */
 static short n_ready;		/* sprites in the finished frame */
@@ -90,6 +138,23 @@ void sprite_draw(const struct sprite_frame* f, short x, short y, short pal)
 void sprite_end(void)
 {
 	n_ready = n_sprites;
+}
+
+void sprite_picture(unsigned short addr, short y, short rows, short pal)
+{
+	short i;
+
+	for (i = 0; i < 5 && n_sprites < MAX_SPRITES; i++)
+	{
+		short x = i * 64 + SPRITE_X_OFS;
+		short py = y + SPRITE_Y_OFS;
+		/* 320 pixel stride (bit 15 clear), 64 wide */
+		shadow_x[n_sprites] = (x & 0x3ff) | (1 << 10) | ((pal & 15) << 11);
+		shadow_y[n_sprites] = (py & 0x3ff) | (63 << 10);
+		shadow_h[n_sprites] = (py + rows - 1) & 0x3ff;
+		shadow_a[n_sprites] = addr + i * 16;
+		n_sprites++;
+	}
 }
 
 /*
@@ -152,6 +217,14 @@ static const unsigned short sky_tint[] = {
 
 static unsigned short sky_colour[SKY_BANDS];
 static short sky_entry[SKY_BANDS];	/* copper list index of each band */
+
+/* the water's colours: the copper list's "set background colour" (0xc)
+ * instructions, as they are in copper.asm */
+#define COPPER_LIST_WORDS	73
+#define WATER_COLOURS		12
+static short water_entry[WATER_COLOURS];
+static unsigned short water_colour[WATER_COLOURS];
+static short n_water;
 static short flash_frames;
 
 void sky_set_stage(short stage)
@@ -177,8 +250,10 @@ void sky_update(void)
 		unsigned short c = sky_colour[i];
 		if (flash_frames)
 			c = (flash_frames & 2) ? 0xfff : 0xccd;
-		bloodlust_copper_list[sky_entry[i]] = COPPER_BG_WAIT | c;
+		bloodlust_copper_list[sky_entry[i]] = COPPER_BG_WAIT | (faded(c) & 0xfff);
 	}
+	for (i = 0; i < n_water; i++)
+		bloodlust_copper_list[water_entry[i]] = 0xc000 | (faded(water_colour[i]) & 0xfff);
 	if (flash_frames)
 		flash_frames--;
 }
@@ -186,6 +261,9 @@ void sky_update(void)
 void video_vblank(void)
 {
 	short i;
+
+	if (pal_dirty)
+		write_palettes();
 
 	for (i = 0; i < n_ready; i++)
 	{
@@ -199,11 +277,32 @@ void video_vblank(void)
 		load_sprite_x(i, 0);
 	n_shown = n_ready;
 
+	if (intro)
+	{
+		/* the copper stops at the end of the frame it was turned off in,
+		 * having set the water's colour and see-through alpha: undo them */
+		__out(0x5d22, 0);		/* black behind */
+		__out(0x5d24, 0x800f);		/* opaque */
+		return;
+	}
 	bg_layer(0x5d00, near_px, NEAR_Y, &bg2_tilemap);
 	bg_layer(0x5d05, far_px, FAR_Y, &bg1_tilemap);
 
 	/* animate the water and upload the copper list */
 	update_bl_copper_list();
+}
+
+void video_intro(short on)
+{
+	intro = on;
+	/* the copper (sky, water) and the mirror below the water line */
+	__out(0x5d20, on ? 0 : 1);
+	__out(0x5d21, on ? 0 : 0x8000 | (WATER_LINE + RASTER_Y_OFS));
+	if (on)
+	{
+		__out(0x5d00, 0);	/* no tile layers */
+		__out(0x5d05, 0);
+	}
 }
 
 static short flash_palette[16];
@@ -222,9 +321,10 @@ void video_init(void)
 	for (i = 0; i < 16; i++)
 		flash_palette[i] = i ? (short)0xffff : 0;
 
-	load_palette(&bloodlust_sprites_palette, PAL_SPRITES * 16, 16);
-	load_palette(&bloodlust_tiles_palette, PAL_TILES * 16, 16);
-	load_palette(flash_palette, PAL_FLASH * 16, 16);
+	video_palette(PAL_SPRITES, &bloodlust_sprites_palette);
+	video_palette(PAL_TILES, &bloodlust_tiles_palette);
+	video_palette(PAL_FLASH, flash_palette);
+	video_fade(0);
 
 	for (i = 0; i < MAX_SPRITES; i++)
 		load_sprite_x(i, 0);
@@ -235,6 +335,12 @@ void video_init(void)
 		for (i = 0; i < 64 && n < SKY_BANDS; i++)
 			if ((bloodlust_copper_list[i] & 0xf000) == COPPER_BG_WAIT)
 				sky_entry[n++] = i;
+		for (i = 0; i < COPPER_LIST_WORDS && n_water < WATER_COLOURS; i++)
+			if ((bloodlust_copper_list[i] & 0xf000) == 0xc000)
+			{
+				water_entry[n_water] = i;
+				water_colour[n_water++] = bloodlust_copper_list[i] & 0xfff;
+			}
 	}
 
 	sky_set_stage(0);

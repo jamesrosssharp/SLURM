@@ -12,6 +12,7 @@
 #include <game_io.h>
 #include "game.h"
 #include "video.h"
+#include "intro.h"
 #include "frames.h"
 
 /*
@@ -192,11 +193,14 @@ static short overlap(const struct sprite_frame* fa, short ax, short ay,
  * Game state
  */
 
-enum game_state { ST_TITLE, ST_PLAY, ST_GAME_OVER };
+enum game_state { ST_INTRO, ST_TITLE, ST_PLAY, ST_GAME_OVER };
 
 static short state;
 static short state_t;		/* frames in the current state */
 static short attract;		/* the autopilot is playing */
+static short title_fade;	/* frames of the title's fade in from black */
+
+#define TITLE_FADE_FRAMES	32
 
 static unsigned long score;
 static unsigned long hi_score = 20000;
@@ -1018,7 +1022,22 @@ void game_frame(void)
 
 	switch (state)
 	{
+	case ST_INTRO:
+		if (intro_frame((keys & KEY_A) && !(keys_prev & KEY_A)))
+		{
+			state = ST_TITLE;
+			state_t = 0;
+			title_fade = TITLE_FADE_FRAMES;
+			keys_prev = keys;	/* the A that skipped does not start a game */
+		}
+		return;
+
 	case ST_TITLE:
+		if (title_fade)
+		{
+			title_fade--;
+			video_fade(title_fade * 15 / TITLE_FADE_FRAMES);
+		}
 		parallax_update(8);
 		title_screen();
 		return;
@@ -1084,7 +1103,7 @@ void game_frame(void)
 void game_init(void)
 {
 	rng_state ^= __in(0x9000) | 1;
-	state = ST_TITLE;
+	state = ST_INTRO;
 	state_t = 0;
 	sky_set_stage(0);
 }

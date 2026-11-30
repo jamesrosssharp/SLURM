@@ -37,4 +37,18 @@ void sky_update(void);
 /* Copy the finished frame to the hardware: call at the start of vblank */
 void video_vblank(void);
 
+/* Palettes: a bank of 16 colours (0xARGB), and the fade of every colour
+ * on screen (palettes, sky and water) towards black, 0 (none) to 15 (all
+ * black). Both are shown from the next vblank. */
+#define PAL_FIRE	3	/* the intro's fire */
+#define PAL_PICTURE	4	/* the intro's pictures */
+void video_palette(short bank, const short* colours);
+void video_fade(short level);
+
+/* The intro: pictures and fire on black, with no tile layers, sky or water */
+void video_intro(short on);
+/* A 320 pixel wide picture (4 bits a pixel, 320 pixel rows) at word
+ * address addr, as five 64 pixel sprites, at screen row y */
+void sprite_picture(unsigned short addr, short y, short rows, short pal);
+
 #endif
