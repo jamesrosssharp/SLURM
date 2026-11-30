@@ -4,14 +4,15 @@
  * Controls: the d-pad moves the jet, A fires. Press A on the title
  * screen to start; left alone, the title runs a demo game.
  *
- * The music is DANCE.S3M (assets), played throughout by music.c, which
- * streams its samples from flash.
+ * The music is DANCE.S3M on the title screens and BL_MOD.S3M in the game
+ * (assets), played by music.c, which streams the samples from flash.
  */
 
 #include <game_io.h>
 #include "game.h"
 #include "video.h"
 #include "music.h"
+#include "sounds.h"
 
 /* Cleared by the interrupt handler (top.asm) on every vertical blank. */
 volatile short int_flag = 1;
@@ -27,7 +28,7 @@ int main(void)
 	video_init();
 	game_init();
 	music_init();
-	music_play();
+	music_play(SONG_DANCE);	/* the intro's and the title's */
 	enable_interrupts();
 
 	while (1)

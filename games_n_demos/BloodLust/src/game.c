@@ -15,7 +15,7 @@
 #include "intro.h"
 #include "frames.h"
 #include "music.h"
-#include "sfx.h"
+#include "sounds.h"
 
 /*
  * Input
@@ -236,6 +236,9 @@ static void run_fades(void)
 		if (fade_out)
 			return;
 		clear_objects();
+		/* the music changes in the dark: the game's for a game, the
+		 * title's for the title and the demo game */
+		music_play(fade_next == GO_GAME ? SONG_BL_MOD : SONG_DANCE);
 		if (fade_next == GO_TITLE)
 		{
 			state = ST_TITLE;

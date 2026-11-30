@@ -72,6 +72,8 @@ static unsigned char events[MUSIC_STREAM_BYTES] HIDATA __attribute__((aligned(2)
 static const unsigned char* ev_pos;
 static unsigned char ev_wait;
 static volatile short playing;
+static short song = -1;			/* playing, or its events loading */
+static volatile short song_loading;	/* to start once they're in */
 
 /* The sound effects: those asked for, and what each channel is playing */
 static volatile unsigned char sfx_wanted[SFX_COUNT];
@@ -104,6 +106,24 @@ static void dma_wait(void)
 	__out(INT_CLEAR, INT_FLASH);
 }
 
+static void set_step(short c, const unsigned char* p)
+{
+	unsigned short step = p[0] | p[1] << 8;	/* 2.14 */
+	mix_chans[c].step_int = step >> 14;
+	mix_chans[c].step_frac = step << 2;
+}
+
+/* a note on channel c: sample, step, volume at p, from sample byte 'from' */
+static void note_on(short c, const unsigned char* p, unsigned short from)
+{
+	chans[c].s = &MUSIC_SAMPLE[p[0]];
+	chans[c].pos = from;
+	mix_chans[c].frac = 0;
+	set_step(c, p + 1);
+	mix_chans[c].vol = p[3];
+	mix_chans[c].active = 1;
+}
+
 static void follow_song(void)
 {
 	if (ev_wait && --ev_wait)
@@ -119,20 +139,23 @@ static void follow_song(void)
 			ev_wait = e;
 		else if (e < 0x90)
 		{
-			unsigned short step = ev_pos[1] | ev_pos[2] << 8;	/* 2.14 */
-			chans[c].s = &MUSIC_SAMPLE[ev_pos[0]];
-			chans[c].pos = 0;
-			mix_chans[c].frac = 0;
-			mix_chans[c].step_int = step >> 14;
-			mix_chans[c].step_frac = step << 2;
-			mix_chans[c].vol = ev_pos[3];
-			mix_chans[c].active = 1;
+			note_on(c, ev_pos, 0);
 			ev_pos += 4;
 		}
 		else if (e < 0xa0)
 			mix_chans[c].vol = *ev_pos++;
-		else
+		else if (e < 0xb0)
 			mix_chans[c].active = 0;
+		else if (e < 0xc0)
+		{
+			set_step(c, ev_pos);
+			ev_pos += 2;
+		}
+		else
+		{
+			note_on(c, ev_pos + 1, ev_pos[0] << 8);	/* from an offset */
+			ev_pos += 5;
+		}
 	}
 }
 
@@ -157,6 +180,15 @@ void music_block(void)
 		}
 	}
 	dma_n = 0;
+	/* a song's events all in (the last of them read in a block before):
+	 * start it */
+	if (song_loading && !load_left)
+	{
+		song_loading = 0;
+		ev_pos = events;
+		ev_wait = 0;
+		playing = 1;
+	}
 	play_block();
 	queue_load();
 	if (dma_n)
@@ -292,17 +324,8 @@ static void play_block(void)
 void music_init(void)
 {
 	short i;
-	struct dma d;
 
-	/* the song's events into memory */
-	d.lo = (unsigned short)MUSIC_FLASH;
-	d.hi = MUSIC_FLASH >> 16;
-	d.dest = (unsigned short)events >> 1;
-	d.count = MUSIC_STREAM_BYTES / 2 - 1;
 	__out(INT_CLEAR, INT_FLASH);
-	dma_start(&d);
-	dma_wait();
-
 	for (i = 0; i < CHANNELS; i++)
 		mix_chans[i].active = 0;
 	for (i = 0; i < 512; i++)
@@ -314,17 +337,16 @@ void music_init(void)
 	__out(INT_ENABLE, __in(INT_ENABLE) | INT_AUDIO | INT_FLASH);
 }
 
-void music_play(void)
+void music_play(short which)
 {
-	short i;
-
-	global_interrupt_disable();
-	for (i = 0; i < MUSIC_CHANNELS; i++)
-		mix_chans[i].active = 0;
-	ev_pos = events;
-	ev_wait = 0;
-	playing = 1;
-	global_interrupt_enable();
+	if (which == song)
+		return;
+	music_stop();
+	/* its events, over the last song's: by music_load(), between the
+	 * channels' reads; music_block() starts it when they're in */
+	music_load(MUSIC_SONG[which].flash, (unsigned short)events >> 1, (MUSIC_SONG[which].bytes + 1) >> 1);
+	song = which;
+	song_loading = 1;
 }
 
 void music_stop(void)
@@ -333,6 +355,8 @@ void music_stop(void)
 
 	global_interrupt_disable();
 	playing = 0;
+	song_loading = 0;
+	song = -1;
 	for (i = 0; i < MUSIC_CHANNELS; i++)
 		mix_chans[i].active = 0;
 	global_interrupt_enable();
