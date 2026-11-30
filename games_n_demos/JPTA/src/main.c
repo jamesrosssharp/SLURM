@@ -10,10 +10,12 @@
  * other has the tile. To keep the picture together the two layers always
  * get the same scroll position, written to both in the same vertical blank.
  *
- * The maps (128x32 tiles, 4K bytes each) are in flash with the rest of the
- * asset bundle and are copied by DMA at the start to level_bg0 and
- * level_bg1, in the program's memory, where the layers show them from and
- * the collision tests read them.
+ * The maps (128x32 tiles, 4K bytes each) stay in flash with the rest of
+ * the asset bundle. Only a window of 32 columns of each is in memory, where
+ * the layers show it from and the collision tests read it, and as the view
+ * moves the window is copied again by DMA, further along (see "The map
+ * window" below). Enemies and power ups off the screen sleep (actors.c), so
+ * nothing needs the map outside the window.
  *
  * Video memory (word addresses): tiles 0-255 at 0x8000 and tiles 256-511
  * at 0xc000, copied there from the asset bundle by the boot loader. That
@@ -80,9 +82,27 @@ static void flash_copy(unsigned long from, unsigned short to, unsigned short wor
 		__sleep();
 }
 
-/* The level's two background maps, copied from flash at the start */
-static unsigned short level_bg0[LEVEL_MAP_WORDS];
-static unsigned short level_bg1[LEVEL_MAP_WORDS];
+/*
+ * The map window: map columns win_col to win_col + WIN_W - 1 of both
+ * backgrounds, in one of two buffers. The hardware shows the front one; a
+ * new window is copied into the other, which it isn't reading, and the
+ * layers move over to it at the next vblank (as John's frames do).
+ *
+ * The window is moved only when the screen comes within WIN_EDGE columns
+ * of its edge, and then put back around the middle of the screen: copying
+ * a window is 64 DMAs (a row of each layer at a time), so it's done every
+ * three columns or so of walking rather than every two.
+ */
+#define WIN_W		32			/* columns */
+#define WIN_STRIDE	3			/* layer stride code for 32 tiles */
+#define WIN_WORDS	(WIN_W / 2 * LEVEL_H)	/* a window of one background */
+#define WIN_EDGE	3			/* columns kept beyond the screen */
+
+static unsigned short win_map[2][2][WIN_WORDS];	/* [buffer][background] */
+static short win_col = -WIN_W;			/* none yet */
+static short win_front;
+
+static const unsigned long level_flash[2] = { LEVEL_FLASH0, LEVEL_FLASH1 };
 
 /*
  * Background layers. The registers start at 0x5d00 (layer 0) and 0x5d05
@@ -113,18 +133,20 @@ static void set_layer(short layer, const unsigned short* map, unsigned short til
 	unsigned short* r = layer_reg[layer];
 	short k = (BG_TOP + 15) / 16;		/* rows to start early */
 
-	r[0] = BG_ENABLE | BG_PAL(0) | BG_STRIDE(LEVEL_STRIDE);
+	r[0] = BG_ENABLE | BG_PAL(0) | BG_STRIDE(WIN_STRIDE);
 	r[1] = (x & 31) + 32 + 16 - BG_LEFT;
 	r[2] = y + k * 16 - BG_TOP;
-	r[3] = WORD_ADDR(map) - k * (LEVEL_W / 2) + (x >> 5) - 1;
+	r[3] = WORD_ADDR(map) - k * (WIN_W / 2) + (x >> 5) - 1;
 	r[4] = tileset;
 }
 
-/* Both layers from the one camera position: they never get out of step */
+/* Both layers from the one camera position: they never get out of step.
+ * x is in the level; the layers count from the window's left edge. */
 static void set_camera(short x, short y)
 {
-	set_layer(0, level_bg0, TILESET0, x, y);
-	set_layer(1, level_bg1, TILESET1, x, y);
+	x -= win_col * 16;
+	set_layer(0, win_map[win_front][0], TILESET0, x, y);
+	set_layer(1, win_map[win_front][1], TILESET1, x, y);
 }
 
 /*
@@ -282,26 +304,69 @@ static short approach(short v, short target)
  * the ladders are.
  */
 
-static const unsigned char* const map0 = (const unsigned char*)level_bg0;
-static const unsigned char* const map1 = (const unsigned char*)level_bg1;
+/* The front window, as bytes: what the collision tests read */
+static const unsigned char* map0;
+static const unsigned char* map1;
 
-static void load_level(void)
+/* Copy the window starting at map column col (even) into the back buffer,
+ * and make it the front */
+static void load_window(short col)
 {
-	flash_copy(LEVEL_FLASH0, WORD_ADDR(level_bg0), LEVEL_MAP_WORDS);
-	flash_copy(LEVEL_FLASH1, WORD_ADDR(level_bg1), LEVEL_MAP_WORDS);
+	short back = win_front ^ 1;
+	short l, row;
+
+	for (l = 0; l < 2; l++)
+	{
+		unsigned long from = level_flash[l] + col / 2;
+		unsigned short to = WORD_ADDR(win_map[back][l]);
+		for (row = 0; row < LEVEL_H; row++)
+		{
+			flash_copy(from, to, WIN_W / 2);
+			from += LEVEL_W / 2;
+			to += WIN_W / 2;
+		}
+	}
+	win_front = back;
+	win_col = col;
+	map0 = (const unsigned char*)win_map[back][0];
+	map1 = (const unsigned char*)win_map[back][1];
 }
 
-/* The tile (0-511) in a map cell */
+/* Keep the window around the screen, for the camera at level pixel cam_x */
+static void follow_camera(short cam_x)
+{
+	short first = cam_x >> 4;			/* columns on the screen */
+	short last = (cam_x + SCREEN_W - 1) >> 4;
+	short col;
+
+	if (first - win_col >= WIN_EDGE && win_col + WIN_W - 1 - last >= WIN_EDGE)
+		return;
+	/* the screen in the middle, on a word (two columns) */
+	col = ((first + last + 1 - WIN_W) / 2) & ~1;
+	col = clamp(col, 0, LEVEL_W - WIN_W);
+	if (col != win_col)
+		load_window(col);
+}
+
+#define OUTSIDE		-1	/* tile_at: not in the window */
+
+/* The tile (0-511) in a map cell, or OUTSIDE */
 static short tile_at(short px, short py)
 {
-	short cell = (py >> 4) * LEVEL_W + (px >> 4);
-	unsigned char t = map0[cell];
+	short c = (px >> 4) - win_col;
+	short cell;
+	unsigned char t;
+
+	if (c < 0 || c >= WIN_W)
+		return OUTSIDE;
+	cell = (py >> 4) * WIN_W + c;
+	t = map0[cell];
 	return t != 0xff ? t : 256 + map1[cell];
 }
 
 static short is_ladder(short tile)
 {
-	return (tile_ladder[tile >> 4] >> (tile & 15)) & 1;
+	return tile != OUTSIDE && ((tile_ladder[tile >> 4] >> (tile & 15)) & 1);
 }
 
 static short ladder_at(short px, short py)
@@ -312,7 +377,8 @@ static short ladder_at(short px, short py)
 }
 
 /* Is any of the rectangle x0-x1, y0-y1 (inclusive) solid? Outside the
- * level is solid, except above it. */
+ * level is solid, except above it, and so is anywhere outside the window
+ * (only something just off the screen looks there). */
 short solid(short x0, short y0, short x1, short y1)
 {
 	short x, y;
@@ -328,6 +394,8 @@ short solid(short x0, short y0, short x1, short y1)
 		for (x = x0 & ~3; x <= x1; x += 4)
 		{
 			short t = tile_at(x, y);
+			if (t == OUTSIDE)
+				return 1;
 			if ((tile_solid[t] >> (((y & 15) >> 2) * 4 + ((x & 15) >> 2))) & 1)
 				return 1;
 		}
@@ -527,6 +595,12 @@ void john_start(void)
 	john.on_ground = john.climbing = 0;
 }
 
+/* The view's left edge: John in the middle, up to the edges of the level */
+static short camera_x(void)
+{
+	return clamp(PX(john.x) + JOHN_W / 2 - SCREEN_W / 2, 0, LEVEL_PX_W - SCREEN_W);
+}
+
 int main(void)
 {
 	short facing_left = 0;
@@ -554,8 +628,8 @@ int main(void)
 	global_interrupt_enable();
 
 	flash_copy(KAKADU_FLASH, KAKADU_RAM, KAKADU_WORDS);
-	load_level();
 	john_start();
+	follow_camera(camera_x());	/* the first window, before John moves */
 	actors_start();
 
 	while (1)
@@ -573,6 +647,15 @@ int main(void)
 		if (keys & KEY_DOWN)
 			dy++;
 		update_john(&john, dx, dy, (keys & KEY_B) && !(prev_keys & KEY_B), (keys & KEY_B) != 0);
+
+		/* the view follows John, up to the edges of the level, and the
+		 * map window follows the view, before anything else moves */
+		x = PX(john.x);
+		y = PX(john.y);
+		cam_x = camera_x();
+		cam_y = clamp(y + JOHN_H / 2 - SCREEN_H / 2, 0, LEVEL_PX_H - SCREEN_H);
+		follow_camera(cam_x);
+
 		if (reload)
 			reload--;
 		if ((keys & KEY_A) && !(prev_keys & KEY_A) && !reload)
@@ -583,7 +666,7 @@ int main(void)
 			reload = SHOT_GAP;
 		}
 		prev_keys = keys;
-		actors_update();
+		actors_update(cam_x, cam_y);
 
 		if (dx < 0)
 			facing_left = 1;
@@ -612,11 +695,6 @@ int main(void)
 			frame += JOHN_LEFT;
 		show_frame(frame);
 
-		/* the view follows John, up to the edges of the level */
-		x = PX(john.x);
-		y = PX(john.y);
-		cam_x = clamp(x + JOHN_W / 2 - SCREEN_W / 2, 0, LEVEL_PX_W - SCREEN_W);
-		cam_y = clamp(y + JOHN_H / 2 - SCREEN_H / 2, 0, LEVEL_PX_H - SCREEN_H);
 		set_camera(cam_x, cam_y);
 
 		n_sprites = 0;

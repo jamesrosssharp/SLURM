@@ -12,9 +12,9 @@
 #	                                                    by DMA when needed
 #	                the enemies, power ups and digits   loaded by DMA at the
 #	                from KakaduEnemies.png at 5 bpp     start to KAKADU_RAM
-#	                the two background maps (see        loaded by DMA at the
-#	                tmx2bg.py), one byte a tile         start to the program's
-#	                                                    level_bg0 / level_bg1
+#	                the two background maps (see        loaded by DMA, 32
+#	                tmx2bg.py), one byte a tile         columns at a time,
+#	                                                    as the view moves
 #	  level.h     where the maps are in flash, the tile palette and the
 #	              collision tables
 #	  john.h      John's frames: flash address, size and palette
@@ -39,7 +39,7 @@ TILESET0 = 0x8000
 TILESET1 = 0xc000
 FIRST_SPRITE_TILE = 448			# tiles from here on are John's
 SPRITE_RAM = TILESET1 + (FIRST_SPRITE_TILE - 256) // 16 * 16 * 64
-STRIDES = {256: 0, 128: 1, 64: 2, 32: 3}	# map width -> layer stride code
+WINDOW_W = 32				# tiles: the program shows the map through a window this wide
 
 def c_array(name, values, per_line=16, ctype="unsigned short"):
 	s = "static const %s %s[%d] = {\n" % (ctype, name, len(values))
@@ -57,8 +57,8 @@ def rgb444(img, n):
 #
 
 w, h, firstgid, tsx, layers = tmx2bg.load_map("level1.tmx")
-if w not in STRIDES:
-	tmx2bg.fail("the map must be 32, 64, 128 or 256 tiles wide, not %d" % w)
+if w < WINDOW_W or w % 2:
+	tmx2bg.fail("the map must be an even number of tiles wide, and at least %d, not %d" % (WINDOW_W, w))
 tiles = tmx2bg.tileset_image(tsx)
 for name, gids in layers:
 	for i, gid in enumerate(gids):
@@ -316,13 +316,12 @@ with open("level.h", "w") as f:
 	f.write("/* level.h: generated from level1.tmx by gen-assets.py, do not edit */\n\n")
 	f.write("#define LEVEL_W\t\t%d\t/* tiles */\n" % w)
 	f.write("#define LEVEL_H\t\t%d\n" % h)
-	f.write("#define LEVEL_STRIDE\t%d\t/* layer stride code for LEVEL_W */\n" % STRIDES[w])
 	f.write("#define TILESET0\t0x%04x\t/* word address of tiles 0-255 */\n" % TILESET0)
 	f.write("#define TILESET1\t0x%04x\t/* word address of tiles 256-511 */\n\n" % TILESET1)
 	f.write("/* The two background maps, one byte per tile, row by row, 0xff where the\n")
 	f.write(" * other background has the tile: LEVEL_MAP_WORDS words each in flash at\n")
 	f.write(" * LEVEL_FLASH0 and LEVEL_FLASH1 (word addresses), for the program to\n")
-	f.write(" * copy to memory by DMA */\n")
+	f.write(" * copy the part it needs to memory by DMA */\n")
 	f.write("#define LEVEL_FLASH0\t0x%xUL\n" % flash_word(map_offset))
 	f.write("#define LEVEL_FLASH1\t0x%xUL\n" % flash_word(map_offset + w * h))
 	f.write("#define LEVEL_MAP_WORDS\t%d\n\n" % (w * h // 2))

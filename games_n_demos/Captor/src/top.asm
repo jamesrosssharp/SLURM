@@ -8,7 +8,7 @@ HSYNC_VEC:
 VSYNC_VEC:
 	ba vsync_handler
 AUDIO_VEC:
-	ba dummy_handler
+	ba audio_handler
 SPI_FLASH:
 	ba flash_handler
 GPIO_VEC:

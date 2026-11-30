@@ -23,7 +23,6 @@ extern void load_sprite_x(short sprite, short x);
 extern void load_sprite_y(short sprite, short y);
 extern void load_sprite_h(short sprite, short h);
 extern void load_sprite_a(short sprite, short a);
-extern void load_palette(const short* palette, int offset, int len);
 
 /* assets.asm */
 extern short sprites_palette[], silver_palette[], tiles_palette[], text_palette[];
@@ -59,6 +58,51 @@ static const struct mode modes[2] = {
 static const struct mode* mode = &modes[0];
 
 /*
+ * Palettes. The banks are kept here, and video_vblank() writes them to the
+ * hardware through the fade: each channel moved towards black or white.
+ */
+
+#define PAL_BANKS	(PAL_SILVER + 1)
+
+static short palettes[PAL_BANKS * 16] __attribute__((section(".hidata")));
+static unsigned char fade_tab[16];	/* a channel's value through the fade */
+static short pal_dirty;
+
+__attribute__((noinline)) static void set_palette(const short* p, short bank)
+{
+	short i;
+#pragma clang loop unroll(disable)
+	for (i = 0; i < 16; i++)
+		palettes[bank * 16 + i] = p[i];
+	pal_dirty = 1;
+}
+
+void video_fade(short level, short white)
+{
+	short v;
+#pragma clang loop unroll(disable)
+	for (v = 0; v < 16; v++)
+		fade_tab[v] = white ? v + ((15 - v) * level + 7) / 15 : (v * (15 - level) + 7) / 15;
+	pal_dirty = 1;
+}
+
+static unsigned short faded(unsigned short c)
+{
+	return (c & 0xf000) | fade_tab[(c >> 8) & 15] << 8 | fade_tab[(c >> 4) & 15] << 4 |
+	       fade_tab[c & 15];
+}
+
+__attribute__((noinline)) static void write_palettes(void)
+{
+	short i;
+#pragma clang loop unroll(disable)
+	for (i = 0; i < PAL_BANKS * 16; i++)
+		__out(0x5e00 + i, faded(palettes[i]));
+	__out(0x5d22, faded(0x000));	/* the background, black */
+	pal_dirty = 0;
+}
+
+/*
  * Flash DMA
  */
 
@@ -88,6 +132,13 @@ static void flash_dma(unsigned long from, unsigned short to, unsigned short word
 	__out(SPI_FLASH_DMA_ADDR, to);
 	__out(SPI_FLASH_DMA_COUNT, words - 1);
 	__out(SPI_FLASH_CMD, 1);
+}
+
+/* For sound.c: copy words from flash and wait until they are there */
+void flash_load(unsigned long from, unsigned short to, unsigned short words)
+{
+	flash_dma(from, to, words);
+	flash_wait();
 }
 
 #define WORD_ADDR(p)	((unsigned short)(p) >> 1)
@@ -370,7 +421,9 @@ void video_vblank(void)
 {
 	short i, l;
 
-	/* the layers first, while still in the blank */
+	/* the palettes and layers first, while still in the blank */
+	if (pal_dirty)
+		write_palettes();
 	for (l = 0; l < 2; l++)
 		for (i = 0; i < 5; i++)
 			__out(0x5d00 + l * 5 + i, layer_reg[l][i]);
@@ -455,7 +508,7 @@ void screen_picture(short pic)
 	map_update_regs();
 	text_clear();
 	text_layer(1);
-	load_palette(pal[pic], PAL_IMAGE_A * 16, 16);
+	set_palette(pal[pic], PAL_IMAGE_A);
 	flash_dma(flash[pic], SPRITE_SHEET, rows[pic] * 80);
 	flash_wait();
 	sheet_lost = 1;
@@ -473,8 +526,8 @@ void screen_panorama(void)
 	map_on = 0;
 	map_update_regs();
 	text_layer(0);		/* the font is in the tile set, which is replaced */
-	load_palette(ace1_palette, PAL_IMAGE_A * 16, 16);
-	load_palette(ace2_palette, PAL_IMAGE_B * 16, 16);
+	set_palette(ace1_palette, PAL_IMAGE_A);
+	set_palette(ace2_palette, PAL_IMAGE_B);
 	flash_dma(FLASH_ACE1, SPRITE_SHEET, ACE1_ROWS * 80);
 	flash_dma(FLASH_ACE2, TILE_SET, ACE2_ROWS * 80);
 	flash_wait();
@@ -495,11 +548,13 @@ void video_init(void)
 	__out(0x5d21, 0);		/* no mirror */
 	__out(0x5d22, 0);		/* black background */
 
-	load_palette(sprites_palette, PAL_SPRITES * 16, 16);
-	load_palette(silver_palette, PAL_SILVER * 16, 16);
-	load_palette(tiles_palette, PAL_TILES * 16, 16);
-	load_palette(text_palette, PAL_TEXT * 16, 16);
-	load_palette(flash_palette, PAL_FLASH * 16, 16);
+	set_palette(sprites_palette, PAL_SPRITES);
+	set_palette(silver_palette, PAL_SILVER);
+	set_palette(tiles_palette, PAL_TILES);
+	set_palette(text_palette, PAL_TEXT);
+	set_palette(flash_palette, PAL_FLASH);
+	video_fade(0, 0);
+	write_palettes();
 
 	/* vsync and flash DMA interrupts */
 	__out(0x7000, 0x2 | 0x8);

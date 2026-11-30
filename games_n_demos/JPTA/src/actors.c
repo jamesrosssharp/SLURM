@@ -14,6 +14,11 @@
  * John beats an enemy by landing on it (and bounces off), or with his 10%
  * GST ray; otherwise it costs him a heart. With none left the level starts
  * again.
+ *
+ * Only the part of the map around the screen is in memory (main.c), so the
+ * enemies and power ups off the screen sleep: they stay where they are
+ * until it comes back to them. And those that stand on a floor are put
+ * there when it first comes to them, not at the start.
  */
 
 #include "jpta.h"
@@ -40,6 +45,7 @@ struct actor {
 	short dir;		/* -1 left, 1 right */
 	short t;		/* frames: animation, and waiting */
 	short x0, x1, y0;	/* fliers: where they fly */
+	short placed;		/* on its floor yet (or a flier) */
 };
 
 /*
@@ -118,6 +124,7 @@ static struct actor* new_actor(short type, short x, short y)
 			a->type = type;
 			a->x = x;
 			a->y = y;
+			a->placed = 1;
 			a->vx = a->vy = 0;
 			a->dir = 1;
 			a->t = 0;
@@ -152,14 +159,10 @@ void actors_start(void)
 		short y = s->row * 16 + 8;
 		struct actor* a;
 
-		if (s->type != A_BIRD && s->type != A_FLYER)
-		{
-			y = floor_below(x, y);
-			if (s->type >= A_COIN)
-				y -= 14;		/* power ups float over the floor */
-		}
 		a = new_actor(s->type, FX(x), FX(y));
-		if (s->type == A_BIRD || s->type == A_FLYER)
+		if (s->type != A_BIRD && s->type != A_FLYER)
+			a->placed = 0;		/* dropped to its floor later */
+		else
 		{
 			a->x0 = FX(s->col * 16);
 			a->x1 = FX(s->to * 16);
@@ -394,7 +397,30 @@ static void move_shot(struct actor* s)
 	}
 }
 
-void actors_update(void)
+/* Near enough the screen to move: on it, give or take half a sprite */
+#define AWAKE_MARGIN	32
+
+static short awake(const struct actor* a, short cam_x, short cam_y)
+{
+	short x = PX(a->x) - cam_x, y = PX(a->y) - cam_y;
+	return x >= -AWAKE_MARGIN && x < SCREEN_W + AWAKE_MARGIN &&
+	       y >= -AWAKE_MARGIN - 16 && y < SCREEN_H + AWAKE_MARGIN + 16;
+}
+
+/* Down from its spawn point to the floor under it, now that the map there
+ * is in memory */
+static void place(struct actor* a)
+{
+	short x = PX(a->x);
+	short y = floor_below(x, PX(a->y));
+
+	if (a->type >= A_COIN)
+		y -= 14;		/* power ups float over the floor */
+	a->y = FX(y);
+	a->placed = 1;
+}
+
+void actors_update(short cam_x, short cam_y)
 {
 	short i;
 
@@ -407,6 +433,17 @@ void actors_update(void)
 		struct actor* a = &actors[i];
 		if (a->type == A_NONE)
 			continue;
+		/* John's shots and the puffs play out wherever they are */
+		if (a->type < A_PUFF)
+		{
+			/* across, it's in the screen's columns; down, it may be
+			 * above or below them, and the whole height is in memory */
+			if (!a->placed && PX(a->x) - cam_x >= -AWAKE_MARGIN &&
+			    PX(a->x) - cam_x < SCREEN_W + AWAKE_MARGIN)
+				place(a);
+			if (!a->placed || !awake(a, cam_x, cam_y))
+				continue;
+		}
 		a->t++;
 		switch (a->type)
 		{
@@ -495,7 +532,7 @@ void actors_draw(short cam_x, short cam_y)
 		short f, x, y;
 		const struct kframe* k;
 
-		if (a->type == A_NONE)
+		if (a->type == A_NONE || !a->placed)
 			continue;
 		f = frame_of(a);
 		k = &kframes[f];

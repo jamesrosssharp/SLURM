@@ -11,6 +11,8 @@
  * formation of fighters and a worker escapes from the works: pick him up for
  * more guns and some energy.
  *
+ * The title screen plays SNG1 (assets/songs); left and right choose another.
+ *
  * Positions are in 1/16 pixel (12.4 fixed point) screen coordinates unless
  * stated otherwise; ground and sea targets are fixed to the map.
  */
@@ -18,6 +20,7 @@
 #include <game_io.h>
 #include "game.h"
 #include "video.h"
+#include "sound.h"
 #include "frames.h"
 #include "spawns.h"
 #include "bundle.h"
@@ -239,13 +242,36 @@ static short centre_y(const struct obj* o)
 }
 
 /*
+ * Sound effects, with the envelope of the bank's gunshot: the shot is the
+ * patch itself, a burst of noise; an explosion is a deep rumble of noise
+ * (random values at a few hundred a second, smoothed). An effect keeps the
+ * effects voice from those of a lower priority until its key off.
+ */
+
+#define SHOT_NOTE	72	/* the tracker's C-6 */
+#define SHOT_BLOCKS	4	/* 42 ms; a volley each 6 frames, 100 ms */
+#define BANG_RATE	SFX_RATE(800)	/* an enemy blows up */
+#define BANG_LOWPASS	SFX_LOWPASS(300)
+#define BANG_BLOCKS	24	/* 0.25 s */
+#define BOSS_BANG_RATE	SFX_RATE(500)	/* a dreadnought sinks */
+#define BOSS_BANG_LOWPASS SFX_LOWPASS(150)
+#define BOSS_BANG_BLOCKS 90	/* 0.95 s */
+enum { PRIO_SHOT, PRIO_BANG, PRIO_BOSS_BANG };
+
+/*
  * Game state
  */
 
-enum { ST_TITLE, ST_STORY, ST_PLAY, ST_GAME_OVER, ST_VICTORY, ST_ENDING };
+enum { ST_TITLE, ST_STORY, ST_PLAY, ST_GAME_OVER, ST_VICTORY, ST_ENDING,
+       ST_START_GAME, ST_START_DEMO };	/* (the last two: for change_state()) */
 
 static short state;
 static short state_t;
+static short next_state = -1;	/* change_state(): fading out towards it */
+static short fade_t;		/* frames into the fade out, or left of the fade in */
+static short fade_white;
+
+static void change_state(short s);
 static short attract;		/* the autopilot is playing */
 static unsigned long score, hi_score = 20000;
 static short stage;		/* 0..3 */
@@ -506,6 +532,15 @@ static void kill_enemy(struct obj* o, short by_player)
 {
 	short cx = centre_x(o), cy = centre_y(o);
 
+	if (!attract)
+	{
+		if (o->type == OBJ_BOSS)
+			sfx_noise(SFX_GUNSHOT, BOSS_BANG_RATE, BOSS_BANG_LOWPASS, BOSS_BANG_BLOCKS,
+				  PRIO_BOSS_BANG);
+		else
+			sfx_noise(SFX_GUNSHOT, BANG_RATE, BANG_LOWPASS, BANG_BLOCKS, PRIO_BANG);
+	}
+
 	if (by_player)
 		add_score(enemy_points(o->type));
 
@@ -535,7 +570,7 @@ static void kill_enemy(struct obj* o, short by_player)
 		state_t = 0;
 		if (stage == N_STAGES - 1 && !attract)
 		{
-			state = ST_VICTORY;
+			change_state(ST_VICTORY);
 		}
 		else
 		{
@@ -881,6 +916,7 @@ static void fire_tracer(short x, short vx)
 	}
 }
 
+
 static void update_player(unsigned short k, unsigned short new_keys)
 {
 	short speed = FX(3);
@@ -928,6 +964,8 @@ static void update_player(unsigned short k, unsigned short new_keys)
 	if ((k & KEY_A) && player.cooldown == 0 && count_type(OBJ_TRACER) < 18)
 	{
 		player.cooldown = 6;
+		if (!attract)
+			sfx_play(SFX_GUNSHOT, SHOT_NOTE, SHOT_BLOCKS, PRIO_SHOT);
 		switch (player.power)
 		{
 		case 0:
@@ -1203,6 +1241,14 @@ static void show_message(void)
  * States
  */
 
+/* The songs (assets/songs/SNGn.SNG) */
+#define SONG_TITLE	1
+#define SONG_STORY	3	/* Magnus */
+#define SONG_GAME	13
+#define SONG_GAME_OVER	6
+#define SONG_VICTORY	1
+#define SONG_ENDING	1
+
 static void clear_objects(void)
 {
 	short i;
@@ -1249,12 +1295,9 @@ static void title_screen(void)
 		text_clear_row(29);
 
 	if (pressed(KEY_A))
-	{
-		state = ST_STORY;
-		state_t = 0;
-	}
+		change_state(ST_STORY);
 	else if (state_t > 600)
-		start_game(1);
+		change_state(ST_START_DEMO);
 }
 
 static void story_screen(void)
@@ -1267,7 +1310,7 @@ static void story_screen(void)
 		text_center(28, "FLY IN AND SET HER FREE!");
 	}
 	if (state_t > 30 && (pressed(KEY_A) || state_t > 420))
-		start_game(0);
+		change_state(ST_START_GAME);
 }
 
 static void ending_screen(void)
@@ -1281,10 +1324,7 @@ static void ending_screen(void)
 		text_number(18, 29, score, 7);
 	}
 	if (state_t > 60 && (pressed(KEY_A) || state_t > 900))
-	{
-		state = ST_TITLE;
-		state_t = 0;
-	}
+		change_state(ST_TITLE);
 }
 
 static void play_frame(void)
@@ -1295,11 +1335,7 @@ static void play_frame(void)
 	if (attract)
 	{
 		if (pressed(KEY_A) || state_t > 3600)
-		{
-			state = ST_TITLE;
-			state_t = 0;
-			return;
-		}
+			change_state(ST_TITLE);
 		k = autopilot();
 		new_keys = k & KEY_B;
 	}
@@ -1323,11 +1359,12 @@ static void play_frame(void)
 	if (message_t < 0 && ++message_t == 0)
 		show_message();
 
-	if (!player.alive && player.lives <= 0 && !attract && player.respawn <= 0)
+	if (!player.alive && player.lives <= 0 && !attract && player.respawn <= 0 && next_state < 0)
 	{
 		state = ST_GAME_OVER;
 		state_t = 0;
 		text_center(29, "GAME OVER");
+		music_play(SONG_GAME_OVER, 0);	/* the title when it ends */
 	}
 
 	sprite_begin();
@@ -1336,10 +1373,66 @@ static void play_frame(void)
 	draw_hud();
 }
 
+/*
+ * Transitions: the screen fades out to black or white (at random) and the
+ * music with it; then the next state starts, with its own song, and the
+ * screen fades in again from the same colour.
+ */
+
+#define FADE_FRAMES	32	/* each way; music_fade() takes as long */
+
+static void enter_state(short s)
+{
+	static const signed char songs[] = {
+		SONG_TITLE, SONG_STORY, SONG_GAME, -1, SONG_VICTORY, SONG_ENDING,
+		SONG_GAME, SONG_GAME };
+
+	if (songs[s] >= 0)
+		music_play(songs[s], 1);
+	if (s == ST_START_GAME || s == ST_START_DEMO)
+		start_game(s == ST_START_DEMO);
+	else
+	{
+		state = s;
+		state_t = 0;
+	}
+}
+
+static void change_state(short s)
+{
+	if (next_state >= 0)
+		return;		/* already on the way somewhere */
+	next_state = s;
+	fade_t = 0;
+	fade_white = rnd() >> 15;
+	music_fade();
+}
+
+static void run_fade(void)
+{
+	if (next_state >= 0)
+	{
+		fade_t++;
+		video_fade(fade_t * 15 / FADE_FRAMES, fade_white);
+		if (fade_t >= FADE_FRAMES)
+		{
+			enter_state(next_state);
+			next_state = -1;
+			fade_t = FADE_FRAMES;
+		}
+	}
+	else if (fade_t > 0)
+	{
+		fade_t--;
+		video_fade(fade_t * 15 / FADE_FRAMES, fade_white);
+	}
+}
+
 void game_init(void)
 {
-	state = ST_TITLE;
-	state_t = 0;
+	video_fade(15, 0);	/* fade in from black */
+	fade_t = FADE_FRAMES;
+	enter_state(ST_TITLE);
 }
 
 void game_frame(void)
@@ -1348,6 +1441,7 @@ void game_frame(void)
 	keys = read_keys();
 	state_t++;
 	rnd();
+	run_fade();
 
 	switch (state)
 	{
@@ -1367,20 +1461,14 @@ void game_frame(void)
 		sprite_begin();
 		draw_objects();
 		sprite_end();
-		if (state_t > 240 || (state_t > 60 && pressed(KEY_A)))
-		{
-			state = ST_TITLE;
-			state_t = 0;
-		}
+		if (music_playing() < 0)	/* the lament is over */
+			change_state(ST_TITLE);
 		break;
 	case ST_VICTORY:
 		if (state_t == 1)
 			screen_panorama();
 		if (state_t > 400 || (state_t > 60 && pressed(KEY_A)))
-		{
-			state = ST_ENDING;
-			state_t = 0;
-		}
+			change_state(ST_ENDING);
 		break;
 	case ST_ENDING:
 		ending_screen();

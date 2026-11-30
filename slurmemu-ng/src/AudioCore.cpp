@@ -34,6 +34,14 @@ SOFTWARE.
 
 AudioCore::AudioCore()  :
     m_run(false),
+    m_left_ram(),
+    m_right_ram(),
+    m_left_read_pointer(0),
+    m_right_read_pointer(0),
+    m_ticks(0),
+    m_prev_left_read_high(false),
+    m_left_accu(0),
+    m_right_accu(0),
     m_max_ticks(1024)
 {
 
