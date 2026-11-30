@@ -17,7 +17,8 @@
  * window" below). Enemies and power ups off the screen sleep (actors.c), so
  * nothing needs the map outside the window.
  *
- * It starts with the title screen (title.c).
+ * It starts with the opening crawl (crawl.c), then the title screen
+ * (title.c).
  *
  * Video memory (word addresses): tiles 0-255 at 0x8000 and tiles 256-511
  * at 0xc000, copied there from the asset bundle by the boot loader. That
@@ -232,6 +233,21 @@ void sprite_raw(unsigned short addr, short x, short y, short w, short h, short p
 	shadow_x[n_sprites] = (x & 0x3ff) | (1 << 10) | (pal << 11) | (1 << 15);
 	shadow_y[n_sprites] = (y & 0x3ff) | (WIDTH_5BPP(w) << 10);
 	shadow_h[n_sprites] = ((y + h - 1) & 0x3ff) | (1 << 15);
+	shadow_a[n_sprites] = addr;
+	n_sprites++;
+}
+
+/* A 4 bpp w x h picture (w up to 64) at word address addr, at screen x, y:
+ * not clipped, so all on the screen */
+void sprite_raw4(unsigned short addr, short x, short y, short w, short h, short pal)
+{
+	if (n_sprites == MAX_SPRITES)
+		return;
+	x += SPRITE_LEFT;
+	y += SPRITE_TOP;
+	shadow_x[n_sprites] = (x & 0x3ff) | (1 << 10) | (pal << 11) | (1 << 15);
+	shadow_y[n_sprites] = (y & 0x3ff) | ((w - 1) << 10);
+	shadow_h[n_sprites] = (y + h - 1) & 0x3ff;
 	shadow_a[n_sprites] = addr;
 	n_sprites++;
 }
@@ -631,6 +647,7 @@ int main(void)
 	__out(0x7000, 0x2 | 0x8);
 	global_interrupt_enable();
 
+	crawl();
 	title_screen();
 
 	/* Colour 0 is see-through in both layers, so the screen background

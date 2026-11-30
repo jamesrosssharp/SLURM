@@ -11,7 +11,8 @@
  * the title art where John's frames will (SPRITE_RAM). So the sprites are
  * all put away before the game starts.
  *
- * The music, INTRO.IT, plays throughout (music.c), and stops for the game.
+ * The music, INTRO.IT, plays throughout (music.c), on from the opening
+ * crawl, and stops for the game.
  */
 
 #include <game_io.h>
@@ -114,8 +115,9 @@ void title_screen(void)
 	__out(0x5d22, title_palette[0]);	/* the screen's background */
 	load_palette((const short*)title_palette, PAL_TITLE * 16, 32);
 	load_palette((const short*)shield_palette, PAL_SHIELD * 16, 32);
-	flash_copy(TITLE_BG_FLASH, TITLE_BG_RAM, TITLE_BG_WORDS);
-	flash_copy(TITLE_ART_FLASH, TITLE_ART_RAM, TITLE_ART_WORDS);
+	/* the music plays on from the crawl (if it wasn't skipped) */
+	music_copy(TITLE_BG_FLASH, TITLE_BG_RAM, TITLE_BG_WORDS);
+	music_copy(TITLE_ART_FLASH, TITLE_ART_RAM, TITLE_ART_WORDS);
 	music_start();
 
 	while (1)

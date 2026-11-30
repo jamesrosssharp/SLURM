@@ -11,16 +11,21 @@
  * reads, by flash DMA, the bytes of each sample the next block will play.
  *
  * Its buffers are in section hidata, at the start of KAKADU_RAM, which the
- * game fills with the enemies: so the music is only for the title screen.
+ * game fills with the enemies: so the music is only for the opening crawl
+ * and the title screen.
  */
 
 #ifndef MUSIC_H
 #define MUSIC_H
 
 /* Start the song from the beginning (over and over), and the audio core
- * and its interrupt. Use no flash_copy() while it plays: the player has
- * the flash. */
+ * and its interrupt; if it is playing already, it plays on. Use no
+ * flash_copy() while it plays: the player has the flash. */
 void music_start(void);
+
+/* flash_copy(), playing or not: while it plays, a piece at a time between
+ * the player's own reads */
+void music_copy(unsigned long from, unsigned short to, unsigned short words);
 
 /* Stop it, and the audio core: the flash is free again, and the player's
  * memory too */

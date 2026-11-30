@@ -38,6 +38,7 @@
 
 #define BUF_BYTES	MUSIC_PAD	/* more than a block reads */
 #define EV_HALF		256		/* bytes in each half of the events' buffer */
+#define COPY_CHUNK	1024		/* words music_copy() reads at once: 0.7 ms */
 
 #define WORD_ADDR(p)	((unsigned short)(p) >> 1)
 
@@ -272,6 +273,8 @@ void music_start(void)
 {
 	short i;
 
+	if (playing)
+		return;
 	/* the start of the song, while the flash is still ours */
 	flash_copy(MUSIC_FLASH, WORD_ADDR(evbuf), EV_HALF);
 	ev_i = 0;
@@ -285,6 +288,42 @@ void music_start(void)
 	audio_clear();
 	__out(AUDIO_CONTROL, 1);
 	__out(INT_ENABLE, __in(INT_ENABLE) | INT_AUDIO);
+}
+
+void music_copy(unsigned long from, unsigned short to, unsigned short words)
+{
+	if (!playing)
+	{
+		flash_copy(from, to, words);
+		return;
+	}
+	while (words)
+	{
+		struct dma d;
+		unsigned short n = words > COPY_CHUNK ? COPY_CHUNK : words;
+
+		/* between the player's reads, with the interrupts off so that
+		 * it starts none until this one is done */
+		for (;;)
+		{
+			global_interrupt_disable();
+			if (!dma_busy)
+				break;
+			global_interrupt_enable();
+			while (dma_busy)
+				;
+		}
+		d.lo = (unsigned short)from;
+		d.hi = from >> 16;
+		d.dest = to;
+		d.count = n - 1;
+		dma_start(&d);
+		dma_wait();
+		global_interrupt_enable();
+		from += n;
+		to += n;
+		words -= n;
+	}
 }
 
 void music_stop(void)

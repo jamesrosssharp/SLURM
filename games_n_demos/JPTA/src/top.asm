@@ -99,10 +99,14 @@ dummy_handler:
 // flash_handler and audio_handler are in music.asm
 
 vsync_handler:
+	sub r13, 2
+	st [r13, 0], r1
 	mov r1, 1
 	st [vsync], r1
 	mov r1, 2
 	out [r0, 0x7001], r1
+	ld r1, [r13, 0]
+	add r13, 2
 	iret
 
 

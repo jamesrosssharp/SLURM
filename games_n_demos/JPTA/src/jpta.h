@@ -24,6 +24,8 @@
 #define PAL_JOHN_BRIGHT	6	/* colours 96-127 */
 #define PAL_TITLE	2	/* the title screen's, before the game's are loaded */
 #define PAL_SHIELD	4
+#define PAL_CRAWL	1	/* the opening crawl's, 4 bpp: colours 16-31 */
+#define PAL_STARS	3	/* and its stars': colours 48-63 */
 
 /*
  * John. x, y is the top left of his sprite, in 1/16 pixels; he collides
@@ -64,8 +66,12 @@ void flash_copy(unsigned long from, unsigned short to, unsigned short words);	/*
 void sprites_begin(void);	/* then draw the frame's sprites, bottom one first */
 void sprite_raw(unsigned short addr, short x, short y, short w, short h, short pal);	/* 5 bpp, at screen x, y */
 void sprite_frame(short f, short x, short y, short pal);	/* a kakadu.h frame, at screen x, y */
+void sprite_raw4(unsigned short addr, short x, short y, short w, short h, short pal);	/* 4 bpp, on the screen */
 void frame_end(void);		/* show them at the next vertical blank */
 void john_start(void);
+
+/* crawl.c */
+void crawl(void);		/* the opening crawl, until it ends or A or B is pressed */
 
 /* title.c */
 void title_screen(void);	/* until A or B is pressed */

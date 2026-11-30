@@ -18,6 +18,9 @@
 #	                the title screen's sprites          loaded by DMA for the title
 #	                the title music's events and        left in flash, streamed
 #	                samples (INTRO.IT)                  by the music player
+#	                the opening crawl: its tables and   loaded by DMA for the
+#	                text, "A long time ago...", and     crawl
+#	                its picture with the stars
 #	  level.h     where the maps are in flash, the tile palette and the
 #	              collision tables
 #	  john.h      John's frames: flash address, size and palette
@@ -26,6 +29,8 @@
 #	              and their palettes
 #	  song.h      the title music (INTRO.IT, by it2stream.py): where its
 #	              events and samples are in flash
+#	  crawl.h     the opening crawl (in the font from Captor, Font.png):
+#	              where its tables, text and picture are
 #
 #	The bottom 64 rows of the second tile set (tiles 448-511) are left free
 #	for John: the program copies the frame on show there by DMA. The
@@ -389,6 +394,192 @@ def rgb444_list(rgb):
 	return [(r >> 4) << 8 | (g >> 4) << 4 | (b >> 4) for r, g, b in rgb]
 
 #
+#	The opening crawl (src/crawl.c): "A long time ago..." in blue, then the
+#	story crawling away up the screen over the stars, drawn in perspective
+#	by the program a row at a time into a 4 bpp sprite picture.
+#
+#	The text is in the font from Captor (Font.png: its 8x8 glyphs for ASCII
+#	32-95, one after another, cut from Captor's tile set with the extra
+#	glyphs its gen-assets.py adds), as a picture one bit a pixel: each row of it
+#	CRAWL_W pixels (CRAWL_ROW_WORDS words, the left pixel in the top bit of
+#	the first word), justified text in the middle with a margin each side.
+#
+#	The picture of the crawl is CRAWL_ROWS rows of the screen from
+#	CRAWL_TOP down, 256 pixels across (four sprites 64 wide). The text
+#	lies on a plane going away from the bottom of the screen towards the
+#	horizon, at the top: screen row y (counting from the horizon) shows the
+#	text at CRAWL_SB * y / 240 times its size, and the rows of the text
+#	CRAWL_DEPTH * (1/y - 1/240) from the one at the bottom. These are worked
+#	out here for each row, as tables the program reads.
+#
+
+font = Image.open("Font.png").convert("1")
+fpx = font.load()
+def glyph(ch):
+	c = ord(ch) - 32
+	if not 0 <= c < 64:
+		tmx2bg.fail("the crawl: no glyph for %r" % ch)
+	return [[1 if fpx[c * 8 + i, j] else 0 for i in range(8)] for j in range(8)]
+
+INTRO_TEXT = ["A LONG TIME AGO IN A GALAXY FAR,", "FAR AWAY...."]
+CRAWL_TEXT = [
+	"THE EMPIRE HAS OPPRESSED THE CITIZENS OF THE PLANET OZTRALIAX WITH "
+	"UNFAIR SALES TAXES, KEEPING ORDINARY CITIZENS AND SMALL BUSINESSES "
+	"LOCKED IN RED TAPE.",
+	"OBE-JOHN CAN-DO-BE AND R2-REITH-2 ARE WANDERING IN THE DESERT AND "
+	"FIND A MESSAGE FROM PRINCESS LEVIA, THE LEADER OF THE REBEL "
+	"BUSINESS ALLIANCE....",
+]
+
+TEXT_W = 192			# pixels of text a line: 24 characters
+MARGIN = 8			# blank each side
+CRAWL_W = TEXT_W + 2 * MARGIN	# 208: the picture's width
+CRAWL_ROW_WORDS = CRAWL_W // 16
+LINE_PITCH = 12			# rows from one line to the next: 8 of glyph, 4 between
+
+def text_rows(words, width, justify):
+	"""A line of text, 8 rows of 'width' bits; spread out to the full width
+	when justify, by widening the spaces"""
+	used = sum(8 * len(wd) for wd in words)
+	gaps = len(words) - 1
+	spare = width - used - 8 * gaps if justify and gaps else 0
+	rows = [[0] * width for _ in range(8)]
+	x = 0
+	for k, wd in enumerate(words):
+		for ch in wd:
+			g = glyph(ch)
+			for j in range(8):
+				rows[j][x:x + 8] = g[j]
+			x += 8
+		if k < gaps:
+			x += 8 + spare // gaps + (1 if k < spare % gaps else 0)
+	return rows
+
+def break_lines(words, width):
+	"""Words into lines of at most 'width' characters, with the space left
+	at the ends of the lines (but the last) as even as can be: justified,
+	no line then has gaps much wider than the others'"""
+	n = len(words)
+	best = [0] * n + [0]		# the cost of words i on, and where its first line ends
+	end = [n] * (n + 1)
+	for i in range(n - 1, -1, -1):
+		best[i] = None
+		length = -1
+		for j in range(i + 1, n + 1):
+			length += len(words[j - 1]) + 1
+			if length > width:
+				break
+			spare = 0 if j == n else width - length
+			cost = spare ** 3 + best[j]
+			if best[i] is None or cost < best[i]:
+				best[i], end[i] = cost, j
+		if best[i] is None:
+			tmx2bg.fail("the crawl: %r is too long for a line" % words[i])
+	lines, i = [], 0
+	while i < n:
+		lines.append(words[i:end[i]])
+		i = end[i]
+	return lines
+
+crawl_bits = []			# rows of CRAWL_W bits
+crawl_lines = []
+for p, para in enumerate(CRAWL_TEXT):
+	if p:
+		crawl_bits += [[0] * CRAWL_W for _ in range(LINE_PITCH)]	# a line between
+	lines = break_lines(para.split(), TEXT_W // 8)
+	for k, line in enumerate(lines):
+		crawl_lines.append(" ".join(line))
+		rows = text_rows(line, TEXT_W, k < len(lines) - 1)
+		for r in rows:
+			crawl_bits.append([0] * MARGIN + r + [0] * MARGIN)
+		crawl_bits += [[0] * CRAWL_W for _ in range(LINE_PITCH - 8)]
+CRAWL_TEXT_ROWS = len(crawl_bits)
+
+def pack_bits(rows):
+	"""1 bpp, 16 pixels a word, the left one in bit 15"""
+	out = []
+	for r in rows:
+		for x in range(0, len(r), 16):
+			out.append(sum(b << (15 - i) for i, b in enumerate(r[x:x + 16])))
+	return out
+
+# "A long time ago...": 32 characters (256 pixels) a line, left aligned
+INTRO_W = 256
+INTRO_ROW_WORDS = INTRO_W // 16
+intro_bits = []
+for line in INTRO_TEXT:
+	if len(line) * 8 > INTRO_W:
+		tmx2bg.fail("the crawl: %r is too long" % line)
+	intro_bits += text_rows(line.split(" "), INTRO_W, False)
+intro_data = pack_bits(intro_bits)
+
+# Perspective. Rows count from the horizon at the top of the screen.
+CRAWL_TOP = 72			# the first row drawn: where the text has faded out
+CRAWL_ROWS = 240 - CRAWL_TOP
+CRAWL_SB = 256 / CRAWL_W	# size at the bottom of the screen: the width of the picture
+CRAWL_Q = 1.0			# glyphs at the bottom are this tall for their width
+CRAWL_HORIZON = 40		# rows above the top of the screen
+CRAWL_B = 240 + CRAWL_HORIZON	# the bottom of the screen, from the horizon
+CRAWL_DEPTH = CRAWL_B * CRAWL_B / (CRAWL_Q * CRAWL_SB)
+Z_UNIT = 32			# the program counts rows of the text in 1/32
+FADE_FROM, FADE_TO = 0.42, 0.72	# the size (of that at the bottom) the text fades in over
+TEXT_COLOURS = 11		# colours 1-11 of the palette: the text, from dim to bright
+STAR_COLOURS = (12, 13, 14, 15)	# the stars
+
+FB_STRIDE = 64			# words a row: the sprites' 256 nibble stride
+
+def depth(y):
+	return CRAWL_DEPTH * (1 / (y + CRAWL_HORIZON) - 1 / CRAWL_B)
+
+crawl_zt = [int(round(depth(y) * Z_UNIT)) for y in range(CRAWL_TOP, 241)]
+crawl_tab = []
+for y in range(CRAWL_TOP, 240):
+	s = CRAWL_SB * (y + 0.5 + CRAWL_HORIZON) / CRAWL_B	# the middle of the row
+	half = int(CRAWL_W / 2 * s) // 4	# words each side of the middle
+	n = 2 * half
+	du = int(round(256 / s))		# text pixels a screen pixel, 8.8
+	# the rightmost pixel's place in the text, so that the leftmost lands
+	# where it should after stepping back du at a time
+	u_left = (0.5 - 4 * half) / s + CRAWL_W / 2
+	u0 = int(round(u_left * 256)) + (4 * n - 1) * du
+	f = (s / CRAWL_SB - FADE_FROM) / (FADE_TO - FADE_FROM)
+	col = max(0, min(TEXT_COLOURS, int(round(f * TEXT_COLOURS)))) if f > 0 else 0
+	if n and not (0 <= u_left * 256 and u0 < (CRAWL_W + 4) * 256):
+		tmx2bg.fail("the crawl: row %d steps outside the text" % y)
+	step = (-du * 256) & 0xffffffff		# 16.16, going left a pixel
+	crawl_tab += [step & 0xffff, step >> 16, u0, n, col * 0x1111]
+
+# The stars: the corners of the crawl's picture are outside the text (the
+# top rows are narrow), so the stars are drawn there, and each of the
+# columns of words STAR_COLS by STAR_ROWS rows there is also a sprite 4
+# pixels wide, put about the screen by the program (crawl.c).
+import random
+rng = random.Random(1977)
+STAR_ROWS = 60
+STAR_COLS = list(range(0, 12)) + list(range(52, 64))
+for i in range(STAR_ROWS):
+	half = crawl_tab[5 * i + 3] // 2
+	if 32 - half <= STAR_COLS[11] or 32 + half > STAR_COLS[12]:
+		tmx2bg.fail("the crawl: row %d of the text covers the stars" % i)
+fb_init = [0] * (CRAWL_ROWS * FB_STRIDE)
+for c in STAR_COLS:
+	for row in rng.sample(range(STAR_ROWS), 3):
+		fb_init[row * FB_STRIDE + c] = rng.choice(STAR_COLOURS) << (4 * rng.randrange(4))
+
+# A nibble of the text (left pixel in bit 3) to 4 bytes, a pixel each, 15
+# where it is set: for drawing a row (crawl.asm)
+nib_table = []
+for v in range(16):
+	b = [15 if v & (8 >> i) else 0 for i in range(4)]
+	nib_table += [b[0] | b[1] << 8, b[2] | b[3] << 8]
+
+crawl_data = crawl_zt + crawl_tab + nib_table
+blank = [0 if any(r) else 1 for r in crawl_bits]
+blank += [1] * (len(blank) % 2)
+crawl_data += [blank[i] | blank[i + 1] << 8 for i in range(0, len(blank), 2)]
+CRAWL_BITMAP_AT = len(crawl_data)
+crawl_data += pack_bits(crawl_bits)
+#
 #	Bundle and headers
 #
 
@@ -407,6 +598,11 @@ for v in title_bg_data:
 title_art_offset = len(bundle)
 for v in title_art_data:
 	bundle += bytes((v & 0xff, v >> 8))
+crawl_offsets = []
+for block in (crawl_data, intro_data, fb_init):
+	crawl_offsets.append(len(bundle))
+	for v in block:
+		bundle += bytes((v & 0xff, v >> 8))
 
 # The title music, INTRO.IT (it2stream.py): the events, then the samples,
 # each followed by its padding. All of it stays in flash.
@@ -545,3 +741,66 @@ with open("song.h", "w") as f:
 	for (off, n, lb, le) in music_table:
 		f.write("\t{ 0x%xUL, %dUL, %dUL, %dUL },\n" % (flash_word(off), n, lb, le))
 	f.write("};\n\n#endif\n")
+
+# The crawl's memory (word addresses): its picture at the top of
+# KAKADU_RAM, the tables and the text under it, then room for drawing; the
+# title's music, which starts with the crawl, has its buffers (hidata) at
+# the bottom.
+music_hidata = KAKADU_RAM + (music["channels"] * it2stream.PAD + 1024 + 1) // 2
+CRAWL_FB = 0x8000 - CRAWL_ROWS * FB_STRIDE
+CRAWL_EXP_BYTES = 8 + INTRO_W + 8		# a row, a byte a pixel, with zeros each side
+CRAWL_EXP = CRAWL_FB - CRAWL_EXP_BYTES // 2
+CRAWL_TMP = CRAWL_EXP - CRAWL_ROW_WORDS
+CRAWL_DIRTY = CRAWL_TMP - (CRAWL_ROWS + 1) // 2
+CRAWL_DATA = CRAWL_DIRTY - len(crawl_data)
+if CRAWL_DATA < music_hidata:
+	tmx2bg.fail("the crawl's tables and text reach 0x%04x, into the music's buffers (to 0x%04x)"
+		    % (CRAWL_DATA, music_hidata))
+
+with open("crawl.h", "w") as f:
+	f.write("/* crawl.h: the opening crawl, generated by gen-assets.py, do not edit */\n\n")
+	f.write("#ifndef CRAWL_H\n#define CRAWL_H\n\n")
+	f.write("/* The crawl, as it is laid out:\n")
+	for line in crawl_lines:
+		f.write(" *\t%s\n" % line)
+	f.write(" */\n\n")
+	f.write("/* The picture: CRAWL_ROWS rows of the screen from CRAWL_TOP, 256 pixels\n")
+	f.write(" * (64 words) a row at 4 bpp, at word address CRAWL_FB; to start with,\n")
+	f.write(" * CRAWL_FB_FLASH (the stars in its corners, see STAR_*) */\n")
+	f.write("#define CRAWL_TOP\t%d\n#define CRAWL_ROWS\t%d\n" % (CRAWL_TOP, CRAWL_ROWS))
+	f.write("#define CRAWL_FB\t0x%04x\n" % CRAWL_FB)
+	f.write("#define CRAWL_FB_FLASH\t0x%xUL\n\n" % flash_word(crawl_offsets[2]))
+	f.write("/* Copy CRAWL_DATA_WORDS words from CRAWL_DATA_FLASH to CRAWL_DATA (word\n")
+	f.write(" * addresses): the tables and the text, at these places in it */\n")
+	f.write("#define CRAWL_DATA_FLASH\t0x%xUL\n" % flash_word(crawl_offsets[0]))
+	f.write("#define CRAWL_DATA\t0x%04x\n" % CRAWL_DATA)
+	f.write("#define CRAWL_DATA_WORDS\t%d\n" % len(crawl_data))
+	at = CRAWL_DATA
+	f.write("#define CRAWL_ZT\t0x%04x\t/* CRAWL_ROWS + 1 rows: the text row each\n" % at)
+	f.write("\t\t\t\t * screen row starts at, in 1/%d, from the bottom */\n" % Z_UNIT)
+	at += len(crawl_zt)
+	f.write("#define CRAWL_TAB\t0x%04x\t/* a struct crawl_row (crawl.c) for each screen row */\n" % at)
+	at += len(crawl_tab)
+	f.write("#define CRAWL_NIB\t0x%04x\t/* a nibble of the text to 4 pixels */\n" % at)
+	at += len(nib_table)
+	f.write("#define CRAWL_BLANK\t0x%04x\t/* a byte a row of the text: 1 if blank */\n" % at)
+	f.write("#define CRAWL_BITMAP\t0x%04x\t/* the text */\n" % (CRAWL_DATA + CRAWL_BITMAP_AT))
+	f.write("#define CRAWL_TEXT_ROWS\t%d\n" % CRAWL_TEXT_ROWS)
+	f.write("#define CRAWL_ROW_WORDS\t%d\t/* 1 bpp, the left pixel in the top bit */\n" % CRAWL_ROW_WORDS)
+	f.write("#define CRAWL_Z_SHIFT\t%d\t/* CRAWL_ZT >> this: rows */\n\n" % (Z_UNIT.bit_length() - 1))
+	f.write("/* Memory for drawing, between them and the picture: a row a byte a\n")
+	f.write(" * pixel (with 8 zeros each side), rows of the text ORed together, and a\n")
+	f.write(" * byte a screen row, 1 if anything has been drawn there */\n")
+	f.write("#define CRAWL_EXP\t0x%04x\n#define CRAWL_TMP\t0x%04x\n#define CRAWL_DIRTY\t0x%04x\n\n"
+		% (CRAWL_EXP, CRAWL_TMP, CRAWL_DIRTY))
+	f.write("/* \"A long time ago...\": INTRO_LINES lines of 8 rows, INTRO_ROW_WORDS words a row */\n")
+	f.write("#define INTRO_FLASH\t0x%xUL\n" % flash_word(crawl_offsets[1]))
+	f.write("#define INTRO_LINES\t%d\n#define INTRO_ROW_WORDS\t%d\n\n" % (len(INTRO_TEXT), INTRO_ROW_WORDS))
+	f.write("/* Colours: the text's 1 to TEXT_COLOURS, dim to bright, and the stars'\n")
+	f.write(" * STAR_COLOUR0 on */\n")
+	f.write("#define TEXT_COLOURS\t%d\n#define STAR_COLOUR0\t%d\n\n" % (TEXT_COLOURS, STAR_COLOURS[0]))
+	f.write("/* Star pictures, 4 pixels wide and STAR_ROWS tall, at STAR_COLS columns\n")
+	f.write(" * of words of the picture's top rows: from word 0, and from STAR_COL2 */\n")
+	f.write("#define STAR_ROWS\t%d\n#define STAR_COLS\t%d\n#define STAR_COL2\t%d\n\n"
+		% (STAR_ROWS, len(STAR_COLS), STAR_COLS[12]))
+	f.write("#endif\n")
