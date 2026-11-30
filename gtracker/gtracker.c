@@ -372,7 +372,7 @@ static void draw_screen(void)
 		put_str(0, 25, 0x07, " notes zsxdcvgbhnjm (note column)   1-9 octave (octave column)   Del clear");
 		put_str(0, 26, 0x07, " Enter instrument (instrument column)   +/- instrument   Tab/S-Tab octave");
 		put_str(0, 27, 0x07, " F5 play  F6 stop  F8 speed  F9/F10 or >/< length  PgUp/PgDn/Home/End scroll");
-		put_str(0, 28, 0x07, " ^C copy (up/down, ^C)  ^V paste  Space jam  F1 or ^S save  Esc quit");
+		put_str(0, 28, 0x07, " ^C copy (up/down, ^C)  ^V paste  ^Z/u undo  Space jam  ^S save  Esc quit");
 	}
 	move(curs.y, curs.x);
 	refresh();
@@ -389,6 +389,83 @@ static void sound_note(int note)
 	syn_key_on(cur_track, note + 12 * cur_octave, cur_instr - 1);
 }
 
+/*
+ * Undo: each edit keeps what it changes (the cells, the length and speed,
+ * whether the song was saved), and Ctrl-Z puts the last one back.
+ */
+
+#define UNDO_LEVELS	256
+
+static struct undo {
+	uint32_t length, speed;
+	int modified;
+	int n;				/* cells kept */
+	struct { int pos, track; sng_voice old; } cells[ROWS];
+} undo_stack[UNDO_LEVELS];
+static int undo_top, undo_count;	/* a ring of the last UNDO_LEVELS edits */
+
+/* call before an edit */
+static void begin_edit(void)
+{
+	struct undo* u = &undo_stack[undo_top];
+
+	u->length = song->header.length;
+	u->speed = song->header.speed;
+	u->modified = modified;
+	u->n = 0;
+	undo_top = (undo_top + 1) % UNDO_LEVELS;
+	if (undo_count < UNDO_LEVELS)
+		undo_count++;
+	modified = 1;
+}
+
+/* ... and before a cell of it changes */
+static void keep_cell(int pos, int track)
+{
+	struct undo* u = &undo_stack[(undo_top + UNDO_LEVELS - 1) % UNDO_LEVELS];
+
+	if (u->n < ROWS)
+	{
+		u->cells[u->n].pos = pos;
+		u->cells[u->n].track = track;
+		u->cells[u->n].old = song->tick[pos].voices[track];
+		u->n++;
+	}
+}
+
+static void undo(void)
+{
+	struct undo* u;
+	int i;
+
+	if (!undo_count)
+	{
+		set_status("nothing to undo");
+		return;
+	}
+	undo_top = (undo_top + UNDO_LEVELS - 1) % UNDO_LEVELS;
+	undo_count--;
+	u = &undo_stack[undo_top];
+	for (i = u->n - 1; i >= 0; i--)
+		song->tick[u->cells[i].pos].voices[u->cells[i].track] = u->cells[i].old;
+	if (u->speed != song->header.speed)
+		wait_ticks = 0;
+	song->header.length = u->length;
+	song->header.speed = u->speed;
+	modified = u->modified;
+
+	/* the cursor to the first cell put back, scrolling to it if need be */
+	if (u->n)
+	{
+		int pos = u->cells[0].pos;
+		curs.x = u->cells[0].track * 8 + 9;
+		if (pos < tick || pos >= tick + ROWS)
+			tick = pos > ROWS / 2 ? pos - ROWS / 2 : 0;
+		curs.y = TOP + pos - tick;
+	}
+	set_status("undone");
+}
+
 static void scroll_by(int d)
 {
 	tick += d;
@@ -398,8 +475,8 @@ static void scroll_by(int d)
 		tick = MAX_TICK;
 	if (tick > (int)song->header.length)
 	{
+		begin_edit();
 		song->header.length = tick;	/* as the original */
-		modified = 1;
 	}
 }
 
@@ -486,24 +563,37 @@ static int handle_key(int k)
 	case 19:			/* ^S */
 		set_status(save_song(song, song_file) ? "saved" : "could not save!");
 		if (status[0] == 's')
+		{
+			/* undoing past the save leaves the song unlike the file */
+			for (i = 0; i < UNDO_LEVELS; i++)
+				undo_stack[i].modified = 1;
 			modified = 0;
+		}
 		return 1;
 	case KEY_F(8):
+		begin_edit();
 		song->header.speed = (song->header.speed + 1) % 8;
 		wait_ticks = 0;
-		modified = 1;
 		return 1;
 	case KEY_F(9):
 	case '>':
 		if (song->header.length < MAX_TICK)
+		{
+			begin_edit();
 			song->header.length++;
-		modified = 1;
+		}
 		return 1;
 	case KEY_F(10):
 	case '<':
 		if (song->header.length > 0)
+		{
+			begin_edit();
 			song->header.length--;
-		modified = 1;
+		}
+		return 1;
+	case 26:			/* ^Z */
+	case 'u':
+		undo();
 		return 1;
 	case 3:				/* ^C: copy from here */
 		selecting = 1;
@@ -511,10 +601,13 @@ static int handle_key(int k)
 		set_status("copy: up/down, then ^C");
 		return 1;
 	case 22:			/* ^V: paste */
-		for (i = 0; i < clip_rows && pos + i < MAX_TICKS; i++)
-			song->tick[pos + i].voices[cur_track] = clip_board[i];
 		if (clip_rows)
-			modified = 1;
+			begin_edit();
+		for (i = 0; i < clip_rows && pos + i < MAX_TICKS; i++)
+		{
+			keep_cell(pos + i, cur_track);
+			song->tick[pos + i].voices[cur_track] = clip_board[i];
+		}
 		return 1;
 	case '+':
 	case '=':
@@ -589,17 +682,19 @@ static int handle_key(int k)
 	{
 		if (k == KEY_DC || k == KEY_BACKSPACE || k == 127 || k == 8)
 		{
+			begin_edit();
+			keep_cell(pos, cur_track);
 			song->tick[pos].voices[cur_track].instr = 0;
-			modified = 1;
 		}
 		for (i = 0; i < 12; i++)
 			if (k == note_keys[i])
 			{
 				sng_voice* c = &song->tick[pos].voices[cur_track];
+				begin_edit();
+				keep_cell(pos, cur_track);
 				c->note = i;
 				c->instr = cur_instr;
 				c->octave = cur_octave;
-				modified = 1;
 				sound_note(i);
 			}
 	}
@@ -607,17 +702,19 @@ static int handle_key(int k)
 	{
 		if (k >= '1' && k <= '9')
 		{
+			begin_edit();
+			keep_cell(pos, cur_track);
 			song->tick[pos].voices[cur_track].octave = k - '1';
 			cur_octave = k - '1';
-			modified = 1;
 		}
 	}
 	else if (cur_gadget == 2)	/* the instrument */
 	{
 		if (k == '\n' || k == '\r' || k == KEY_ENTER)
 		{
+			begin_edit();
+			keep_cell(pos, cur_track);
 			song->tick[pos].voices[cur_track].instr = cur_instr;
-			modified = 1;
 		}
 	}
 	return 1;

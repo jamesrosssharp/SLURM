@@ -55,6 +55,7 @@ and follows the song while it plays.
 | F9 / F10, > / < | the song's length in rows |
 | Ctrl-C | copy: up and down choose the rows, then Ctrl-C again (Esc cancels) |
 | Ctrl-V | paste the rows copied into the cursor's track |
+| Ctrl-Z, u | undo the last edit (notes, octaves, instruments, clearing, pastes, the length and speed), up to 256 of them; the cursor goes to the cells put back |
 | Space | jam: the note keys play the current instrument without editing, until Space again |
 | F1, Ctrl-S | save |
 | Esc | quit (asks first if there are unsaved changes) |
@@ -67,6 +68,7 @@ Differences from the original
   A terminal only sends key presses, so Space and Ctrl-C toggle instead.
 - F1 and F10 are often taken by the terminal, so Ctrl-S saves and < and >
   change the length too.
+- There is an undo, which the original did not have.
 - The instrument wraps from 175 to 1 (not to 0, which would enter empty
   cells), the header shows the speed, and quitting asks before losing
   changes.
