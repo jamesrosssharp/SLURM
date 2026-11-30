@@ -90,6 +90,13 @@ static void flash_dma(unsigned long from, unsigned short to, unsigned short word
 	__out(SPI_FLASH_CMD, 1);
 }
 
+/* For sound.c: copy words from flash and wait until they are there */
+void flash_load(unsigned long from, unsigned short to, unsigned short words)
+{
+	flash_dma(from, to, words);
+	flash_wait();
+}
+
 #define WORD_ADDR(p)	((unsigned short)(p) >> 1)
 
 /*

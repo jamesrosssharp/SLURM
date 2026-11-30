@@ -5,3 +5,5 @@ map1.map
 frames.h
 spawns.h
 sprites_preview.png
+songs.h
+__pycache__/

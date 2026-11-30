@@ -11,6 +11,8 @@
  * formation of fighters and a worker escapes from the works: pick him up for
  * more guns and some energy.
  *
+ * The title screen plays SNG1 (assets/songs); left and right choose another.
+ *
  * Positions are in 1/16 pixel (12.4 fixed point) screen coordinates unless
  * stated otherwise; ground and sea targets are fixed to the map.
  */
@@ -18,6 +20,7 @@
 #include <game_io.h>
 #include "game.h"
 #include "video.h"
+#include "sound.h"
 #include "frames.h"
 #include "spawns.h"
 #include "bundle.h"
@@ -1214,6 +1217,7 @@ static void clear_objects(void)
 
 static void start_game(short is_attract)
 {
+	music_stop();
 	attract = is_attract;
 	clear_objects();
 	score = 0;
@@ -1234,6 +1238,8 @@ static void start_game(short is_attract)
 	state_t = 0;
 }
 
+#define TITLE_SONG	1	/* SNG1.mid */
+
 static void title_screen(void)
 {
 	if (state_t == 1)
@@ -1242,6 +1248,18 @@ static void title_screen(void)
 		text_center(26, "RESCUE YOUR SISTER FROM MAGNUS GRASP'EM");
 		text_print(13, 28, "HI SCORE");
 		text_number(22, 28, hi_score, 7);
+		music_play(TITLE_SONG, 1);
+	}
+	if (pressed(KEY_LEFT) || pressed(KEY_RIGHT))
+	{
+		short n = music_playing() < 0 ? TITLE_SONG : music_playing();
+
+		n = music_next(n, pressed(KEY_LEFT) ? -1 : 1);
+		music_play(n, 1);
+		text_clear_row(27);
+		text_print(15, 27, "MUSIC");
+		text_number(21, 27, n, n < 10 ? 1 : 2);
+		state_t = 2;	/* no demo while choosing */
 	}
 	if (state_t & 32)
 		text_center(29, "PRESS FIRE");
