@@ -198,9 +198,57 @@ enum game_state { ST_INTRO, ST_TITLE, ST_PLAY, ST_GAME_OVER };
 static short state;
 static short state_t;		/* frames in the current state */
 static short attract;		/* the autopilot is playing */
-static short title_fade;	/* frames of the title's fade in from black */
 
-#define TITLE_FADE_FRAMES	32
+/*
+ * Fades between screens: fade_to() fades the screen out to black while the
+ * screen goes on, then goes to the next (a state, or a game to start),
+ * which fades in from black.
+ */
+
+enum { GO_TITLE, GO_GAME, GO_DEMO };
+
+#define FADE_IN_FRAMES		32	/* 0.5 s */
+#define FADE_OUT_FRAMES		60	/* 1 s */
+
+static short fade_in;		/* frames left of a fade in */
+static short fade_out;		/* frames left of a fade out ... */
+static short fade_next;		/* ... and where it goes */
+
+static void start_game(short is_attract);
+static void clear_objects(void);
+
+static void fade_to(short next)
+{
+	if (fade_out)
+		return;		/* on the way already */
+	fade_out = FADE_OUT_FRAMES;
+	fade_next = next;
+}
+
+static void run_fades(void)
+{
+	if (fade_out)
+	{
+		fade_out--;
+		video_fade(15 - fade_out * 15 / FADE_OUT_FRAMES);
+		if (fade_out)
+			return;
+		clear_objects();
+		if (fade_next == GO_TITLE)
+		{
+			state = ST_TITLE;
+			state_t = 0;
+		}
+		else
+			start_game(fade_next == GO_DEMO);
+		fade_in = FADE_IN_FRAMES;
+	}
+	else if (fade_in)
+	{
+		fade_in--;
+		video_fade(fade_in * 15 / FADE_IN_FRAMES);
+	}
+}
 
 static unsigned long score;
 static unsigned long hi_score = 20000;
@@ -1005,9 +1053,9 @@ static void title_screen(void)
 		sky_flash(10);
 
 	if ((keys & KEY_A) && !(keys_prev & KEY_A))
-		start_game(0);
+		fade_to(GO_GAME);
 	else if (state_t > 600)
-		start_game(1);		/* attract mode */
+		fade_to(GO_DEMO);	/* attract mode */
 }
 
 void game_frame(void)
@@ -1019,6 +1067,8 @@ void game_frame(void)
 	state_t++;
 
 	sky_update();
+	if (state != ST_INTRO)
+		run_fades();
 
 	switch (state)
 	{
@@ -1027,17 +1077,12 @@ void game_frame(void)
 		{
 			state = ST_TITLE;
 			state_t = 0;
-			title_fade = TITLE_FADE_FRAMES;
+			fade_in = FADE_IN_FRAMES;
 			keys_prev = keys;	/* the A that skipped does not start a game */
 		}
 		return;
 
 	case ST_TITLE:
-		if (title_fade)
-		{
-			title_fade--;
-			video_fade(title_fade * 15 / TITLE_FADE_FRAMES);
-		}
 		parallax_update(8);
 		title_screen();
 		return;
@@ -1049,12 +1094,7 @@ void game_frame(void)
 		{
 			/* any key returns to the title, which starts a game */
 			if (((keys & KEY_A) && !(keys_prev & KEY_A)) || state_t > 2400)
-			{
-				state = ST_TITLE;
-				state_t = 0;
-				clear_objects();
-				return;
-			}
+				fade_to(GO_TITLE);
 			k = autopilot();
 		}
 		else
@@ -1075,7 +1115,7 @@ void game_frame(void)
 			sprite_draw(&FRAME_TEXT_PRESS_A, 124, 130, PAL_SPRITES);
 		sprite_end();
 
-		if (!player.alive && lives <= 0 && !attract && player.respawn <= 0)
+		if (!player.alive && lives <= 0 && !attract && player.respawn <= 0 && !fade_out)
 		{
 			state = ST_GAME_OVER;
 			state_t = 0;
@@ -1090,12 +1130,9 @@ void game_frame(void)
 		draw_hud();
 		sprite_draw(&FRAME_TEXT_GAME_OVER, 106, 60, PAL_SPRITES);
 		sprite_end();
-		if (state_t > 300 || (state_t > 60 && (keys & KEY_A) && !(keys_prev & KEY_A)))
-		{
-			clear_objects();
-			state = ST_TITLE;
-			state_t = 0;
-		}
+		/* the screen fades out under GAME OVER, then the title fades in */
+		if (state_t > 180 || (state_t > 60 && (keys & KEY_A) && !(keys_prev & KEY_A)))
+			fade_to(GO_TITLE);
 		return;
 	}
 }

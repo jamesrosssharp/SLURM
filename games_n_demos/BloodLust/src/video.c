@@ -311,12 +311,12 @@ void video_init(void)
 {
 	short i;
 
-	/* 320x240 mode */
+	/* 320x240 mode, black: the intro (game.c) fades in from it, and
+	 * video_intro(0) turns on the copper, mirror and tile layers */
 	__out(0x5f02, 1);
-	/* Mirror the screen below the water line */
-	__out(0x5d21, 0x8000 | (WATER_LINE + RASTER_Y_OFS));
-	/* Enable the copper */
-	__out(0x5d20, 1);
+	video_intro(1);
+	__out(0x5d22, 0);
+	__out(0x5d24, 0x800f);
 
 	for (i = 0; i < 16; i++)
 		flash_palette[i] = i ? (short)0xffff : 0;
@@ -324,7 +324,7 @@ void video_init(void)
 	video_palette(PAL_SPRITES, &bloodlust_sprites_palette);
 	video_palette(PAL_TILES, &bloodlust_tiles_palette);
 	video_palette(PAL_FLASH, flash_palette);
-	video_fade(0);
+	video_fade(15);
 
 	for (i = 0; i < MAX_SPRITES; i++)
 		load_sprite_x(i, 0);
