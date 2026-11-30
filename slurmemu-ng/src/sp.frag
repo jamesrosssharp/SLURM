@@ -60,11 +60,11 @@ void main()
 			float fivebpp = texture(sp_dat, vec2(kSpriteDataChannel5bpp, spr)).r; 
 
 			float screen_X = TexCoord.x * 800.0;
-			float screen_Y = TexCoord.y * 525.0;
+			float screen_Y = TexCoord.y * 525.0;	// a row's middle: n + 0.5, so the end row (inclusive, as in the hardware) is tested on floor(screen_Y)
 
 			if (fivebpp == 0.0)
 			{
-				if ((screen_X >= x) && (screen_X <= x + w + 1.0) && (screen_Y >= y) && (screen_Y <= y2))
+				if ((screen_X >= x) && (screen_X <= x + w + 1.0) && (screen_Y >= y) && (floor(screen_Y) <= y2))
 				{
 					float addr = address + (floor(screen_Y - y)*stride/4.0);
 					addr += (screen_X - x)/4.0; 
@@ -96,7 +96,10 @@ void main()
 			}
 			else
 			{
-				if ((screen_X >= x) && (screen_X <= x + (w*3.0/4.0) + 1.0) && (screen_Y >= y) && (screen_Y <= y2))
+				// The hardware's pixel count goes 0, 1, 2, 4, 5, 6, 8, ... (a
+				// word's three pixels, then a skip) and stops at the pixel whose
+				// count is w: that is pixel w - floor(w / 4)
+				if ((screen_X >= x) && (floor(screen_X - x) <= w - floor(w / 4.0)) && (screen_Y >= y) && (floor(screen_Y) <= y2))
 				{
 
 					float addr = address + (floor(floor(screen_Y - y)*stride/4.0));
