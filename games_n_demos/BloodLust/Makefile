@@ -2,7 +2,7 @@ NAME = bloodlust
 
 LEGACY_ASM = assets/assets.asm
 BUNDLE     = assets/bundle.bin
-EXTRA_DEPS = assets/frames.h assets/song.h assets/pictures.h
+EXTRA_DEPS = assets/frames.h assets/song.h assets/sfx.h assets/pictures.h
 
 include ../game.mk
 
@@ -17,8 +17,8 @@ assets/frames.h assets/sprites2.bin: assets/Sprites.png assets/gen-sprites.py
 
 # s3m2stream.py turns the song into events and samples to stream from flash
 # (song.bin, which gen-assets.py puts after the bundle) and their tables
-# (song.h).
-assets/song.bin assets/song.h: assets/DANCE.S3M assets/s3m2stream.py
+# (song.h); the sound effects (sfx.py) go with the song's samples.
+assets/song.bin assets/song.h assets/sfx.h: assets/DANCE.S3M assets/s3m2stream.py assets/sfx.py
 	cd assets; python3 s3m2stream.py DANCE.S3M song.bin song.h
 
 assets/assets.asm assets/bundle.bin assets/pictures.h: $(ASSETS_SRC) assets/gen-assets.py assets/sprites2.bin assets/song.bin

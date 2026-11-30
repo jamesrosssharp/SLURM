@@ -1,6 +1,7 @@
 /*
- * music.h: BloodLust's music, DANCE.S3M (assets), played by a sample player
- * that streams the samples from flash.
+ * music.h: BloodLust's music, DANCE.S3M (assets), and its sound effects
+ * (assets/sfx.py), played by a sample player that streams the samples from
+ * flash.
  *
  * assets/s3m2stream.py turns the module into a stream of note ons, volume
  * changes and waits, and lays out its samples in flash after the bundle.
@@ -26,5 +27,9 @@ void music_stop(void);
  * music_loading() says whether this one is still going. */
 void music_load(unsigned long flash, unsigned short dest, unsigned short words);
 short music_loading(void);
+
+/* Play a sound effect (song.h: SFX_SHOT, SFX_EXPLOSION, ...), from the next
+ * block, on a channel of its own: the music plays on */
+void sfx_play(short sound);
 
 #endif

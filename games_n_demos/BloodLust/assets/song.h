@@ -6,7 +6,7 @@
 #define MUSIC_FLASH	0x8ff00UL	/* flash word address of the events */
 #define MUSIC_STREAM_BYTES	14242
 #define MUSIC_CHANNELS	9
-#define MUSIC_SAMPLES	12
+#define MUSIC_SAMPLES	15
 #define MUSIC_PAD	400	/* bytes after each sample in flash */
 
 /* The samples: flash word address, length, loop (end == length: none) */
@@ -26,6 +26,27 @@ static const struct music_sample {
 	{ 0x9d038UL, 1214, 1214, 1214 },
 	{ 0x9d35fUL, 8372, 8372, 8372 },
 	{ 0x9e481UL, 3952, 3952, 3952 },
+	{ 0x9ed01UL, 2685, 2685, 2685 },
+	{ 0x9f308UL, 23193, 23193, 23193 },
+	{ 0xa211dUL, 34179, 34179, 34179 },
+};
+
+/* The sound effects: samples MUSIC_SONG_SAMPLES on (sfx.py), played on
+ * SFX_CHANNELS channels after the song's */
+#define MUSIC_SONG_SAMPLES	12
+#define SFX_CHANNELS	3
+
+#include "sfx.h"
+
+static const struct sfx_sound {
+	unsigned char sample, vol, priority;	/* priority: higher takes a channel from lower */
+	unsigned short step;			/* 2.14 */
+} SFX_SOUND[SFX_COUNT] = {
+	{ 12, 22, 1, 16384 },	/* SHOT */
+	{ 12, 16, 0, 10158 },	/* ORB */
+	{ 13, 34, 2, 16384 },	/* EXPLOSION */
+	{ 13, 40, 3, 11796 },	/* BIG_EXPLOSION */
+	{ 14, 54, 4, 8192 },	/* THUNDER */
 };
 
 #endif

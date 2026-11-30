@@ -8,6 +8,12 @@
  * next block will play, into the channel's buffer. The reads go one after
  * another, each started by the flash interrupt of the one before
  * (flash_handler, music.asm); they take a few ms, well inside the block.
+ *
+ * The sound effects (sfx_play()) are samples too, in flash after the
+ * song's, played on SFX_CHANNELS channels of their own after the song's.
+ * The game asks for one by setting a flag; the next block starts it on a
+ * free channel, or takes the channel of the least important (then the
+ * oldest) effect playing, if that is no more important than it.
  */
 
 #include <game_io.h>
@@ -32,6 +38,7 @@
 #define INT_FLASH	8
 
 #define BUF_BYTES	MUSIC_PAD	/* more than a block reads */
+#define CHANNELS	(MUSIC_CHANNELS + SFX_CHANNELS)
 
 /* music.asm mixes these: see the offsets there */
 struct mix_chan {
@@ -41,15 +48,15 @@ struct mix_chan {
 	short vol;			/* 0 - 28 */
 	short active;
 };
-struct mix_chan mix_chans[MUSIC_CHANNELS];
-const short mix_n_chans = MUSIC_CHANNELS;
+struct mix_chan mix_chans[CHANNELS];
+const short mix_n_chans = CHANNELS;
 
 /* the flash reads for the next block: flash_handler (music.asm) starts
  * each after the one before */
 struct dma {
 	unsigned short lo, hi, dest, count;
 };
-struct dma dma_q[MUSIC_CHANNELS + 1];	/* the channels, then a load */
+struct dma dma_q[CHANNELS + 1];	/* the channels, then a load */
 volatile short dma_n, dma_i;		/* reads queued, and the one going */
 volatile short dma_busy;
 unsigned short music_overruns;		/* reads not done in time */
@@ -58,13 +65,18 @@ static struct chan {
 	const struct music_sample* s;
 	unsigned short pos;		/* sample byte for the next block */
 	unsigned short fetched;		/* sample byte at the start of the buffer */
-} chans[MUSIC_CHANNELS];
+} chans[CHANNELS];
 
-static unsigned char bufs[MUSIC_CHANNELS][BUF_BYTES] HIDATA __attribute__((aligned(2)));
+static unsigned char bufs[CHANNELS][BUF_BYTES] HIDATA __attribute__((aligned(2)));
 static unsigned char events[MUSIC_STREAM_BYTES] HIDATA __attribute__((aligned(2)));
 static const unsigned char* ev_pos;
 static unsigned char ev_wait;
 static volatile short playing;
+
+/* The sound effects: those asked for, and what each channel is playing */
+static volatile unsigned char sfx_wanted[SFX_COUNT];
+static unsigned char sfx_priority[SFX_CHANNELS];
+static unsigned short sfx_age[SFX_CHANNELS];	/* blocks since it started */
 
 /* music_load(): a copy from flash, a piece each block after the channels'
  * reads, as many words as leave the reads time to finish in the block */
@@ -145,8 +157,7 @@ void music_block(void)
 		}
 	}
 	dma_n = 0;
-	if (playing)
-		play_block();
+	play_block();
 	queue_load();
 	if (dma_n)
 	{
@@ -180,12 +191,58 @@ static void queue_load(void)
 	load_left -= n;
 }
 
+/* the effects asked for since the last block: onto channels */
+static void start_sfx(void)
+{
+	short k, c;
+
+	for (c = 0; c < SFX_CHANNELS; c++)
+		if (sfx_age[c] != 0xffff)
+			sfx_age[c]++;
+	for (k = 0; k < SFX_COUNT; k++)
+	{
+		const struct sfx_sound* snd = &SFX_SOUND[k];
+		short best = -1;
+		struct mix_chan* m;
+
+		if (!sfx_wanted[k])
+			continue;
+		sfx_wanted[k] = 0;
+		/* a free channel, or the least important and oldest */
+		for (c = 0; c < SFX_CHANNELS; c++)
+		{
+			if (!mix_chans[MUSIC_CHANNELS + c].active)
+			{
+				best = c;
+				break;
+			}
+			if (sfx_priority[c] <= snd->priority &&
+			    (best < 0 || sfx_priority[c] < sfx_priority[best] ||
+			     (sfx_priority[c] == sfx_priority[best] && sfx_age[c] > sfx_age[best])))
+				best = c;
+		}
+		if (best < 0)
+			continue;
+		sfx_priority[best] = snd->priority;
+		sfx_age[best] = 0;
+		c = MUSIC_CHANNELS + best;
+		chans[c].s = &MUSIC_SAMPLE[snd->sample];
+		chans[c].pos = 0;
+		m = &mix_chans[c];
+		m->frac = 0;
+		m->step_int = snd->step >> 14;
+		m->step_frac = snd->step << 2;
+		m->vol = snd->vol;
+		m->active = 1;
+	}
+}
+
 static void play_block(void)
 {
 	short c;
 
 	/* where the block left each channel */
-	for (c = 0; c < MUSIC_CHANNELS; c++)
+	for (c = 0; c < CHANNELS; c++)
 	{
 		struct chan* ch = &chans[c];
 		const struct music_sample* s = ch->s;
@@ -202,10 +259,12 @@ static void play_block(void)
 			mix_chans[c].active = 0;
 	}
 
-	follow_song();
+	if (playing)
+		follow_song();
+	start_sfx();
 
 	/* the reads for the next block */
-	for (c = 0; c < MUSIC_CHANNELS; c++)
+	for (c = 0; c < CHANNELS; c++)
 	{
 		struct chan* ch = &chans[c];
 		struct mix_chan* m = &mix_chans[c];
@@ -244,7 +303,7 @@ void music_init(void)
 	dma_start(&d);
 	dma_wait();
 
-	for (i = 0; i < MUSIC_CHANNELS; i++)
+	for (i = 0; i < CHANNELS; i++)
 		mix_chans[i].active = 0;
 	for (i = 0; i < 512; i++)
 	{
@@ -293,4 +352,9 @@ void music_load(unsigned long flash, unsigned short dest, unsigned short words)
 short music_loading(void)
 {
 	return load_left || dma_busy;
+}
+
+void sfx_play(short sound)
+{
+	sfx_wanted[sound] = 1;
 }

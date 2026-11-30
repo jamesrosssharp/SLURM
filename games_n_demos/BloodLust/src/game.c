@@ -14,6 +14,8 @@
 #include "video.h"
 #include "intro.h"
 #include "frames.h"
+#include "music.h"
+#include "sfx.h"
 
 /*
  * Input
@@ -282,10 +284,20 @@ enum { BANNER_NONE, BANNER_READY, BANNER_WARNING, BANNER_STAGE };
  * Effects
  */
 
+/* A sound effect: the demo game (attract mode) plays without them */
+static void sound(short sfx)
+{
+	if (!attract)
+		sfx_play(sfx);
+}
+
+/* size: the embers thrown; from 10 on, a big one (a deeper bang) */
 static void explode(short x, short y, short size)
 {
 	short i;
 	struct obj* o = spawn(OBJ_EXPLOSION, x - FX(9), y - FX(11));
+
+	sound(size >= 10 ? SFX_BIG_EXPLOSION : SFX_EXPLOSION);
 	if (o)
 		o->param = 24;
 	for (i = 0; i < size; i++)
@@ -331,6 +343,7 @@ static void fire_orb(short x, short y, short speed)
 	o = spawn(OBJ_ORB, x - FX(9), y - FX(11));
 	if (!o)
 		return;
+	sound(SFX_ORB);
 	/* speed * (dx, dy) / max(|dx|, |dy|), computed in 32 bits */
 	o->vx = (short)((long)dx * speed / m);
 	o->vy = (short)((long)dy * speed / m);
@@ -432,7 +445,10 @@ static void update_zap(void)
 		return;
 	zap_t--;
 	if (zap_t == ZAP_STRIKE - 1)
+	{
 		sky_flash(ZAP_STRIKE);
+		sound(SFX_THUNDER);
+	}
 	if (zap_t < ZAP_STRIKE && player.alive && !player.invuln &&
 	    abs16(PX(player.y) + 5 - zap_y) <= ZAP_REACH &&
 	    PX(player.x) + 30 > zap_x)
@@ -559,6 +575,7 @@ static void kill_enemy(struct obj* o)
 		for (i = 0; i < 6; i++)
 			explode(o->x + FX(30 + rnd_n(70)), o->y + FX(20 + rnd_n(90)), 6);
 		sky_flash(40);
+		sound(SFX_THUNDER);
 		boss_active = 0;
 		zap_t = 0;
 		banner = BANNER_STAGE;
@@ -795,6 +812,7 @@ static void update_player(unsigned short k)
 			if (b)
 				b->vx = -FX(6);
 		}
+		sound(SFX_SHOT);
 		player.cooldown = 8;
 	}
 }
@@ -1050,7 +1068,10 @@ static void title_screen(void)
 	sprite_end();
 
 	if ((state_t & 255) == 0)
+	{
 		sky_flash(10);
+		sfx_play(SFX_THUNDER);	/* the title's own: not the demo game's */
+	}
 
 	if ((keys & KEY_A) && !(keys_prev & KEY_A))
 		fade_to(GO_GAME);
