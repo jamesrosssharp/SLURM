@@ -94,16 +94,29 @@ crawl_span.done:
 	add	r13, 2
 	ret
 
-// void crawl_or(unsigned short* dst, const unsigned short* src, short words);
-crawl_or:
+// void crawl_copy_ex(unsigned short* dst, unsigned short src, short words);
+// void crawl_or_ex(unsigned short* dst, unsigned short src, short words);
+//
+// A row of the text, copied or ORed in, from the upper bank: src is its
+// byte address there.
+crawl_copy_ex:
+	ld.ex	r7, [r5]
+	st	[r4, 0], r7
+	add	r4, 2
+	add	r5, 2
+	sub	r6, 1
+	bnz	crawl_copy_ex
+	ret
+
+crawl_or_ex:
+	ld.ex	r8, [r5]
 	ld	r7, [r4, 0]
-	ld	r8, [r5, 0]
 	or	r7, r8
 	st	[r4, 0], r7
 	add	r4, 2
 	add	r5, 2
 	sub	r6, 1
-	bnz	crawl_or
+	bnz	crawl_or_ex
 	ret
 
 // void crawl_clear(unsigned short* dst, short words);	(words > 0)
@@ -116,6 +129,7 @@ crawl_clear:
 
 	.global crawl_expand
 	.global crawl_span
-	.global crawl_or
+	.global crawl_copy_ex
+	.global crawl_or_ex
 	.global crawl_clear
 	.end

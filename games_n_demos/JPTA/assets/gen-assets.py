@@ -426,9 +426,18 @@ CRAWL_TEXT = [
 	"THE EMPIRE HAS OPPRESSED THE CITIZENS OF THE PLANET OZTRALIAX WITH "
 	"UNFAIR SALES TAXES, KEEPING ORDINARY CITIZENS AND SMALL BUSINESSES "
 	"LOCKED IN RED TAPE.",
+	"FROM THE DEATH DUTIES STAR, THE EVIL EMPEROR WHOLESALE AND HIS DARK "
+	"LORD, DARTH KEATING, RULE WITH HIDDEN TAXES, A RECESSION WE HAD TO "
+	"HAVE AND A LEGION OF STORM AUDITORS.",
 	"OBE-JOHN CAN-DO-BE AND R2-REITH-2 ARE WANDERING IN THE DESERT AND "
 	"FIND A MESSAGE FROM PRINCESS LEVIA, THE LEADER OF THE REBEL "
-	"BUSINESS ALLIANCE....",
+	"BUSINESS ALLIANCE: \"HELP ME, OBE-JOHN CAN-DO-BE. YOU'RE MY ONLY "
+	"HOPE FOR TAX REFORM.\"",
+	"TO SAVE HER, OBE-JOHN MUST LEARN THE WAYS OF THE SOURCE DEDUCTION, "
+	"FIND THE SMUGGLER HAN COSTELLO AND HIS CO-PILOT CHEW-BUDGET-A, AND "
+	"BLAST THROUGH THE RED TAPE WITH HIS TEN PERCENT GST RAY BEFORE THE "
+	"EMPIRE CAN STRIKE BACK WITH A NEW RECEIPT....",
+	"MAY THE TEN PERCENT BE WITH HIM.",
 ]
 
 TEXT_W = 192			# pixels of text a line: 24 characters
@@ -573,12 +582,27 @@ for v in range(16):
 	b = [15 if v & (8 >> i) else 0 for i in range(4)]
 	nib_table += [b[0] | b[1] << 8, b[2] | b[3] << 8]
 
-crawl_data = crawl_zt + crawl_tab + nib_table
-blank = [0 if any(r) else 1 for r in crawl_bits]
-blank += [1] * (len(blank) % 2)
-crawl_data += [blank[i] | blank[i + 1] << 8 for i in range(0, len(blank), 2)]
-CRAWL_BITMAP_AT = len(crawl_data)
-crawl_data += pack_bits(crawl_bits)
+# The text's rows go in the video memory the title art (and later John)
+# use, SPRITE_RAM, free until then: in the upper bank, which the program
+# reads with ld.ex. Only the rows with something in them are kept, and
+# the index has, for each row of the text, where it is (its byte address
+# in the upper bank), or 0 if it is blank.
+CRAWL_TEXT_RAM = SPRITE_RAM
+CRAWL_TEXT_MAX = 0x10000 - CRAWL_TEXT_RAM	# words
+crawl_text = []
+crawl_index = []
+for r in crawl_bits:
+	if any(r):
+		crawl_index.append((CRAWL_TEXT_RAM + len(crawl_text)) * 2 - 0x10000)
+		crawl_text += pack_bits([r])
+	else:
+		crawl_index.append(0)
+if len(crawl_text) > CRAWL_TEXT_MAX:
+	tmx2bg.fail("the crawl's text is %d words, more than the %d there is room for: shorten it"
+		    % (len(crawl_text), CRAWL_TEXT_MAX))
+if CRAWL_TEXT_ROWS * Z_UNIT + crawl_zt[0] + 2000 > 32767:
+	tmx2bg.fail("the crawl is too long for the program to count its rows in a short: shorten it")
+crawl_data = crawl_zt + crawl_tab + nib_table + crawl_index
 #
 #	Bundle and headers
 #
@@ -599,7 +623,7 @@ title_art_offset = len(bundle)
 for v in title_art_data:
 	bundle += bytes((v & 0xff, v >> 8))
 crawl_offsets = []
-for block in (crawl_data, intro_data, fb_init):
+for block in (crawl_data, intro_data, fb_init, crawl_text):
 	crawl_offsets.append(len(bundle))
 	for v in block:
 		bundle += bytes((v & 0xff, v >> 8))
@@ -783,8 +807,12 @@ with open("crawl.h", "w") as f:
 	at += len(crawl_tab)
 	f.write("#define CRAWL_NIB\t0x%04x\t/* a nibble of the text to 4 pixels */\n" % at)
 	at += len(nib_table)
-	f.write("#define CRAWL_BLANK\t0x%04x\t/* a byte a row of the text: 1 if blank */\n" % at)
-	f.write("#define CRAWL_BITMAP\t0x%04x\t/* the text */\n" % (CRAWL_DATA + CRAWL_BITMAP_AT))
+	f.write("#define CRAWL_INDEX\t0x%04x\t/* a word a row of the text: where it is, or 0 */\n" % at)
+	f.write("\n/* The text's rows, but the blank ones: copy CRAWL_TEXT_WORDS words from\n")
+	f.write(" * CRAWL_TEXT_FLASH to CRAWL_TEXT_RAM, in video memory (the upper bank) */\n")
+	f.write("#define CRAWL_TEXT_FLASH\t0x%xUL\n" % flash_word(crawl_offsets[3]))
+	f.write("#define CRAWL_TEXT_RAM\t0x%04x\n" % CRAWL_TEXT_RAM)
+	f.write("#define CRAWL_TEXT_WORDS\t%d\n" % len(crawl_text))
 	f.write("#define CRAWL_TEXT_ROWS\t%d\n" % CRAWL_TEXT_ROWS)
 	f.write("#define CRAWL_ROW_WORDS\t%d\t/* 1 bpp, the left pixel in the top bit */\n" % CRAWL_ROW_WORDS)
 	f.write("#define CRAWL_Z_SHIFT\t%d\t/* CRAWL_ZT >> this: rows */\n\n" % (Z_UNIT.bit_length() - 1))

@@ -14,6 +14,8 @@
  * pixel, then stepping through that at the row's size (crawl.asm). Where a
  * screen row spans more than one row of the text (far away), those rows
  * are ORed together first, so that thin strokes don't flicker in and out.
+ * The text's rows are in video memory (the upper bank, read with ld.ex),
+ * where the title art goes afterwards: there isn't room for them here.
  *
  * The rows are drawn from the top down straight after the vertical blank:
  * the top ones are narrow and quick, so the drawing stays ahead of the
@@ -45,7 +47,8 @@ struct crawl_row {
 
 void crawl_expand(const unsigned short* src, unsigned char* dst, short words, const unsigned short* nib);
 void crawl_span(unsigned short* last, const struct crawl_row* row, const unsigned char* exp);
-void crawl_or(unsigned short* dst, const unsigned short* src, short words);
+void crawl_copy_ex(unsigned short* dst, unsigned short src, short words);	/* src: in the upper bank */
+void crawl_or_ex(unsigned short* dst, unsigned short src, short words);
 void crawl_clear(unsigned short* dst, short words);
 
 #define PTR(w)		((void*)((unsigned short)(w) * 2u))	/* word address to pointer */
@@ -76,8 +79,7 @@ void crawl_clear(unsigned short* dst, short words);
 static const unsigned short* const zt = PTR(CRAWL_ZT);
 static const struct crawl_row* const rows = PTR(CRAWL_TAB);
 static const unsigned short* const nib = PTR(CRAWL_NIB);
-static const unsigned char* const blank = PTR(CRAWL_BLANK);
-static const unsigned short* const bitmap = PTR(CRAWL_BITMAP);
+static const unsigned short* const text_index = PTR(CRAWL_INDEX);
 static unsigned short* const fb = PTR(CRAWL_FB);
 static unsigned char* const exp_buf = PTR(CRAWL_EXP);
 static unsigned short* const tmp = PTR(CRAWL_TMP);
@@ -183,24 +185,17 @@ static void draw_crawl(short scroll)
 		{
 			for (; b < end; b++)
 			{
-				const unsigned short* r;
-				short k;
+				unsigned short r = text_index[b];
 
-				if (blank[b])
-					continue;
-				r = bitmap + b * CRAWL_ROW_WORDS;
-				if (!src)
+				if (!r)
+					continue;		/* blank */
+				if (src)
+					crawl_or_ex(tmp, r, CRAWL_ROW_WORDS);
+				else
 				{
-					src = r;
-					continue;
-				}
-				if (src != tmp)
-				{
-					for (k = 0; k < CRAWL_ROW_WORDS; k++)
-						tmp[k] = src[k];
+					crawl_copy_ex(tmp, r, CRAWL_ROW_WORDS);
 					src = tmp;
 				}
-				crawl_or(tmp, r, CRAWL_ROW_WORDS);
 			}
 		}
 		if (src)
@@ -261,6 +256,7 @@ void crawl(void)
 	/* The tables and the text, and the picture empty but for the stars
 	 * (unseen: their colours are black) */
 	flash_copy(CRAWL_DATA_FLASH, CRAWL_DATA, CRAWL_DATA_WORDS);
+	flash_copy(CRAWL_TEXT_FLASH, CRAWL_TEXT_RAM, CRAWL_TEXT_WORDS);
 	flash_copy(CRAWL_FB_FLASH, CRAWL_FB, FB_WORDS);
 	crawl_clear(tmp, CRAWL_ROW_WORDS + (EXP_PAD * 2 + 256) / 2);	/* and the row after it */
 
