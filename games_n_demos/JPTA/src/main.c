@@ -17,6 +17,8 @@
  * window" below). Enemies and power ups off the screen sleep (actors.c), so
  * nothing needs the map outside the window.
  *
+ * It starts with the title screen (title.c).
+ *
  * Video memory (word addresses): tiles 0-255 at 0x8000 and tiles 256-511
  * at 0xc000, copied there from the asset bundle by the boot loader. That
  * fills it, except for the unused tiles 448-511 (SPRITE_RAM), so John's
@@ -44,12 +46,6 @@ volatile short flash_complete;
 #define SPRITE_LEFT	24	/* screen (0, 0) in sprite coordinates */
 #define SPRITE_TOP	16
 
-#define KEY_UP		1
-#define KEY_DOWN	2
-#define KEY_LEFT	4
-#define KEY_RIGHT	8
-#define KEY_A		16
-#define KEY_B		32
 #define SHOT_GAP	12	/* frames between shots */
 
 /* John's speed, in 1/16 pixel (per frame, and per frame per frame) */
@@ -70,7 +66,7 @@ volatile short flash_complete;
 #define SPI_FLASH_DMA_COUNT	0x4006
 
 /* Copy words from flash (word address) to memory (word address), and wait */
-static void flash_copy(unsigned long from, unsigned short to, unsigned short words)
+void flash_copy(unsigned long from, unsigned short to, unsigned short words)
 {
 	flash_complete = 0;
 	__out(SPI_FLASH_ADDR_LO, (unsigned short)from);
@@ -207,7 +203,7 @@ static short n_shown;		/* enabled in the hardware */
 #define WIDTH_5BPP(px)	(((px) - 1) / 3 * 4 + ((px) - 1) % 3)
 
 /* A w x h picture at word address addr, at screen x, y, clipped */
-static void sprite_raw(unsigned short addr, short x, short y, short w, short h, short pal)
+void sprite_raw(unsigned short addr, short x, short y, short w, short h, short pal)
 {
 	if (n_sprites == MAX_SPRITES || x >= SCREEN_W || y >= SCREEN_H)
 		return;
@@ -274,6 +270,21 @@ static void vblank(void)
 		load_sprite_x(i, 0);
 	n_shown = n_sprites;
 	shown = pending;
+}
+
+/* The sprites for the next frame are drawn after this */
+void sprites_begin(void)
+{
+	n_sprites = 0;
+}
+
+/* Wait for the vertical blank and show the frame */
+void frame_end(void)
+{
+	while (!vsync)
+		__sleep();
+	vsync = 0;
+	vblank();
 }
 
 /*
@@ -612,13 +623,6 @@ int main(void)
 	__out(0x5f02, 1);		/* 320x240 */
 	__out(0x5d20, 0);		/* no copper */
 	__out(0x5d21, 0);		/* no mirror */
-	/* Colour 0 is see-through in both layers, so the screen background
-	 * shows there: make it the same colour */
-	__out(0x5d22, tiles_palette[0]);
-	load_palette((const short*)tiles_palette, 0, 16);
-	load_palette((const short*)john_palette, PAL_JOHN * 16, 32);
-	load_palette((const short*)john_bright_palette, PAL_JOHN_BRIGHT * 16, 32);
-	load_palette((const short*)kakadu_palette, PAL_KAKADU * 16, 32);
 
 	for (i = 0; i < 256; i++)
 		load_sprite_x(i, 0);
@@ -626,6 +630,16 @@ int main(void)
 	/* vsync and flash DMA interrupts */
 	__out(0x7000, 0x2 | 0x8);
 	global_interrupt_enable();
+
+	title_screen();
+
+	/* Colour 0 is see-through in both layers, so the screen background
+	 * shows there: make it the same colour */
+	__out(0x5d22, tiles_palette[0]);
+	load_palette((const short*)tiles_palette, 0, 16);
+	load_palette((const short*)john_palette, PAL_JOHN * 16, 32);
+	load_palette((const short*)john_bright_palette, PAL_JOHN_BRIGHT * 16, 32);
+	load_palette((const short*)kakadu_palette, PAL_KAKADU * 16, 32);
 
 	flash_copy(KAKADU_FLASH, KAKADU_RAM, KAKADU_WORDS);
 	john_start();
@@ -697,7 +711,7 @@ int main(void)
 
 		set_camera(cam_x, cam_y);
 
-		n_sprites = 0;
+		sprites_begin();
 		actors_draw(cam_x, cam_y);
 		/* blinking after he's hurt; flashing with a star */
 		if (!(hurt & 4))
@@ -705,10 +719,7 @@ int main(void)
 				   star && (star > 120 || (star & 8)) && (star & 4) ? PAL_JOHN_BRIGHT : PAL_JOHN);
 		hud_draw();
 
-		while (!vsync)
-			__sleep();
-		vsync = 0;
-		vblank();
+		frame_end();
 	}
 	return 0;
 }

@@ -22,6 +22,8 @@
 #define PAL_JOHN	2	/* colours 32-63 */
 #define PAL_KAKADU	4	/* colours 64-95 */
 #define PAL_JOHN_BRIGHT	6	/* colours 96-127 */
+#define PAL_TITLE	2	/* the title screen's, before the game's are loaded */
+#define PAL_SHIELD	4
 
 /*
  * John. x, y is the top left of his sprite, in 1/16 pixels; he collides
@@ -49,10 +51,24 @@ extern short star;		/* frames left of the star: enemies can't hurt him */
 
 #define MAX_HEALTH	3
 
+#define KEY_UP		1	/* __in(0x1001) */
+#define KEY_DOWN	2
+#define KEY_LEFT	4
+#define KEY_RIGHT	8
+#define KEY_A		16
+#define KEY_B		32
+
 /* main.c */
 short solid(short x0, short y0, short x1, short y1);
+void flash_copy(unsigned long from, unsigned short to, unsigned short words);	/* word addresses; waits */
+void sprites_begin(void);	/* then draw the frame's sprites, bottom one first */
+void sprite_raw(unsigned short addr, short x, short y, short w, short h, short pal);	/* 5 bpp, at screen x, y */
 void sprite_frame(short f, short x, short y, short pal);	/* a kakadu.h frame, at screen x, y */
+void frame_end(void);		/* show them at the next vertical blank */
 void john_start(void);
+
+/* title.c */
+void title_screen(void);	/* until A or B is pressed */
 
 /* actors.c */
 void actors_start(void);

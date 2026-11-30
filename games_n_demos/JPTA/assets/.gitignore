@@ -4,4 +4,5 @@ john.bin
 level.h
 john.h
 kakadu.h
+title.h
 *.tiled-session

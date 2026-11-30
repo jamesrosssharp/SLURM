@@ -294,6 +294,87 @@ for row in ksheet:
 		kak_data.append(row[x] | row[x + 1] << 5 | row[x + 2] << 10)
 
 #
+#	The title screen, from Title.png: the chain (rows 0-17, seven frames of
+#	it turning, 14 pixels apart, each joining onto itself top to bottom),
+#	the GST shield (the 32x32 square at 171, 19: a disc on a flat square)
+#	and the title art (everything else, rows 19-74). All are 5 bpp sprites.
+#
+#	The shield is the background, tiled across the screen: a copy of the
+#	title's palette, darkened so the title reads over it. It and the chain frames go in a sheet at KAKADU_RAM (free
+#	until the game starts, when the enemies are copied over them), and the
+#	title art in SPRITE_RAM (free until John's first frame is copied there).
+#
+
+title = Image.open("Title.png")
+assert title.mode == "P"
+tpx2 = title.load()
+
+SHEET_WORDS = 64		# words a row: the sprites' 256 nibble stride
+CHAIN_H = 18			# rows: the chain repeats every 18
+CHAIN_W = 15			# pixels, 5 words: each frame centred in it
+CHAIN_FRAMES = 7
+SHIELD_SQ = (171, 19, 32)	# the shield's square: x, y, size
+SHIELD_REPEAT = 8		# 256 rows: more than the screen's 240
+SHIELD_DIM = 0.7		# the shield's colours, times this
+
+def pack_rows(rows, words):
+	"""Rows of 5 bpp pixels, three a word, each row padded to 'words' words"""
+	out = []
+	for row in rows:
+		row = row + [0] * (words * 3 - len(row))
+		for x in range(0, words * 3, 3):
+			out.append(row[x] | row[x + 1] << 5 | row[x + 2] << 10)
+	return out
+
+# The chain: frame k is centred at x = 6 + 14 k
+chain = []
+for k in range(CHAIN_FRAMES):
+	c = 6 + 14 * k
+	f = [[tpx2[x, y] if 0 <= x < title.width else 0 for x in range(c - CHAIN_W // 2, c + CHAIN_W // 2 + 1)]
+	     for y in range(CHAIN_H)]
+	chain.append(f)
+if any((tpx2[x, CHAIN_H] != 0) != (tpx2[x, 0] != 0) for x in range(title.width)):
+	tmx2bg.fail("Title.png: the chain should repeat every %d rows" % CHAIN_H)
+
+# The shield: the whole square, repeated down a strip SHIELD_REPEAT times
+# so one sprite can show a column of them the height of the screen
+sx, sy, ss = SHIELD_SQ
+SHIELD_W = SHIELD_H = ss
+shield_tile = [[tpx2[sx + x, sy + y] for x in range(ss)] for y in range(ss)]
+if any(v == 0 for row in shield_tile for v in row):
+	tmx2bg.fail("Title.png: the shield's square has see-through pixels")
+shield = shield_tile * SHIELD_REPEAT
+shield_rgb = [tuple(int(v * SHIELD_DIM) for v in title.getpalette()[3 * i:3 * i + 3]) for i in range(32)]
+
+# The title art: everything below the chain but the shield's square
+TITLE_Y0, TITLE_Y1 = CHAIN_H + 1, title.height
+art = [(x, y) for y in range(TITLE_Y0, TITLE_Y1) for x in range(title.width)
+       if tpx2[x, y] and not (sx <= x < sx + ss and sy <= y < sy + ss)]
+ax0, ax1 = min(x for x, _ in art), max(x for x, _ in art)
+ay0, ay1 = min(y for _, y in art), max(y for _, y in art)
+TITLE_W, TITLE_H = ax1 - ax0 + 1, ay1 - ay0 + 1
+art = set(art)
+title_rows = [[tpx2[x, y] if (x, y) in art else 0 for x in range(ax0, ax1 + 1)] for y in range(ay0, ay1 + 1)]
+if TITLE_W > SHEET_WORDS * 3 or TITLE_H > 64:
+	tmx2bg.fail("the title art is %dx%d, more than %dx64" % (TITLE_W, TITLE_H, SHEET_WORDS * 3))
+
+# The sheet at KAKADU_RAM: the shield's strip down the left, and the chain
+# frames side by side to the right of its top
+TITLE_BG_RAM = KAKADU_RAM
+SHIELD_WORDS = (SHIELD_W + 2) // 3
+chain_rows = [sum((f[y] for f in chain), []) for y in range(CHAIN_H)]
+sheet = [r + [0] * (SHIELD_WORDS * 3 - len(r)) for r in shield]
+for y in range(CHAIN_H):
+	sheet[y] = sheet[y] + chain_rows[y]
+title_bg_data = pack_rows(sheet, SHEET_WORDS)
+if len(title_bg_data) > KAKADU_ROWS * SHEET_WORDS:
+	tmx2bg.fail("the shield and the chain need %d words, more than %d" % (len(title_bg_data), KAKADU_ROWS * SHEET_WORDS))
+title_art_data = pack_rows(title_rows, SHEET_WORDS)
+
+def rgb444_list(rgb):
+	return [(r >> 4) << 8 | (g >> 4) << 4 | (b >> 4) for r, g, b in rgb]
+
+#
 #	Bundle and headers
 #
 
@@ -306,6 +387,12 @@ for v in kak_data:
 	bundle += bytes((v & 0xff, v >> 8))
 map_offset = len(bundle)
 bundle += bg[0] + bg[1]
+title_bg_offset = len(bundle)
+for v in title_bg_data:
+	bundle += bytes((v & 0xff, v >> 8))
+title_art_offset = len(bundle)
+for v in title_art_data:
+	bundle += bytes((v & 0xff, v >> 8))
 with open("bundle.bin", "wb") as f:
 	f.write(bundle)
 
@@ -381,3 +468,34 @@ with open("kakadu.h", "w") as f:
 	f.write("};\n\n")
 	f.write("/* 0xRGB, 4 bits a channel; colour 0 is see-through */\n")
 	f.write(c_array("kakadu_palette", rgb444(kak, 32)))
+
+with open("title.h", "w") as f:
+	f.write("/* title.h: generated from Title.png by gen-assets.py, do not edit */\n\n")
+	f.write("/* All 5 bpp, in rows 64 words apart. Copy TITLE_BG_WORDS words from flash\n")
+	f.write(" * at TITLE_BG_FLASH to TITLE_BG_RAM (the shield and the chain), and\n")
+	f.write(" * TITLE_ART_WORDS from TITLE_ART_FLASH to TITLE_ART_RAM (word addresses) */\n")
+	f.write("#define TITLE_BG_FLASH\t0x%xUL\n" % flash_word(title_bg_offset))
+	f.write("#define TITLE_BG_RAM\t0x%04x\n" % TITLE_BG_RAM)
+	f.write("#define TITLE_BG_WORDS\t%d\n" % len(title_bg_data))
+	f.write("#define TITLE_ART_FLASH\t0x%xUL\n" % flash_word(title_art_offset))
+	f.write("#define TITLE_ART_RAM\t0x%04x\n" % SPRITE_RAM)
+	f.write("#define TITLE_ART_WORDS\t%d\n\n" % len(title_art_data))
+	f.write("/* The GST shield, SHIELD_W x SHIELD_H, the background: SHIELD_STRIP_H\n")
+	f.write(" * rows of them one under another */\n")
+	f.write("#define SHIELD_ADDR\t0x%04x\n" % TITLE_BG_RAM)
+	f.write("#define SHIELD_W\t%d\n#define SHIELD_H\t%d\n" % (SHIELD_W, SHIELD_H))
+	f.write("#define SHIELD_STRIP_H\t%d\n\n" % len(shield))
+	f.write("/* The chain: CHAIN_FRAMES frames of it turning, side by side, each\n")
+	f.write(" * CHAIN_W x CHAIN_H and joining onto itself top to bottom */\n")
+	f.write("#define CHAIN_ADDR\t0x%04x\n" % (TITLE_BG_RAM + SHIELD_WORDS))
+	f.write("#define CHAIN_W\t\t%d\n#define CHAIN_H\t\t%d\n" % (CHAIN_W, CHAIN_H))
+	f.write("#define CHAIN_FRAME_WORDS\t%d\t/* from one frame to the next */\n" % (CHAIN_W // 3))
+	f.write("#define CHAIN_FRAMES\t%d\n\n" % CHAIN_FRAMES)
+	f.write("/* The title art */\n")
+	f.write("#define TITLE_W\t\t%d\n#define TITLE_H\t\t%d\n\n" % (TITLE_W, TITLE_H))
+	f.write("/* 0xRGB, 4 bits a channel; colour 0 is see-through (and title_palette[0]\n")
+	f.write(" * is the screen's background). The chain and the title art use\n")
+	f.write(" * title_palette, the shield shield_palette */\n")
+	f.write(c_array("title_palette", rgb444(title, 32)))
+	f.write("\n")
+	f.write(c_array("shield_palette", rgb444_list(shield_rgb)))
