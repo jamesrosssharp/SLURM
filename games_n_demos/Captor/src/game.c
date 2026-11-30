@@ -242,6 +242,23 @@ static short centre_y(const struct obj* o)
 }
 
 /*
+ * Sound effects, with the envelope of the bank's gunshot: the shot is the
+ * patch itself, a burst of noise; an explosion is a deep rumble of noise
+ * (random values at a few hundred a second, smoothed). An effect keeps the
+ * effects voice from those of a lower priority until its key off.
+ */
+
+#define SHOT_NOTE	72	/* the tracker's C-6 */
+#define SHOT_BLOCKS	4	/* 42 ms; a volley each 6 frames, 100 ms */
+#define BANG_RATE	SFX_RATE(800)	/* an enemy blows up */
+#define BANG_LOWPASS	SFX_LOWPASS(300)
+#define BANG_BLOCKS	24	/* 0.25 s */
+#define BOSS_BANG_RATE	SFX_RATE(500)	/* a dreadnought sinks */
+#define BOSS_BANG_LOWPASS SFX_LOWPASS(150)
+#define BOSS_BANG_BLOCKS 90	/* 0.95 s */
+enum { PRIO_SHOT, PRIO_BANG, PRIO_BOSS_BANG };
+
+/*
  * Game state
  */
 
@@ -514,6 +531,15 @@ static void show_message(void);
 static void kill_enemy(struct obj* o, short by_player)
 {
 	short cx = centre_x(o), cy = centre_y(o);
+
+	if (!attract)
+	{
+		if (o->type == OBJ_BOSS)
+			sfx_noise(SFX_GUNSHOT, BOSS_BANG_RATE, BOSS_BANG_LOWPASS, BOSS_BANG_BLOCKS,
+				  PRIO_BOSS_BANG);
+		else
+			sfx_noise(SFX_GUNSHOT, BANG_RATE, BANG_LOWPASS, BANG_BLOCKS, PRIO_BANG);
+	}
 
 	if (by_player)
 		add_score(enemy_points(o->type));
@@ -890,6 +916,7 @@ static void fire_tracer(short x, short vx)
 	}
 }
 
+
 static void update_player(unsigned short k, unsigned short new_keys)
 {
 	short speed = FX(3);
@@ -937,6 +964,8 @@ static void update_player(unsigned short k, unsigned short new_keys)
 	if ((k & KEY_A) && player.cooldown == 0 && count_type(OBJ_TRACER) < 18)
 	{
 		player.cooldown = 6;
+		if (!attract)
+			sfx_play(SFX_GUNSHOT, SHOT_NOTE, SHOT_BLOCKS, PRIO_SHOT);
 		switch (player.power)
 		{
 		case 0:

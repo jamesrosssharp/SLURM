@@ -23,7 +23,7 @@
 //	22 fbg	modulator's phase
 //	24 mwave modulator waveform (address)
 //	26 cwave carrier waveform
-//	28 mode	0 off, 1 FM, 2 additive
+//	28 mode	0 off, 1 FM, 2 additive, 3 noise (the sound effects)
 //
 // FM:		h = wave_m(mph + feedback) * mlev / 65536
 //		out = wave_c(cph + 16 h) * clev / 65536
@@ -40,6 +40,8 @@ AUDIO_LEFT_RAM	equ	0x3000
 AUDIO_RIGHT_RAM	equ	0x3200
 VOICE_SIZE	equ	32
 FM_GAIN		equ	2
+LCG_MUL		equ	25173
+LCG_ADD		equ	13849
 FM_CLAMP	equ	16383		// 32767 / FM_GAIN
 
 audio_handler:
@@ -118,7 +120,9 @@ fm_mix.voice:
 	mov	r1, fm_mixbuf
 	cmp	r9, 1
 	bz	fm_mix.fm
-	ba	fm_mix.add
+	cmp	r9, 2
+	bz	fm_mix.add
+	ba	fm_mix.noise
 
 // Each pass does 4 samples. h1 and h2 swap places from one sample to the
 // next: the newest output goes over the older one.
@@ -304,6 +308,43 @@ fm_mix.add:
 	add	r1, 8
 	cmp	r1, fm_mixbuf + 512
 	bnz	fm_mix.add
+	ba	fm_mix.store
+
+// Noise for the sound effects: a random value held for a phase cycle,
+// smoothed by a one pole low pass (fbf: its coefficient, 0.15) and
+// scaled by the carrier level (twice as loud as a carrier). mph is the generator, h1 the output.
+fm_mix.noise:
+	mov	r12, LCG_MUL
+	mov	r3, LCG_ADD
+	mov	r11, 4			// samples to the next step of the level
+fm_mix.noise_loop:
+	add	r4, r5			// a new random value as the phase wraps
+	bnc	fm_mix.hold
+	mul	r2, r12
+	add	r2, r3
+fm_mix.hold:
+	mov	r9, r2			// then smoothed: y += (r / 2 - y) * k
+	asr	r9
+	sub	r9, r8
+	mulu	r9, r13
+	add	r9, r9
+	add	r8, r9
+	mov	r9, r8
+	mulu	r9, r7
+	add	r9, r9			// x 4: low noise sounds quiet
+	add	r9, r9
+	ld	r10, [r1, 0]
+	add	r10, r9
+	st	[r1, 0], r10
+	add	r1, 2
+	sub	r11, 1
+	bnz	fm_mix.noise_loop
+	mov	r11, 4
+	add	r7, x127
+	cmp	r1, fm_mixbuf + 512
+	bnz	fm_mix.noise_loop
+	mov	r11, 0			// (h2)
+	mov	r12, 512
 
 fm_mix.store:
 	mov	r10, x123

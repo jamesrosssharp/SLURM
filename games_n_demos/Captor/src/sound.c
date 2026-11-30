@@ -33,13 +33,16 @@ struct fm_voice {
 	short fbf, fbg;			/* feedback multipliers */
 	short* mwave;		/* waveform tables */
 	short* cwave;
-	short mode, pad;		/* FM_OFF, FM_FM or FM_ADD */
+	short mode, pad;		/* FM_OFF, FM_FM, FM_ADD or FM_NOISE */
 };
-struct fm_voice fm_voices[FM_VOICES] FM_TABLE;
-const short fm_n_voices = FM_VOICES;
+/* the song's voices, then one for the sound effects */
+#define N_VOICES	(FM_VOICES + 1)
+#define SFX_VOICE	FM_VOICES
+struct fm_voice fm_voices[N_VOICES] FM_TABLE;
+const short fm_n_voices = N_VOICES;
 static short fm_waves[4 * 256] FM_TABLE = { FM_WAVE_DATA };
 
-enum { FM_OFF, FM_FM, FM_ADD };
+enum { FM_OFF, FM_FM, FM_ADD, FM_NOISE };
 
 /* video.c: copy words from flash and wait for it */
 void flash_load(unsigned long from, unsigned short to, unsigned short words);
@@ -70,10 +73,12 @@ static struct op {
 	unsigned short sustain;		/* attenuation << 3 */
 	unsigned short inc;		/* phase increment, before vibrato */
 	unsigned char state, flags;
-} ops[FM_VOICES][2] FM_TABLE;
+} ops[N_VOICES][2] FM_TABLE;
 
 static unsigned short trem_phase, vib_phase;
 static unsigned short fade_att;		/* music_fade(), exp units */
+static volatile unsigned char sfx_left;	/* blocks to the sound effect's key off */
+static unsigned char sfx_prio;		/* and its priority */
 static volatile short fading;
 
 static unsigned char song_buf[SONG_BUF_SIZE + 2] FM_TABLE;
@@ -112,6 +117,7 @@ static void key_on(short v, unsigned char note, unsigned char patch)
 	p = OPL_PATCHES[patch];
 	conn = p[10] & 1;
 	kc = NOTE_KC[note];
+#pragma clang loop unroll(disable)
 	for (i = 0; i < 2; i++)
 	{
 		struct op* o = &ops[v][i];
@@ -194,7 +200,7 @@ static unsigned short triangle(unsigned short ph)
 }
 
 /* move an operator's envelope on a block -> its amplitude, 0 - 32767 */
-static unsigned short op_block(struct op* o, unsigned short trem)
+static unsigned short op_block(struct op* o, unsigned short trem, unsigned short fade)
 {
 	unsigned short a;
 
@@ -235,7 +241,7 @@ static unsigned short op_block(struct op* o, unsigned short trem)
 	if (o->flags & OP_AM)
 		a += trem;
 	if (o->flags & OP_OUT)
-		a += fade_att;
+		a += fade;
 	if (a >= 4096)
 		return 0;
 	return FM_EXP[a & 255] >> (a >> 8);
@@ -251,18 +257,19 @@ static void run_envelopes(void)
 	trem = scale(triangle(trem_phase), FM_TREM_DEPTH << 1);
 	vib = scale(triangle(vib_phase + 0x4000), FM_VIB_DEPTH << 2);	/* -depth to +depth ... */
 
-	for (v = 0; v < FM_VOICES; v++)
+	for (v = 0; v < N_VOICES; v++)
 	{
 		struct fm_voice* fv = &fm_voices[v];
 		struct op* m = &ops[v][0];
 		struct op* c = &ops[v][1];
+		unsigned short fade = v == SFX_VOICE ? 0 : fade_att;
 		unsigned short ml, cl;
 
 		if (fv->mode == FM_OFF)
 			continue;
-		ml = op_block(m, trem);
-		cl = op_block(c, trem);
-		if (c->state == EG_OFF && (fv->mode == FM_FM || m->state == EG_OFF))
+		ml = op_block(m, trem, fade);
+		cl = op_block(c, trem, fade);
+		if (c->state == EG_OFF && (fv->mode != FM_ADD || m->state == EG_OFF))
 		{
 			fv->mode = FM_OFF;
 			fv->mlev = fv->clev = 0;
@@ -312,6 +319,8 @@ void sound_block(void)
 			silence();
 	}
 	follow_song();
+	if (sfx_left && --sfx_left == 0)
+		key_off(SFX_VOICE);
 	run_envelopes();
 }
 
@@ -320,7 +329,7 @@ void sound_init(void)
 	short i;
 
 #pragma clang loop unroll(disable)
-	for (i = 0; i < FM_VOICES; i++)
+	for (i = 0; i < N_VOICES; i++)
 	{
 		ops[i][0].state = ops[i][1].state = EG_OFF;
 		ops[i][0].att = ops[i][1].att = ATT_MAX;
@@ -379,4 +388,49 @@ void music_fade(void)
 {
 	fading = 1;
 	song_n = -1;		/* so music_play() can start it again */
+}
+
+#define SFX_BOOST	256		/* effects 6 dB above their patches */
+
+/* start an effect on its voice, unless a more important one is playing:
+ * call with the interrupts off */
+__attribute__((noinline)) static short sfx_start(short patch, short note, short blocks, short priority)
+{
+	short i;
+
+	if (sfx_left && priority < sfx_prio)
+		return 0;
+	sfx_prio = priority;
+	key_on(SFX_VOICE, note, patch);
+	for (i = 0; i < 2; i++)
+	{
+		struct op* o = &ops[SFX_VOICE][i];
+		if (o->flags & OP_OUT)
+			o->base = o->base > SFX_BOOST ? o->base - SFX_BOOST : 0;
+	}
+	sfx_left = blocks;
+	return 1;
+}
+
+void sfx_play(short patch, short note, short blocks, short priority)
+{
+	global_interrupt_disable();
+	sfx_start(patch, note, blocks, priority);
+	global_interrupt_enable();
+}
+
+void sfx_noise(short patch, unsigned short rate, short lowpass, short blocks, short priority)
+{
+	static unsigned short seed = 1;
+	struct fm_voice* fv = &fm_voices[SFX_VOICE];
+
+	global_interrupt_disable();
+	if (sfx_start(patch, 0, blocks, priority))
+	{
+		fv->mode = FM_NOISE;
+		fv->cinc = ops[SFX_VOICE][1].inc = rate;
+		fv->fbf = lowpass;
+		fv->mph = seed += 0x3b71;	/* a different noise each time */
+	}
+	global_interrupt_enable();
 }

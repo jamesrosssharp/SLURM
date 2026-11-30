@@ -46,8 +46,9 @@ BLOCK_RATE = SAMPLE_RATE / BLOCK
 BLOCK_MS = 1000.0 / BLOCK_RATE
 VOICES = 9				# the chip's melodic voices: tracks 0 - 8
 SONG_SLOTS = 14				# SNG0 - SNG13
-CMAX = 7280				# carrier level at full volume: a voice is at
-					# most CMAX / 2 loud, so 9 cannot overflow
+CMAX = 6552				# carrier level at full volume: a voice is at
+					# most CMAX / 2 loud, so the 9 voices of the
+					# songs and 1 for sound effects cannot overflow
 OPL_CLOCK = 49716.0			# the OPL2's sample rate: 14.318 MHz / 288
 PIT_HZ = 1193182 / 65536.0		# the PC timer's tick
 PATCH_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "songs", "PATCH.H")

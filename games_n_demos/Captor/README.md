@@ -48,8 +48,12 @@ carrier, in series (FM) or in parallel (additive), each with one of the
 chip's four waveforms, a frequency multiple, a total level with key
 scaling, an attack-decay-sustain-release envelope (held at the sustain
 level, or percussive), and tremolo and vibrato. `sound.c` reads all of it
-from a patch's register values at the key on. The rendering takes up to
-about a quarter of the CPU with all 9 voices playing.
+from a patch's register values at the key on. A tenth voice plays the sound
+effects (`sfx_play()`), out of the music's way: firing plays the bank's
+gunshot, and an enemy blowing up a deep rumble of noise (random values a
+few hundred times a second, smoothed) with the gunshot's envelope. A shot
+does not cut an explosion short. The rendering takes up to about a quarter of the CPU with all the
+voices playing.
 
 Building
 --------
