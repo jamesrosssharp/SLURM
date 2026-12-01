@@ -1,0 +1,49 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<spritesheet name="sheet" bpp="5" width="192" dither="0" crop="1" palette="fixed" grid="16x16">
+ <sprite id="1" file="chain.xml" name="chain" palette="own" />
+ <sprite id="2" file="title.spr" name="gimmeaname12345" palette="/home/jrsharp/code/Mouldy/Mouldy/jh2/FRUIT.PCX" />
+ <frame sprite="1" anim="0" frame="0" x="30" y="0" w="11" h="19" ox="1" oy="0" name="walk right" />
+ <frame sprite="1" anim="0" frame="1" x="96" y="0" w="9" h="19" ox="2" oy="0" name="walk right" />
+ <frame sprite="1" anim="0" frame="2" x="48" y="0" w="11" h="19" ox="1" oy="0" name="walk right" />
+ <frame sprite="1" anim="0" frame="3" x="0" y="0" w="13" h="19" ox="0" oy="0" name="walk right" />
+ <frame sprite="1" anim="0" frame="4" x="63" y="0" w="11" h="19" ox="1" oy="0" name="walk right" />
+ <frame sprite="1" anim="0" frame="5" x="111" y="0" w="9" h="19" ox="2" oy="0" name="walk right" />
+ <frame sprite="1" anim="0" frame="6" x="78" y="0" w="11" h="19" ox="1" oy="0" name="walk right" />
+ <frame sprite="1" anim="0" frame="7" x="15" y="0" w="13" h="19" ox="0" oy="0" name="walk right" />
+ <frame sprite="2" anim="0" frame="0" x="0" y="32" w="171" h="56" ox="0" oy="0" name="walk right" />
+ <frame sprite="2" anim="10" frame="0" x="126" y="0" w="32" h="32" ox="0" oy="0" name="walk left" />
+ <palette colours="32">
+  <colour index="0" rgb="#000000" word="0x000" />
+  <colour index="1" rgb="#000000" word="0x000" />
+  <colour index="2" rgb="#000055" word="0x005" />
+  <colour index="3" rgb="#000077" word="0x007" />
+  <colour index="4" rgb="#000088" word="0x008" />
+  <colour index="5" rgb="#0000bb" word="0x00b" />
+  <colour index="6" rgb="#0000dd" word="0x00d" />
+  <colour index="7" rgb="#550000" word="0x500" />
+  <colour index="8" rgb="#0000ff" word="0x00f" />
+  <colour index="9" rgb="#770000" word="0x700" />
+  <colour index="10" rgb="#aa0000" word="0xa00" />
+  <colour index="11" rgb="#334433" word="0x343" />
+  <colour index="12" rgb="#cc0000" word="0xc00" />
+  <colour index="13" rgb="#ee0000" word="0xe00" />
+  <colour index="14" rgb="#3333ff" word="0x33f" />
+  <colour index="15" rgb="#ff0000" word="0xf00" />
+  <colour index="16" rgb="#555555" word="0x555" />
+  <colour index="17" rgb="#666666" word="0x666" />
+  <colour index="18" rgb="#6666ff" word="0x66f" />
+  <colour index="19" rgb="#777777" word="0x777" />
+  <colour index="20" rgb="#ff4444" word="0xf44" />
+  <colour index="21" rgb="#888888" word="0x888" />
+  <colour index="22" rgb="#7788ff" word="0x78f" />
+  <colour index="23" rgb="#ff6666" word="0xf66" />
+  <colour index="24" rgb="#9999ff" word="0x99f" />
+  <colour index="25" rgb="#aaaaaa" word="0xaaa" />
+  <colour index="26" rgb="#ff8888" word="0xf88" />
+  <colour index="27" rgb="#bbbbbb" word="0xbbb" />
+  <colour index="28" rgb="#bbbbff" word="0xbbf" />
+  <colour index="29" rgb="#ddddff" word="0xddf" />
+  <colour index="30" rgb="#eedddd" word="0xedd" />
+  <colour index="31" rgb="#ffffff" word="0xfff" />
+ </palette>
+</spritesheet>

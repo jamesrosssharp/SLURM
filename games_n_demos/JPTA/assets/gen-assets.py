@@ -25,7 +25,7 @@
 #	              collision tables
 #	  john.h      John's frames: flash address, size and palette
 #	  kakadu.h    the enemy and power up frames: where they are and their size
-#	  title.h     the title screen's sprites (from Title.png): where they are
+#	  title.h     the title screen's sprites (sprites/title_sheet.xml): where they are
 #	              and their palettes
 #	  song.h      the title music (INTRO.IT, by it2stream.py): where its
 #	              events and samples are in flash
@@ -307,10 +307,12 @@ for row in ksheet:
 		kak_data.append(row[x] | row[x + 1] << 5 | row[x + 2] << 10)
 
 #
-#	The title screen, from Title.png: the chain (rows 0-17, seven frames of
-#	it turning, 14 pixels apart, each joining onto itself top to bottom),
-#	the GST shield (the 32x32 square at SHIELD_SQ: a disc on a flat square)
-#	and the title art (what's in TITLE_BOX). All are 5 bpp sprites.
+#	The title screen, from the sprite sheet sprites/title_sheet.xml (made
+#	with tools/spriter: the frames and the palette as the sheet has them):
+#	the chain (the frames of the "chain" sprite's first animation, each
+#	joining onto itself top to bottom every CHAIN_H rows), the GST shield
+#	("title", walk left: a disc on a flat square) and the title art
+#	("title", walk right). All are 5 bpp sprites.
 #
 #	The shield is the background, tiled across the screen: a copy of the
 #	title's palette, darkened so the title reads over it. It and the chain
@@ -321,16 +323,40 @@ for row in ksheet:
 #	John's first frame is copied there).
 #
 
-title = Image.open("Title.png")
-assert title.mode == "P"
-tpx2 = title.load()
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "spriter"))
+import sheet as spritesheet
+
+TITLE_SHEET = "sprites/title_sheet.xml"
+tsheet = spritesheet.Sheet.load(TITLE_SHEET)
+for m in tsheet.missing:
+	tmx2bg.fail("%s: %s" % (TITLE_SHEET, m))
+if tsheet.bpp != 5:
+	tmx2bg.fail("%s: the title's sprites are 5 bpp, not %d" % (TITLE_SHEET, tsheet.bpp))
+for src in tsheet.sources:
+	if src.palette_from == "built-in":
+		tmx2bg.fail("%s: %s has no palette (put FRUIT.PCX beside it)" % (TITLE_SHEET, os.path.basename(src.path)))
+
+def sheet_frames(sprite, anim):
+	"""The sheet's frames of a sprite (its file's name) and animation, by
+	frame: each as rows of the sheet's colours, the whole frame (what
+	cropping took off put back)."""
+	ai = spritesheet.sf.ANIM_NAMES.index(anim)
+	ps = sorted((p for p in tsheet.frames if os.path.splitext(os.path.basename(p.src.path))[0] == sprite
+		     and p.anim == ai), key=lambda p: p.frame)
+	if not ps:
+		tmx2bg.fail("%s: no frames of %s, %s" % (TITLE_SHEET, sprite, anim))
+	out = []
+	for p in ps:
+		f, idx = p.f, tsheet.indexed(p)
+		rows = [[0] * f.w for _ in range(f.h)]
+		for y in range(p.h):
+			rows[p.oy + y][p.ox:p.ox + p.w] = list(idx[y * p.w:(y + 1) * p.w])
+		out.append(rows)
+	return out
 
 SHEET_WORDS = 64		# words a row: the sprites' 256 nibble stride
 CHAIN_H = 18			# rows: the chain repeats every 18
-CHAIN_W = 15			# pixels, 5 words: each frame centred in it
-CHAIN_FRAMES = 7
-SHIELD_SQ = (0, 76, 32)		# the shield's square: x, y, size
-TITLE_BOX = (0, 19, 171, 56)	# the title art: x, y, w, h
+CHAIN_W = 15			# pixels, 5 words: each frame in it
 SHIELD_REPEAT = 5		# 160 rows: see draw_shields() (title.c)
 SHIELD_DIM = 0.7		# the shield's colours, times this
 
@@ -343,40 +369,45 @@ def pack_rows(rows, words):
 			out.append(row[x] | row[x + 1] << 5 | row[x + 2] << 10)
 	return out
 
-# The chain: frame k is centred at x = 6 + 14 k
+# The chain: each frame, its rows to CHAIN_H, in a CHAIN_W wide cell
 chain = []
-for k in range(CHAIN_FRAMES):
-	c = 6 + 14 * k
-	f = [[tpx2[x, y] if 0 <= x < title.width else 0 for x in range(c - CHAIN_W // 2, c + CHAIN_W // 2 + 1)]
-	     for y in range(CHAIN_H)]
-	chain.append(f)
-if any((tpx2[x, CHAIN_H] != 0) != (tpx2[x, 0] != 0) for x in range(title.width)):
-	tmx2bg.fail("Title.png: the chain should repeat every %d rows" % CHAIN_H)
+for k, f in enumerate(sheet_frames("chain", "walk right")):
+	if len(f) < CHAIN_H or len(f[0]) > CHAIN_W:
+		tmx2bg.fail("%s: chain frame %d is %dx%d: it should be at most %d wide and %d high" % (
+			TITLE_SHEET, k, len(f[0]), len(f), CHAIN_W, CHAIN_H))
+	if len(f) > CHAIN_H and f[CHAIN_H] != f[0]:
+		tmx2bg.fail("%s: chain frame %d should repeat every %d rows" % (TITLE_SHEET, k, CHAIN_H))
+	pad = CHAIN_W - len(f[0])
+	chain.append([[0] * (pad // 2) + row + [0] * (pad - pad // 2) for row in f[:CHAIN_H]])
+CHAIN_FRAMES = len(chain)
 
 # The shield: the whole square, repeated down a strip SHIELD_REPEAT times.
 # A column of the screen is that strip from some row, then from its top
 # again: two sprites, if the strip is at least as long as the rest of the
 # screen after the most it can start down it (a shield less a row).
-sx, sy, ss = SHIELD_SQ
-SHIELD_W = SHIELD_H = ss
-shield_tile = [[tpx2[sx + x, sy + y] for x in range(ss)] for y in range(ss)]
+shield_tile = sheet_frames("title", "walk left")[0]
+SHIELD_W, SHIELD_H = len(shield_tile[0]), len(shield_tile)
+ss = SHIELD_W
+if SHIELD_W != SHIELD_H or SHIELD_W & (SHIELD_W - 1):
+	tmx2bg.fail("%s: the shield is %dx%d: it should be square, a power of two" % (TITLE_SHEET, SHIELD_W, SHIELD_H))
 if any(v == 0 for row in shield_tile for v in row):
-	tmx2bg.fail("Title.png: the shield's square has see-through pixels")
+	tmx2bg.fail("%s: the shield has see-through pixels" % TITLE_SHEET)
 shield = shield_tile * SHIELD_REPEAT
 if 240 - (len(shield) - (ss - 1)) > len(shield):
 	tmx2bg.fail("a strip of %d shields is too short for two sprites to fill the screen" % SHIELD_REPEAT)
-shield_rgb = [tuple(int(v * SHIELD_DIM) for v in title.getpalette()[3 * i:3 * i + 3]) for i in range(32)]
+title_rgb = list(tsheet.palette)
+shield_rgb = [tuple(int(v * SHIELD_DIM) for v in c) for c in title_rgb]
 
-# The title art: what's in its box
-bx, by, bw, bh = TITLE_BOX
-art = [(x, y) for y in range(by, by + bh) for x in range(bx, bx + bw) if tpx2[x, y]]
-ax0, ax1 = min(x for x, _ in art), max(x for x, _ in art)
-ay0, ay1 = min(y for _, y in art), max(y for _, y in art)
-TITLE_W, TITLE_H = ax1 - ax0 + 1, ay1 - ay0 + 1
-art = set(art)
-title_rows = [[tpx2[x, y] if (x, y) in art else 0 for x in range(ax0, ax1 + 1)] for y in range(ay0, ay1 + 1)]
+# The title art: the picture, as the sheet has it (cropped to what's drawn)
+art = next(p for p in tsheet.frames if os.path.splitext(os.path.basename(p.src.path))[0] == "title"
+	   and p.anim == spritesheet.sf.ANIM_NAMES.index("walk right"))
+TITLE_W, TITLE_H = art.w, art.h
+idx = tsheet.indexed(art)
+title_rows = [list(idx[y * art.w:(y + 1) * art.w]) for y in range(art.h)]
 if TITLE_W > SHEET_WORDS * 3 or TITLE_H > 64:
 	tmx2bg.fail("the title art is %dx%d, more than %dx64" % (TITLE_W, TITLE_H, SHEET_WORDS * 3))
+if len(chain) * CHAIN_W + (SHIELD_W + 2) // 3 * 3 > SHEET_WORDS * 3:
+	tmx2bg.fail("the shield and %d chain frames are wider than the sheet" % len(chain))
 
 # The sheet at the top of KAKADU_RAM: the shield's strip down the left, and
 # the chain frames side by side to the right of its top
@@ -719,7 +750,7 @@ with open("kakadu.h", "w") as f:
 	f.write(c_array("kakadu_palette", rgb444(kak, 32)))
 
 with open("title.h", "w") as f:
-	f.write("/* title.h: generated from Title.png by gen-assets.py, do not edit */\n\n")
+	f.write("/* title.h: generated from sprites/title_sheet.xml by gen-assets.py, do not edit */\n\n")
 	f.write("/* All 5 bpp, in rows 64 words apart. Copy TITLE_BG_WORDS words from flash\n")
 	f.write(" * at TITLE_BG_FLASH to TITLE_BG_RAM (the shield and the chain), and\n")
 	f.write(" * TITLE_ART_WORDS from TITLE_ART_FLASH to TITLE_ART_RAM (word addresses) */\n")
@@ -745,7 +776,7 @@ with open("title.h", "w") as f:
 	f.write("/* 0xRGB, 4 bits a channel; colour 0 is see-through (and title_palette[0]\n")
 	f.write(" * is the screen's background). The chain and the title art use\n")
 	f.write(" * title_palette, the shield shield_palette */\n")
-	f.write(c_array("title_palette", rgb444(title, 32)))
+	f.write(c_array("title_palette", rgb444_list(title_rgb)))
 	f.write("\n")
 	f.write(c_array("shield_palette", rgb444_list(shield_rgb)))
 
