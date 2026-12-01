@@ -26,8 +26,10 @@
  *   1. sets the inputs: flags, player_x/y, w, h, frame, ticks
  *   2. calls loop(s, gravity): the script moves the enemy (x += vx ...),
  *      chooses its animation and does what it does
- *   3. pushes it out of the level's walls, floors and ceilings, zeroes the
- *      velocity that took it in, and sets the flags for the next loop
+ *   3. stops it at the level's walls, floors and ceilings: from where it
+ *      was, across then down, as far as the first solid it runs into
+ *      (solids it was already in don't stop it); zeroes the velocity that
+ *      took it into one, and sets the flags for the next loop
  *   4. animates it: a frame of s->anim shows for its ticks + 1 frames, as
  *      the sprite says (changing s->anim starts it at its first frame)
  *   5. removes it if s->state is ENEMYED_GONE

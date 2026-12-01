@@ -79,6 +79,7 @@ class Enemy:
 		self.loop = STARTER_LOOP
 		self.stack = scriptc.DEFAULT_STACK
 		self.program = None		# a Program, once compiled
+		self.stale = False		# compiled for another struct enemyed
 
 	@property
 	def c_name(self):
@@ -156,6 +157,7 @@ def load(path):
 	if p is not None:
 		if int(p.get("struct-size", scriptc.STRUCT_SIZE)) != scriptc.STRUCT_SIZE:
 			print("%s: compiled for an older struct enemyed: compile it again" % path, file=sys.stderr)
+			e.stale = True
 		words = [int(w, 16) for w in (p.find("image").text or "").split()]
 		image = b"".join(bytes((w & 0xff, w >> 8)) for w in words)
 		syms = {s.get("name"): int(s.get("addr"), 0) for s in p.iter("symbol")}

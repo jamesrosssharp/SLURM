@@ -27,6 +27,7 @@ from PIL import Image, ImageTk
 
 import sprfile as sf
 from spriter import find_default_palette
+import enemyhost
 import enemyxml
 import scriptc
 import slurmvm
@@ -47,8 +48,7 @@ LEVEL = [
 SPAWN = (96, 100)		# where the enemy starts (it drops onto the ledge)
 PLAYER = (220, 176)		# where the player stands, until the mouse moves it
 
-FLAG_NAMES = [(1, "ON_GROUND"), (2, "WALL_LEFT"), (4, "WALL_RIGHT"), (8, "CEILING"), (16, "HIT"), (32, "ANIM_END")]
-F_GROUND, F_WLEFT, F_WRIGHT, F_CEIL, F_HIT, F_END = 1, 2, 4, 8, 16, 32
+FLAG_NAMES = enemyhost.FLAG_NAMES
 
 UNIT_TITLES = {"setup": "setup()", "loop": "loop()", "shared": "shared"}
 UNIT_ORDER = ("setup", "loop", "shared")
@@ -231,7 +231,9 @@ class EnemyEd:
 		self.sprite = None
 		self.palette = sf.default_palette()
 		self.images = {}		# (anim, frame): PhotoImage
-		self.vm = None
+		self.actor = None		# the enemy in the preview (enemyhost.Actor)
+		self.ended = None
+		self.world = enemyhost.RectWorld(LEVEL)
 		self.running = False
 		self.spawn = (SPAWN[0] * 16, SPAWN[1] * 16)
 		self.player = (PLAYER[0] * 16, PLAYER[1] * 16)
@@ -585,6 +587,8 @@ class EnemyEd:
 			except Exception:
 				pass
 		self.images.clear()
+		if self.actor:
+			self.actor.sprite = spr
 		self._update_sprite_label()
 		if mark:
 			self._mark_dirty()
@@ -755,44 +759,30 @@ class EnemyEd:
 		except ValueError:
 			return 4
 
+	@property
+	def vm(self):
+		return self.actor.vm if self.actor else None
+
 	def _get(self, name):
-		i = [n for n, _ in scriptc.FIELDS].index(name)
-		v = self.vm.word(scriptc.STRUCT_VADDR + 2 * i)
-		return s16(v) if scriptc.FIELDS[i][1] else v
+		return self.actor.get(name)
 
 	def _put(self, name, v):
-		i = [n for n, _ in scriptc.FIELDS].index(name)
-		self.vm.set_word(scriptc.STRUCT_VADDR + 2 * i, int(v) & 0xffff)
+		self.actor.put(name, v)
 
 	def restart(self):
 		"""A new enemy at the spawn point: setup()."""
 		self.stop()
-		self.vm = None
+		self.actor = None
 		self.ended = None
-		self.flags = 0
-		self.ticks = 0
-		self.loop_insns = self.loop_most = self.setup_insns = 0
-		self.anim, self.frame_i, self.tick = 0, 0, 0
 		p = self.program
 		if p and self.compiled_key != self._source_key():
 			self.status.configure(text="The scripts have changed since they were compiled: Run compiles them again")
 		if not p:
 			self.draw()
 			return
-		self.vm = slurmvm.VM(p.image, p.ram_size, out=self._port)
-		self._put("x", self.spawn[0])
-		self._put("y", self.spawn[1])
-		w, h = self._frame_size(0, 0)
-		self._put("w", w)
-		self._put("h", h)
-		self._put("player_x", self.player[0])
-		self._put("player_y", self.player[1])
-		err = self.vm.call(p.setup, scriptc.STRUCT_VADDR)
-		self.setup_insns = self.vm.insns
-		if err:
-			self._fault("setup", err)
-		else:
-			self._take_anim()
+		self.actor = enemyhost.Actor(p, self.sprite, out=self._port)
+		if self.actor.setup(self.spawn[0], self.spawn[1], self.player):
+			self._fault()
 		self.draw()
 
 	def toggle_run(self):
@@ -825,13 +815,14 @@ class EnemyEd:
 		if not self.program or self.compiled_key != self._source_key():
 			if not self.compile():
 				return False
-		return self.vm is not None and not (self.ended and self.ended.startswith("fault in setup"))
+		return self.actor is not None and not (self.actor.fault and self.actor.fault[0] == "setup")
 
 	def _port(self, port, v):
+		ticks = self.actor.ticks if self.actor else 0
 		if port == scriptc.TRACE_PORT:
-			self.log("frame %d: trace %d" % (self.ticks, s16(v)), "trace")
+			self.log("frame %d: trace %d" % (ticks, s16(v)), "trace")
 		else:
-			self.log("frame %d: out 0x%04x, 0x%04x" % (self.ticks, port, v), "trace")
+			self.log("frame %d: out 0x%04x, 0x%04x" % (ticks, port, v), "trace")
 
 	def _tick(self):
 		"""60 frames a second, as near as Tk can: against a deadline, so the
@@ -845,38 +836,18 @@ class EnemyEd:
 		self.root.after(max(1, int((self._due - time.perf_counter()) * 1000)), self._tick)
 
 	def step(self):
-		"""A frame, as the game does it (enemyed.h)."""
-		if not self.vm or self.ended:
+		"""A frame, as the game does it (enemyed.h, enemyhost.py)."""
+		a = self.actor
+		if not a or self.ended:
 			return
-		w, h = self._frame_size(self.anim, self.frame_i)
-		a = self.sprite.anims[self.anim] if self.sprite and 0 <= self.anim < sf.NUM_ANIMS else None
-		at_end = a is not None and self.frame_i == max(1, a.num_frames) - 1
-		flags = self.flags | (F_HIT if self.hit_next else 0) | (F_END if at_end else 0)
-		self.hit_next = False
-		self._put("frame", self.frame_i)
-		self._put("flags", flags)
-		self._put("ticks", self.ticks)
-		self._put("player_x", self.player[0])
-		self._put("player_y", self.player[1])
-		self._put("w", w)
-		self._put("h", h)
-		x0, y0 = self._get("x"), self._get("y")
-
-		err = self.vm.call(self.program.loop, scriptc.STRUCT_VADDR, self._gravity())
-		self.loop_insns = self.vm.insns
-		self.loop_most = max(self.loop_most, self.loop_insns)
-		if err:
-			self._fault("loop", err)
-			self.draw()
-			return
-
-		self._collide(x0, y0, w, h)
-		self._animate()
-		self.ticks += 1
-		if self._get("state") == -1:
-			self._end("gone (state = ENEMYED_GONE) after %d frames" % self.ticks, "ok")
-		elif self._get("y") >> 4 > FALL_OUT:
-			self._end("fell out of the level after %d frames" % self.ticks, "warning")
+		hit, self.hit_next = self.hit_next, False
+		a.step(self.world, self.player, self._gravity(), hit=hit, fall_out=FALL_OUT)
+		if a.ended == "fault":
+			self._fault()
+		elif a.ended == "gone":
+			self._end("gone (state = ENEMYED_GONE) after %d frames" % a.ticks, "ok")
+		elif a.ended == "fell":
+			self._end("fell out of the level after %d frames" % a.ticks, "warning")
 		self.draw()
 
 	def _end(self, why, tag):
@@ -884,108 +855,13 @@ class EnemyEd:
 		self.stop()
 		self.log("The enemy %s. Run starts it again." % why, tag)
 
-	def _collide(self, x0, y0, w, h):
-		"""Push it out of the level, as the game would, and set the flags
-		for the next loop. In 1/16 pixels."""
-		def box(x, y):
-			return (x - w * 8, y - h * 16, x + w * 8, y)
-
-		pl, pt, pr, pb = box(x0, y0)
-		x, y = self._get("x"), self._get("y")
-		vx, vy = self._get("vx"), self._get("vy")
-		flags = 0
-		for _ in range(2):
-			for (rl, rt, rr, rb) in LEVEL:
-				rl, rt, rr, rb = rl * 16, rt * 16, rr * 16, rb * 16
-				l, t, r, b = box(x, y)
-				if not (l < rr and r > rl and t < rb and b > rt):
-					continue
-				if pb <= rt:
-					side = "up"
-				elif pt >= rb:
-					side = "down"
-				elif pr <= rl:
-					side = "left"
-				elif pl >= rr:
-					side = "right"
-				else:
-					side = min((b - rt, "up"), (rb - t, "down"), (r - rl, "left"), (rr - l, "right"))[1]
-				if side == "up":
-					y -= b - rt; vy = min(vy, 0)
-				elif side == "down":
-					y += rb - t; vy = max(vy, 0)
-				elif side == "left":
-					x -= r - rl; vx = min(vx, 0)
-				else:
-					x += rr - l; vx = max(vx, 0)
-
-		def touching(dx, dy):
-			l, t, r, b = box(x + dx, y + dy)
-			return any(l < rr * 16 and r > rl * 16 and t < rb * 16 and b > rt * 16 for rl, rt, rr, rb in LEVEL)
-
-		if touching(0, 16):
-			flags |= F_GROUND
-		if touching(0, -16):
-			flags |= F_CEIL
-		if touching(-16, 0):
-			flags |= F_WLEFT
-		if touching(16, 0):
-			flags |= F_WRIGHT
-		self._put("x", x); self._put("y", y)
-		self._put("vx", vx); self._put("vy", vy)
-		self.flags = flags
-
-	def _take_anim(self):
-		a = self._get("anim")
-		if a != self.anim:
-			self.anim, self.frame_i, self.tick = a, 0, 0
-
-	def _animate(self):
-		"""A frame shows for its ticks + 1 frames; changing anim starts it
-		at its first frame; the script may set the frame itself."""
-		f = self._get("frame")
-		prev = self.anim
-		self._take_anim()
-		if self.anim != prev:
-			return
-		if not self.sprite or not 0 <= self.anim < sf.NUM_ANIMS:
-			return
-		a = self.sprite.anims[self.anim]
-		n = max(1, a.num_frames)
-		if f != self.frame_i:		# the script chose one
-			self.frame_i, self.tick = f % n, 0
-			return
-		self.tick += 1
-		if self.tick > a.frames[self.frame_i % n].ticks:
-			self.tick = 0
-			nxt = self.frame_i + 1
-			if a.loop_on and self.frame_i == a.loop_end:
-				nxt = a.loop_start
-			self.frame_i = nxt % n
-
-	def _fault(self, fn, err):
-		p, vm = self.program, self.vm
-		where = self._where(vm.pc)
-		listing = dict((a, t) for a, _, t in slurmvm.disassemble(p.image, p.code_end, p.addr_names()))
-		msg = "%s() faulted at 0x%04x (%s: %s): %s" % (fn, vm.pc, where, listing.get(vm.pc & 0xfffe, "?"),
-							      slurmvm.ERRORS[err])
-		if err in (slurmvm.BAD_ADDR, slurmvm.READ_ONLY):
-			msg += ", at 0x%04x" % vm.addr
-			if vm.addr < len(p.image) or vm.addr >= scriptc.STRUCT_VADDR:
-				msg += " (%s)" % self._where(vm.addr)
-		self.ended = "fault in %s" % fn
+	def _fault(self):
+		msg = self.actor.fault_message()
+		self.ended = "fault in %s" % self.actor.fault[0]
 		self.stop()
 		self.log(msg, "error")
 		self.status.configure(text=msg)
-		self._highlight_listing(vm.pc)
-
-	def _where(self, addr):
-		if scriptc.STRUCT_VADDR <= addr < scriptc.STRUCT_VADDR + scriptc.STRUCT_SIZE:
-			return "s->%s" % scriptc.FIELDS[(addr - scriptc.STRUCT_VADDR) // 2][0]
-		if self.program and addr >= scriptc.STRUCT_VADDR + scriptc.STRUCT_SIZE + self.program.bss_size:
-			return "the stack" if addr < scriptc.STRUCT_VADDR + self.program.ram_size else "nowhere"
-		s = self.program.symbol_at(addr) if self.program else None
-		return "%s+%d" % (s[0], addr - s[1]) if s and addr != s[1] else s[0] if s else "?"
+		self._highlight_listing(self.actor.vm.pc)
 
 	def _highlight_listing(self, pc):
 		t = self.listing
@@ -1011,11 +887,10 @@ class EnemyEd:
 	def _canvas_click(self, e):
 		x, y = self._canvas_pos(e)
 		if self.vm and not self.ended:
-			w, h = self._frame_size(self.anim, self.frame_i)
-			ex, ey = self._get("x") >> 4, self._get("y") >> 4
-			if ex - w // 2 - 2 <= x <= ex + w // 2 + 2 and ey - h - 2 <= y <= ey + 2:
+			l, t, r, b = self.actor.box()
+			if l - 2 <= x <= r + 2 and t - 2 <= y <= b + 2:
 				self.hit_next = True
-				self.log("frame %d: hit" % self.ticks, "dim")
+				self.log("frame %d: hit" % self.actor.ticks, "dim")
 				return
 		if not self.follow_var.get():
 			self.player = (x * 16, y * 16)
@@ -1037,7 +912,7 @@ class EnemyEd:
 		if v is not None:
 			self._put(name, v)
 			if name == "anim":
-				self._take_anim()
+				self.actor._take_anim()
 			self.draw()
 
 	# ------------------------------------------------------------ drawing
@@ -1069,9 +944,9 @@ class EnemyEd:
 			c.create_text(PLAY_W * Z // 2, 40, text="Compile (F5), then Run (F8)", fill="#c8c8c8")
 		elif self.vm:
 			x, y = self._get("x") >> 4, self._get("y") >> 4
-			w, h = self._frame_size(self.anim, self.frame_i)
+			w, h = self.actor.frame_size()
 			l, t = x - w // 2, y - h
-			img = self._frame_image(self.anim, self.frame_i)
+			img = self._frame_image(self.actor.anim, self.actor.frame_i)
 			if img:
 				c.create_image(l * Z, t * Z, anchor="nw", image=img)
 			else:
@@ -1096,8 +971,9 @@ class EnemyEd:
 			tv.item(name, values=(v, self._about(name, v)))
 		p = self.program
 		used = scriptc.STRUCT_VADDR + p.ram_size - self.vm.min_sp
+		a = self.actor
 		self.stats.configure(text="frame %d · setup %d instructions · loop %d (most %d, of %d) · stack %d of %d bytes" % (
-			self.ticks, self.setup_insns, self.loop_insns, self.loop_most, slurmvm.MAX_INSNS, used, p.stack_size))
+			a.ticks, a.setup_insns, a.loop_insns, a.loop_most, slurmvm.MAX_INSNS, used, p.stack_size))
 
 	def _about(self, name, v):
 		if name in ("x", "y", "player_x", "player_y"):
@@ -1113,8 +989,8 @@ class EnemyEd:
 			return " ".join(n for b, n in FLAG_NAMES if v & b)
 		if name == "state" and v == -1:
 			return "ENEMYED_GONE"
-		if name == "frame" and self.sprite and 0 <= self.anim < sf.NUM_ANIMS:
-			return "of %d" % self.sprite.anims[self.anim].num_frames
+		if name == "frame" and self.sprite and 0 <= self.actor.anim < sf.NUM_ANIMS:
+			return "of %d" % self.sprite.anims[self.actor.anim].num_frames
 		if name in ("w", "h"):
 			return "px"
 		return ""

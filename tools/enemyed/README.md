@@ -36,6 +36,8 @@ The editor
 * File > Export C header: the enemy as C, for `enemyvm` (also
   `enemyxml.py --header`).
 
+To put enemies in a level and try them there, use `tools/maped`.
+
 The game's side
 ---------------
 
@@ -98,4 +100,5 @@ Files
 | `scriptc.py` | compiling: clang -S, slurmasm-ng, slurmlink with a linker script for the layout above, reading the ELF |
 | `slurmvm.py` | the virtual slurm16 in Python (the preview's), and a disassembler |
 | `enemyxml.py` | the XML, and C headers from it |
+| `enemyhost.py` | the game's side of an enemy (inputs, `loop()`, stopping at solids, flags, animation), for the preview and `tools/maped` |
 | `test/run_tests.py` | runs each `test/scripts/*.c` natively, in `slurmvm.py`, and in `enemyvm.c` on the host and on slurm16 (in `slurm16-sim`): the outputs must match |
