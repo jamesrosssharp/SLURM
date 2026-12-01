@@ -24,7 +24,6 @@ sys.path.insert(0, os.path.join(HERE, "..", "enemyed"))
 from PIL import Image, ImageTk
 
 import sprfile as sf
-from spriter import find_default_palette
 import enemyhost
 import enemyxml
 import scriptc
@@ -67,10 +66,8 @@ class EnemyType:
 		if e.sprite_file:
 			if os.path.exists(e.sprite_file):
 				try:
-					self.sprite = sf.load_spr(e.sprite_file)
-					pal = find_default_palette(os.path.dirname(e.sprite_file))
-					if pal:
-						self.palette = sf.load_palette(pal)
+					self.sprite = sf.load_sprite(e.sprite_file)
+					self.palette = sf.sprite_palette(self.sprite, e.sprite_file)
 				except Exception as ex:
 					self.error = "its sprite: %s" % ex
 			else:
@@ -1037,16 +1034,15 @@ class MapEd:
 			self.start_sim()
 
 	def choose_player_sprite(self):
-		p = filedialog.askopenfilename(title="The player's sprite", filetypes=[("Sprites", "*.spr *.SPR"), ("All files", "*")])
+		p = filedialog.askopenfilename(title="The player's sprite", filetypes=[("Sprites", "*.spr *.SPR *.xml"), ("All files", "*")])
 		if not p:
 			return
 		try:
-			self.player_sprite = sf.load_spr(p)
+			self.player_sprite = sf.load_sprite(p)
 		except Exception as ex:
 			messagebox.showerror("maped", str(ex))
 			return
-		pal = find_default_palette(os.path.dirname(p))
-		self.player_palette = sf.load_palette(pal) if pal else sf.default_palette()
+		self.player_palette = sf.sprite_palette(self.player_sprite, p)
 		self.player_images.clear()
 		self.log("The player looks like %s (its box stays %dx%d)" % (os.path.basename(p), PLAYER_W, PLAYER_H), "dim")
 

@@ -7,7 +7,12 @@ adventure", after the DOS one in Mouldy/jh2/se (main.c), with painting added.
     python3 spriter.py [sprite.spr]
 
 Needs Python 3 with Tk and Pillow. Reads and writes the same SPRT format, byte
-for byte (sprfile.py). The palette is FRUIT.PCX if there's one beside or above
+for byte (sprfile.py), and a newer XML sprite (File > Save as XML sprite):
+the same sprite, with its palette in it and the editor's settings (zoom, grid,
+onion skin, gun, colours, tool, the animation and frame being edited). An XML
+sprite opens with its own palette; Save keeps the format the sprite has, and
+Save as goes by the name's extension. Sprite sheets, enemyed and maped read
+either kind. A .spr and its XML convert back and forth without a byte lost. The palette is FRUIT.PCX if there's one beside or above
 the sprite, as the old editor used; Palette > Load takes a PCX, PNG, GIF or .pal.
 
 As in the old editor: 20 animations (walk, jump, duck, shoot, hurt, die, wake,
@@ -58,6 +63,13 @@ smallest box around what's drawn (its colour-0 border taken off); where that
 picture was in the frame, ox and oy, is kept in the XML and the header, so a
 game draws it at the frame's x + ox, y + oy. Pack lays the frames out again
 after turning it on or off.
+
+Each sprite's colours come from its own palette (an XML sprite), else the
+palette file chosen for it (Palette… under the sprites), else FRUIT.PCX
+beside or above it, else the palette spriter is using; the sheet keeps which
+file, or the colours themselves when they're not from a file. If none of
+those is there it warns, and the sprite is marked ⚠ until its palette is
+chosen.
 
 The palette is made from the frames' colours (median cut, RGB444, as the
 hardware's), again whenever they change; or fixed, and click a colour to

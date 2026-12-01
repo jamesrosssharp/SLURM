@@ -26,7 +26,6 @@ sys.path.insert(0, os.path.join(HERE, "..", "spriter"))
 from PIL import Image, ImageTk
 
 import sprfile as sf
-from spriter import find_default_palette
 import enemyhost
 import enemyxml
 import scriptc
@@ -481,10 +480,10 @@ class EnemyEd:
 		if not self._confirm_discard():
 			return
 		p = filedialog.askopenfilename(title="Open an enemy, or start one from a sprite",
-					       filetypes=[("Enemies", "*.xml"), ("Sprites", "*.spr *.SPR"), ("All files", "*")],
+					       filetypes=[("Enemies", "*.xml"), ("Sprites", "*.spr *.SPR *.xml"), ("All files", "*")],
 					       initialdir=os.path.dirname(self.path) if self.path else None)
 		if p:
-			if p.lower().endswith(".spr"):
+			if p.lower().endswith(".spr") or sf.xml_kind(p) == "sprite":
 				self.path = None
 				self.load_enemy(enemyxml.Enemy())
 				self.set_sprite(p)
@@ -566,26 +565,21 @@ class EnemyEd:
 	# ------------------------------------------------------------ sprite
 
 	def choose_sprite(self):
-		p = filedialog.askopenfilename(title="The enemy's sprite", filetypes=[("Sprites", "*.spr *.SPR"), ("All files", "*")],
+		p = filedialog.askopenfilename(title="The enemy's sprite", filetypes=[("Sprites", "*.spr *.SPR *.xml"), ("All files", "*")],
 					       initialdir=os.path.dirname(self.enemy.sprite_file or self.path or "") or None)
 		if p:
 			self.set_sprite(p)
 
 	def set_sprite(self, p, mark=True):
 		try:
-			spr = sf.load_spr(p)
+			spr = sf.load_sprite(p)
 		except Exception as ex:
 			messagebox.showerror("enemyed", "Couldn't load the sprite %s:\n%s" % (p, ex))
 			return
 		self.sprite = spr
 		self.enemy.sprite_file = os.path.abspath(p)
 		self.enemy.sprite_name = spr.name
-		pal = find_default_palette(os.path.dirname(p))
-		if pal:
-			try:
-				self.palette = sf.load_palette(pal)
-			except Exception:
-				pass
+		self.palette = sf.sprite_palette(spr, p)
 		self.images.clear()
 		if self.actor:
 			self.actor.sprite = spr

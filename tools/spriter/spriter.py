@@ -23,6 +23,7 @@ TICK_MS = 20		# the old editor's main loop: delay(20) a pass, a tick a pass
 THUMB = 60		# frame-strip cell
 TOOLS = [("pencil", "P"), ("line", "L"), ("rect", "R"), ("box", "B"),
 	 ("fill", "F"), ("picker", "I"), ("gun", "G")]
+SPRITE_TYPES = [("Sprites", "*.spr *.SPR *.xml"), ("XML sprites", "*.xml"), (".spr sprites", "*.spr *.SPR"), ("All files", "*")]
 IMAGE_TYPES = [("Images", "*.png *.pcx *.PCX *.gif *.bmp"), ("All files", "*")]
 
 
@@ -104,6 +105,7 @@ class Spriter:
 		self.preview_move = tk.BooleanVar(value=False)
 		self.undo_stack, self.redo_stack = [], []
 		self.sheet_win = None		# the sprite sheet window, when it's open
+		self.palette_embedded = False	# the palette came with the sprite (an XML sprite)
 		self.clipboard = None
 		self.drag = None		# (button colour, start x, start y, last x, last y)
 		self.temp = None		# pixels of a line/rect being dragged
@@ -200,6 +202,7 @@ class Spriter:
 		fm.add_command(label="Open sprite…", accelerator="Ctrl+O", command=self.open)
 		fm.add_command(label="Save sprite", accelerator="Ctrl+S", command=self.save)
 		fm.add_command(label="Save sprite as…", accelerator="Ctrl+Shift+S", command=self.save_as)
+		fm.add_command(label="Save as XML sprite (with its palette and settings)…", command=self.save_as_xml)
 		fm.add_separator()
 		fm.add_command(label="Load frame from image…", command=self.import_frame)
 		fm.add_command(label="Load frames from a sheet…", command=self.import_sheet)
@@ -573,7 +576,14 @@ class Spriter:
 			fill = "#555" if idx == 0 else "#%02x%02x%02x" % (r, g, b)
 			cc.create_rectangle(x, 4 + (x - 4) // 3, x + 30, 20 + (x - 4) // 3, fill=fill, outline="#ddd")
 		self.colour_label.configure(text="draw %d   second %d   (X swaps)" % (self.fg, self.bg))
-		self.pal_note.configure(text="palette: %s" % (os.path.basename(self.palette_path) if self.palette_path else "built-in (load one: Palette menu)"))
+		where = os.path.basename(self.palette_path) if self.palette_path else None
+		if self.palette_embedded:
+			note = "the sprite's own%s" % (" (from %s)" % where if where else "")
+		else:
+			note = where or "built-in (load one: Palette menu)"
+		if (self.path or "").lower().endswith(".xml"):
+			note += "; saved in the sprite"
+		self.pal_note.configure(text="palette: %s" % note)
 
 	# ------------------------------------------------------------ fields
 
@@ -709,6 +719,8 @@ class Spriter:
 		if c and c[0]:
 			self.palette[i] = tuple(int(v) for v in c[0])
 			self.palette_path = (self.palette_path or "palette") + (" (edited)" if "edited" not in (self.palette_path or "") else "")
+			if (self.path or "").lower().endswith(".xml"):
+				self.mark()		# the palette is saved in the sprite
 			self.refresh_all()
 
 	def _swap_colours(self):
@@ -1054,33 +1066,64 @@ class Spriter:
 	def open(self):
 		if not self._confirm_discard():
 			return
-		p = filedialog.askopenfilename(title="Open sprite", filetypes=[("Sprites", "*.spr *.SPR"), ("All files", "*")],
+		p = filedialog.askopenfilename(title="Open sprite", filetypes=SPRITE_TYPES,
 			initialdir=os.path.dirname(self.path) if self.path else None)
 		if p:
 			self.open_path(p)
 
 	def open_path(self, p):
 		try:
-			self.sprite = sf.load_spr(p)
+			self.sprite = sf.load_sprite(p)
 		except (OSError, ValueError, Exception) as e:
 			messagebox.showerror("spriter", "Couldn't open %s:\n%s" % (p, e))
 			return
 		self.path = p
-		self.dirty = False
 		self.undo_stack.clear(); self.redo_stack.clear()
 		first = next((i for i, a in enumerate(self.sprite.anims) if a.has_content()), 0)
 		self.anim_i, self.frame_i = first, 0
-		if not self.palette_path:
+		if self.sprite.palette:
+			self._set_palette(self.sprite.palette, self.sprite.palette_source)
+			self.palette_embedded = True
+		elif self.palette_embedded or not self.palette_path:
+			# the last sprite's own palette isn't this one's
+			self.palette_embedded = False
 			pal = find_default_palette(os.path.dirname(p))
 			if pal:
 				self._set_palette(sf.load_palette(pal), pal)
+		self._apply_editor(self.sprite.editor)
+		self.dirty = False
 		self.refresh_all()
+
+	def _editor_settings(self):
+		"""What an XML sprite keeps of the editor."""
+		return {"zoom": self.zoom, "grid": self.show_grid.get(), "onion": self.onion.get(),
+			"gun": self.show_gun.get(), "move": self.preview_move.get(), "fg": self.fg, "bg": self.bg,
+			"tool": self.tool.get(), "anim": self.anim_i, "frame": self.frame_i}
+
+	def _apply_editor(self, ed):
+		if not ed:
+			return
+		def num(k, lo, hi, default):
+			try:
+				return max(lo, min(hi, int(ed.get(k, default))))
+			except ValueError:
+				return default
+		self.zoom = num("zoom", 1, 32, self.zoom)
+		for k, var in (("grid", self.show_grid), ("onion", self.onion), ("gun", self.show_gun), ("move", self.preview_move)):
+			if k in ed:
+				var.set(ed[k] == "1")
+		self.fg, self.bg = num("fg", 0, 255, self.fg), num("bg", 0, 255, self.bg)
+		if ed.get("tool") in [t for t, _ in TOOLS]:
+			self.tool.set(ed["tool"])
+		self.anim_i = num("anim", 0, NUM_ANIMS - 1, self.anim_i)
+		self.frame_i = min(num("frame", 0, MAX_FRAMES - 1, 0), self.anim.num_frames - 1)
 
 	def save(self):
 		if not self.path:
 			return self.save_as()
 		try:
-			sf.save_spr(self.sprite, self.path)
+			src = self.palette_path if self.palette_path and os.path.isfile(self.palette_path) else None
+			sf.save_sprite(self.sprite, self.path, self.palette, src, self._editor_settings())
 		except OSError as e:
 			messagebox.showerror("spriter", "Couldn't save:\n%s" % e)
 			return False
@@ -1091,13 +1134,28 @@ class Spriter:
 			self.sheet_win.sprite_saved(self.path)
 		return True
 
-	def save_as(self):
-		p = filedialog.asksaveasfilename(title="Save sprite", defaultextension=".spr",
-			filetypes=[("Sprites", "*.spr")], initialfile=(self.sprite.name or "sprite") + ".spr")
+	def save_as(self, xml=None):
+		"""Save as a .spr, or as an XML sprite (with its palette and the
+		editor's settings): by the name's extension."""
+		if xml is None:
+			xml = bool(self.path) and self.path.lower().endswith(".xml")
+		ext = ".xml" if xml else ".spr"
+		types = [("XML sprites", "*.xml"), (".spr sprites", "*.spr")]
+		p = filedialog.asksaveasfilename(title="Save sprite as XML" if xml else "Save sprite", defaultextension=ext,
+			filetypes=types if xml else types[::-1], initialfile=(self.sprite.name or "sprite") + ext,
+			initialdir=os.path.dirname(self.path) if self.path else None)
 		if not p:
 			return False
+		if not os.path.splitext(p)[1]:
+			p += ext
 		self.path = p
-		return self.save()
+		self.palette_embedded = p.lower().endswith(".xml")	# a .spr has no palette
+		ok = self.save()
+		self.refresh_palette()
+		return ok
+
+	def save_as_xml(self):
+		return self.save_as(xml=True)
 
 	def quit(self):
 		if self._confirm_discard() and (not self.sheet_win or self.sheet_win._confirm_discard()):
@@ -1123,6 +1181,8 @@ class Spriter:
 	def _set_palette(self, pal, path):
 		self.palette = list(pal)
 		self.palette_path = path
+		if self.palette_embedded and (self.path or "").lower().endswith(".xml"):
+			self.mark()		# it's saved in the sprite
 
 	def load_palette(self):
 		p = filedialog.askopenfilename(title="Load palette", filetypes=[("Palettes", "*.pcx *.PCX *.png *.gif *.pal"), ("All files", "*")])

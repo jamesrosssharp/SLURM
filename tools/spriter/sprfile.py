@@ -12,9 +12,29 @@
             of the pixels. Each frame keeps the style it was loaded with.
 
 All ints are 32-bit little endian.
+
+The newer XML sprite (save_xml, load_xml) holds the same, and its palette
+and the editor's settings too:
+
+    <sprite version="1" name="koori">
+      <palette colours="256" source="FRUIT.PCX">000000 0000aa ...</palette>
+      <editor zoom="6" grid="1" onion="0" gun="1" fg="1" bg="0" tool="pencil"
+              anim="0" frame="0" move="0"/>
+      <animation index="0" name="walk right" frames="6" loop="1" loop-start="0" loop-end="5">
+        <frame index="0" width="49" height="54" x-inc="2" y-inc="0" gun-x="40"
+               gun-y="20" ticks="3" mask="ones">
+          0000a1a1...      a row of pixels a line, two hex digits a pixel
+        </frame>
+      </animation>
+    </sprite>
+
+load_sprite reads either; a sprite read from XML has .palette (256 (r, g,
+b)), .palette_source and .editor (a dict); one read from a .spr has
+.palette None.
 """
 import os
 import struct
+import xml.etree.ElementTree as ET
 
 NUM_ANIMS = 20
 MAX_FRAMES = 10
@@ -73,6 +93,9 @@ class Sprite:
 	def __init__(self):
 		self.name = "gimmeaname12345"
 		self.anims = [Animation() for _ in range(NUM_ANIMS)]
+		self.palette = None		# its own, from an XML sprite
+		self.palette_source = None
+		self.editor = {}
 
 
 def _i(d, p, n=1):
@@ -180,3 +203,139 @@ def save_palette(pal, path):
 
 def flat_palette(pal):
 	return [c for rgb in pal for c in rgb]
+
+
+# ---------------------------------------------------------------- XML sprites
+
+XML_VERSION = 1
+
+
+def is_xml(path):
+	"""An XML sprite, not a .spr: by its first bytes."""
+	try:
+		with open(path, "rb") as f:
+			head = f.read(64).lstrip()
+	except OSError:
+		return path.lower().endswith(".xml")
+	return head.startswith(b"<")
+
+
+def xml_kind(path):
+	"""An XML file's top element ("sprite", "enemy", ...), or None."""
+	try:
+		for _, el in ET.iterparse(path, events=("start",)):
+			return el.tag
+	except (OSError, ET.ParseError):
+		return None
+	return None
+
+
+def sprite_palette(s, path):
+	"""The palette to show a sprite in: its own (an XML sprite's), else
+	FRUIT.PCX beside or above it, else the built-in one."""
+	if s.palette:
+		return s.palette
+	pal = find_default_palette(os.path.dirname(os.path.abspath(path)))
+	if pal:
+		try:
+			return load_palette(pal)
+		except (OSError, ValueError):
+			pass
+	return default_palette()
+
+
+def load_sprite(path):
+	"""A .spr or an XML sprite."""
+	return load_xml(path) if is_xml(path) else load_spr(path)
+
+
+def save_sprite(s, path, palette=None, palette_source=None, editor=None):
+	"""As the path's extension says: .xml (with the palette and editor
+	settings), else .spr."""
+	if path.lower().endswith(".xml"):
+		save_xml(s, path, palette, palette_source, editor)
+	else:
+		save_spr(s, path)
+
+
+def save_xml(s, path, palette=None, palette_source=None, editor=None):
+	palette = palette or s.palette or default_palette()
+	root = ET.Element("sprite", {"version": str(XML_VERSION), "name": s.name})
+	attrs = {"colours": "256"}
+	if palette_source:
+		src = os.path.relpath(palette_source, os.path.dirname(os.path.abspath(path)))
+		attrs["source"] = palette_source if src.startswith(os.path.join("..", "..", "..")) else src.replace(os.sep, "/")
+	pal = ET.SubElement(root, "palette", attrs)
+	pal.text = "\n" + "".join("    " + " ".join("%02x%02x%02x" % c for c in palette[i:i + 16]) + "\n"
+				  for i in range(0, 256, 16)) + "  "
+	if editor:
+		ET.SubElement(root, "editor", {k: str(int(v) if isinstance(v, bool) else v) for k, v in editor.items()})
+	for ai, a in enumerate(s.anims):
+		ae = ET.SubElement(root, "animation", {
+			"index": str(ai), "name": ANIM_NAMES[ai], "frames": str(a.num_frames),
+			"loop": str(a.loop_on), "loop-start": str(a.loop_start), "loop-end": str(a.loop_end)})
+		for fi, f in enumerate(a.frames[:a.num_frames]):
+			fe = ET.SubElement(ae, "frame", {
+				"index": str(fi), "width": str(f.w), "height": str(f.h),
+				"x-inc": str(f.x_inc), "y-inc": str(f.y_inc), "gun-x": str(f.gun_x), "gun-y": str(f.gun_y),
+				"ticks": str(f.ticks), "mask": "copy" if f.mask_copy else "ones"})
+			if f.w and f.h:
+				fe.text = "\n" + "".join("        " + f.data[y * f.w:(y + 1) * f.w].hex() + "\n"
+							  for y in range(f.h)) + "      "
+	tree = ET.ElementTree(root)
+	ET.indent(tree, space="  ")
+	# indent() leaves texts alone: the palette and the rows keep their lines
+	tree.write(path, encoding="UTF-8", xml_declaration=True)
+	with open(path, "a") as fh:
+		fh.write("\n")
+
+
+def load_xml(path):
+	try:
+		root = ET.parse(path).getroot()
+	except ET.ParseError as e:
+		raise ValueError("%s: %s" % (path, e))
+	if root.tag != "sprite":
+		raise ValueError("%s isn't a sprite (its top element is <%s>)" % (path, root.tag))
+	if int(root.get("version", 1)) > XML_VERSION:
+		raise ValueError("%s is a newer sprite (version %s) than this spriter reads" % (path, root.get("version")))
+	s = Sprite()
+	s.name = root.get("name", s.name)
+	pal = root.find("palette")
+	if pal is not None and (pal.text or "").split():
+		cols = [tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)) for h in pal.text.split()]
+		s.palette = (cols + [(0, 0, 0)] * 256)[:256]
+		src = pal.get("source")
+		s.palette_source = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(path)), src)) if src else None
+	ed = root.find("editor")
+	if ed is not None:
+		s.editor = dict(ed.attrib)
+	for ae in root.findall("animation"):
+		ai = int(ae.get("index"))
+		if not 0 <= ai < NUM_ANIMS:
+			raise ValueError("%s: animation %d (there are %d)" % (path, ai, NUM_ANIMS))
+		a = s.anims[ai]
+		a.num_frames = max(1, min(MAX_FRAMES, int(ae.get("frames", 1))))
+		a.loop_on = int(ae.get("loop", 0))
+		a.loop_start = int(ae.get("loop-start", 0))
+		a.loop_end = int(ae.get("loop-end", 0))
+		for fe in ae.findall("frame"):
+			fi = int(fe.get("index"))
+			if not 0 <= fi < MAX_FRAMES:
+				continue
+			f = a.frames[fi]
+			f.w, f.h = int(fe.get("width", 0)), int(fe.get("height", 0))
+			if not (0 <= f.w <= 4096 and 0 <= f.h <= 4096):	# a .spr may be bigger than the editor's MAX_SIZE
+				raise ValueError("%s: %s frame %d is %dx%d" % (path, ANIM_NAMES[ai], fi, f.w, f.h))
+			f.x_inc, f.y_inc = int(fe.get("x-inc", 0)), int(fe.get("y-inc", 0))
+			f.gun_x, f.gun_y = int(fe.get("gun-x", 0)), int(fe.get("gun-y", 0))
+			f.ticks = int(fe.get("ticks", 0))
+			f.mask_copy = fe.get("mask") == "copy"
+			rows = (fe.text or "").split()
+			data = bytearray()
+			for r in rows:
+				data += bytes.fromhex(r)
+			if len(data) != f.w * f.h or any(len(r) != 2 * f.w for r in rows):
+				raise ValueError("%s: %s frame %d: its pixels aren't %d rows of %d" % (path, ANIM_NAMES[ai], fi, f.h, f.w))
+			f.data = data
+	return s

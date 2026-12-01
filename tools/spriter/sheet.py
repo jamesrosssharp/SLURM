@@ -16,7 +16,9 @@ A sheet is saved as a formula (XML): which frames of which sprites go
 where, the width, bpp, dithering and the final palette:
 
 	<spritesheet name="enemies" bpp="5" width="192" dither="1" palette="auto" grid="16x16">
-	  <sprite id="1" file="abo.spr" palette="FRUIT.PCX"/>
+	  <sprite id="1" file="abo.spr" palette="FRUIT.PCX"/>	(a file; or "own": an
+	  						 XML sprite's; or "sheet":
+	  						 its 256 colours in here)
 	  <frame sprite="1" anim="0" frame="2" x="0" y="0" name="walk right"/>
 	  <palette><colour index="0" rgb="#000000"/> ...</palette>
 	</spritesheet>
@@ -113,19 +115,68 @@ def cut(f, crop=True):
 class Source:
 	"""A sprite the sheet takes frames from."""
 
-	def __init__(self, sid, path, palette_path=None):
+	def __init__(self, sid, path, palette_path=None, fallback=None, colours=None):
+		"""palette_path: a palette file for it; fallback: (palette, its file
+		or None), the one to use when it has none of its own and there's no
+		FRUIT.PCX near it (spriter's); colours: its palette, kept in the
+		sheet."""
 		self.id = sid
 		self.path = os.path.abspath(path)
-		self.sprite = sf.load_spr(self.path)
-		self.palette_path = os.path.abspath(palette_path) if palette_path else None
-		if not self.palette_path:
-			self.palette_path = sf.find_default_palette(os.path.dirname(self.path))
-		self.palette = sf.load_palette(self.palette_path) if self.palette_path else sf.default_palette()
+		self.sprite = sf.load_sprite(self.path)
+		self.palette_path = None
+		self.palette_from = None	# "own", "file", "sheet" (kept in it), "built-in"
+		self._use_palette(palette_path, fallback, colours)
 		self._cuts = {}
 
 	@property
 	def name(self):
 		return self.sprite.name or os.path.splitext(os.path.basename(self.path))[0]
+
+	def _use_palette(self, palette_path=None, fallback=None, colours=None):
+		"""Its own palette (an XML sprite); else the file given (or the one it
+		had); else colours kept in the sheet; else FRUIT.PCX beside or above
+		it; else the fallback (spriter's); else, and only then, the built-in
+		one."""
+		if self.sprite.palette:
+			self.palette_path, self.palette_from = None, "own"
+			self.palette = self.sprite.palette
+			return
+		for p in (palette_path, self.palette_path):
+			if p and os.path.isfile(p):
+				try:
+					self.palette = sf.load_palette(p)
+					self.palette_path, self.palette_from = os.path.abspath(p), "file"
+					return
+				except (OSError, ValueError):
+					pass
+		if colours:
+			self.palette, self.palette_path, self.palette_from = list(colours), None, "sheet"
+			return
+		if self.palette_from == "sheet":
+			return		# keep what it has
+		p = sf.find_default_palette(os.path.dirname(self.path))
+		if p:
+			self.palette, self.palette_path, self.palette_from = sf.load_palette(p), p, "file"
+			return
+		if fallback and (fallback[1] or list(fallback[0]) != sf.default_palette()):
+			pal, p = fallback
+			if p and os.path.isfile(p):
+				self.palette, self.palette_path, self.palette_from = sf.load_palette(p), os.path.abspath(p), "file"
+			else:
+				self.palette, self.palette_path, self.palette_from = list(pal), None, "sheet"
+			return
+		self.palette, self.palette_path, self.palette_from = sf.default_palette(), None, "built-in"
+
+	def set_palette(self, path):
+		"""Use a palette file (an XML sprite keeps its own)."""
+		pal = sf.load_palette(path)
+		self.palette, self.palette_path, self.palette_from = pal, os.path.abspath(path), "file"
+
+	@property
+	def palette_note(self):
+		return {"own": "its own palette", "sheet": "a palette kept in the sheet",
+			"built-in": "the built-in palette: choose its palette!"}.get(
+			self.palette_from, os.path.basename(self.palette_path or ""))
 
 	def cut(self, anim, i, crop=True):
 		key = (anim, i, crop)
@@ -247,12 +298,12 @@ class Sheet:
 
 	# ------------------------------------------------------------ frames
 
-	def source(self, path, palette_path=None):
+	def source(self, path, palette_path=None, fallback=None):
 		path = os.path.abspath(path)
 		for s in self.sources:
 			if s.path == path:
 				return s
-		s = Source(max([s.id for s in self.sources] + [0]) + 1, path, palette_path)
+		s = Source(max([s.id for s in self.sources] + [0]) + 1, path, palette_path, fallback)
 		self.sources.append(s)
 		return s
 
@@ -261,13 +312,19 @@ class Sheet:
 		path = os.path.abspath(path)
 		for src in self.sources:
 			if src.path == path:
-				src.sprite = sf.load_spr(path)
+				src.sprite = sf.load_sprite(path)
+				src._use_palette()
 				src._cuts.clear()
 				self.frames = [p for p in self.frames if p.f and p.w]
 				self._cache.clear()
 				self.make_palette()
 				return True
 		return False
+
+	def set_source_palette(self, src, path):
+		src.set_palette(path)
+		self._cache.clear()
+		self.make_palette()
 
 	def remove_source(self, src):
 		self.frames = [p for p in self.frames if p.src is not src]
@@ -513,8 +570,10 @@ class Sheet:
 			"dither": "1" if self.dither else "0", "crop": "1" if self.crop else "0", "palette": self.palette_mode,
 			"grid": "%dx%d" % self.grid})
 		for s in self.sources:
-			ET.SubElement(root, "sprite", {"id": str(s.id), "file": rel(s.path), "name": s.name,
-						       "palette": rel(s.palette_path)})
+			e = ET.SubElement(root, "sprite", {"id": str(s.id), "file": rel(s.path), "name": s.name,
+							   "palette": rel(s.palette_path) if s.palette_from == "file" else s.palette_from})
+			if s.palette_from == "sheet":		# not from a file: its colours, here
+				e.text = " ".join("%02x%02x%02x" % c for c in s.palette)
 		for p in self.frames:
 			ET.SubElement(root, "frame", {"sprite": str(p.src.id), "anim": str(p.anim), "frame": str(p.frame),
 						      "x": str(p.x), "y": str(p.y), "w": str(p.w), "h": str(p.h),
@@ -532,7 +591,9 @@ class Sheet:
 		self.path = path
 
 	@classmethod
-	def load(cls, path):
+	def load(cls, path, fallback=None):
+		"""fallback: (palette, its file or None) for a sprite with no palette
+		of its own, in the sheet or near it (spriter's)."""
 		path = os.path.abspath(path)
 		base = os.path.dirname(path)
 		root = ET.parse(path).getroot()
@@ -553,8 +614,11 @@ class Sheet:
 		for e in root.findall("sprite"):
 			f = os.path.normpath(os.path.join(base, e.get("file")))
 			pp = e.get("palette")
+			kept = [tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)) for h in (e.text or "").split()]
 			try:
-				src = Source(int(e.get("id")), f, os.path.normpath(os.path.join(base, pp)) if pp else None)
+				src = Source(int(e.get("id")), f, os.path.normpath(os.path.join(base, pp))
+					     if pp and pp not in ("own", "sheet", "built-in") else None,
+					     fallback, colours=(kept + [(0, 0, 0)] * 256)[:256] if kept else None)
 			except (OSError, ValueError) as ex:
 				missing.append("%s: %s" % (f, ex))
 				continue

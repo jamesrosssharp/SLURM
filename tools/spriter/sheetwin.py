@@ -118,7 +118,8 @@ class SheetWindow:
 		row.pack(fill="x", pady=4)
 		ttk.Button(row, text="Add sprite…", command=self.add_sprite).pack(side="left")
 		ttk.Button(row, text="This sprite", command=self.add_current).pack(side="left", padx=4)
-		ttk.Button(row, text="Remove", command=self.remove_source).pack(side="left")
+		ttk.Button(row, text="Palette…", command=self.choose_source_palette).pack(side="left")
+		ttk.Button(row, text="Remove", command=self.remove_source).pack(side="left", padx=4)
 		ttk.Button(left, text="Put the chosen frames on the sheet", command=self.put_chosen).pack(fill="x")
 		ttk.Label(left, text="Choose a sprite, animations or frames (Ctrl / Shift click)\n"
 			  "and drag them onto the sheet, or double click to put\nthem in the first free place.",
@@ -265,7 +266,7 @@ class SheetWindow:
 
 	def open_path(self, p):
 		try:
-			s = Sheet.load(p)
+			s = Sheet.load(p, self._fallback())
 		except Exception as ex:
 			messagebox.showerror("Sprite sheet", "Couldn't open %s:\n%s" % (p, ex), parent=self.win)
 			return
@@ -277,6 +278,7 @@ class SheetWindow:
 		self.refresh_all()
 		for m in s.missing:
 			messagebox.showwarning("Sprite sheet", m, parent=self.win)
+		self._palette_warnings()
 
 	def save(self):
 		if not self.sheet.path:
@@ -332,7 +334,7 @@ class SheetWindow:
 
 	def add_sprite(self):
 		ps = filedialog.askopenfilenames(parent=self.win, title="Sprites for the sheet",
-						 filetypes=[("Sprites", "*.spr *.SPR"), ("All files", "*")])
+						 filetypes=[("Sprites", "*.spr *.SPR *.xml"), ("All files", "*")])
 		for p in ps:
 			self._add_source(p)
 
@@ -346,9 +348,48 @@ class SheetWindow:
 				return
 		self._add_source(app.path, app.palette_path)
 
+	def _fallback(self):
+		"""spriter's palette, for a sprite with none of its own or near it."""
+		app = self.app
+		return (app.palette, app.palette_path if app.palette_path and os.path.isfile(app.palette_path) else None)
+
+	def _palette_warnings(self):
+		bad = [s.name for s in self.sheet.sources if s.palette_from == "built-in"]
+		if bad:
+			messagebox.showwarning("Sprite sheet", "%s: no palette found, so the built-in one is used and the colours "
+					       "will be wrong. Choose its palette (Palette… under the sprites)." % ", ".join(bad),
+					       parent=self.win)
+
+	def choose_source_palette(self):
+		ids = {int(i.split(":")[1]) for i in self.tree.selection()}
+		srcs = [s for s in self.sheet.sources if s.id in ids]
+		if not srcs:
+			self.status.configure(text="Choose a sprite on the left first")
+			return
+		own = [s.name for s in srcs if s.palette_from == "own"]
+		srcs = [s for s in srcs if s.palette_from != "own"]
+		if own:
+			messagebox.showinfo("Sprite sheet", "%s: an XML sprite has its own palette (change it in spriter)." %
+					    ", ".join(own), parent=self.win)
+		if not srcs:
+			return
+		p = filedialog.askopenfilename(parent=self.win, title="The palette of %s" % ", ".join(s.name for s in srcs),
+					       filetypes=[("Palettes", "*.pcx *.PCX *.png *.gif *.pal"), ("All files", "*")])
+		if not p:
+			return
+		try:
+			for s in srcs:
+				self.sheet.set_source_palette(s, p)
+		except (OSError, ValueError) as ex:
+			messagebox.showerror("Sprite sheet", str(ex), parent=self.win)
+			return
+		self.photos.clear()
+		self.mark()
+		self.refresh_all()
+
 	def _add_source(self, p, palette_path=None):
 		try:
-			src = self.sheet.source(p, palette_path)
+			src = self.sheet.source(p, palette_path, self._fallback())
 		except Exception as ex:
 			messagebox.showerror("Sprite sheet", "Couldn't load %s:\n%s" % (p, ex), parent=self.win)
 			return None
@@ -356,7 +397,9 @@ class SheetWindow:
 		self.refresh_tree()
 		self.tree.selection_set("s:%d" % src.id)
 		self.tree.item("s:%d" % src.id, open=True)
-		self.status.configure(text="%s: choose its frames and put them on the sheet (double click)" % src.name)
+		self.status.configure(text="%s (colours: %s): drag its frames onto the sheet" % (src.name, src.palette_note))
+		if src.palette_from == "built-in":
+			self._palette_warnings()
 		return src
 
 	def remove_source(self):
@@ -651,7 +694,8 @@ class SheetWindow:
 		for s in self.sheet.sources:
 			sid = "s:%d" % s.id
 			n = sum(p.src is s for p in self.sheet.frames)
-			t.insert("", "end", iid=sid, text="%s  (%s)  %d on the sheet" % (s.name, os.path.basename(s.path), n),
+			t.insert("", "end", iid=sid, text="%s%s  (%s; %s)  %d on the sheet" % (
+				"⚠ " if s.palette_from == "built-in" else "", s.name, os.path.basename(s.path), s.palette_note, n),
 				 open=sid in open_)
 			for a, an in enumerate(s.sprite.anims):
 				frames = [i for i in range(an.num_frames) if s.frame(a, i)]
