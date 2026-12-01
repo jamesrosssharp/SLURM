@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An enemy made with tools/enemyed: its sprite, its scripts, and the
+     scripts compiled for the virtual slurm16 (include/enemyvm.h). -->
+<enemy name="hopper">
+  <sprite name="" file=""/>
+  <source stack="64">
+    <shared><![CDATA[/* A hopper: it waits until the player comes near, then hops after them,
+ * until they get away. Hit it three times. */
+
+enum { WAIT, HOP, HURT, DYING };
+
+#define NEAR	ENEMYED_FX(96)	/* it notices the player from this close */
+#define FAR	ENEMYED_FX(160)	/* and gives up this far away */
+#define HOP_VX	14		/* 1/16 pixels a frame */
+#define HOP_VY	56
+#define MAX_VY	64
+
+/* vars[0]: which way it faces, -1 or 1; vars[1]: frames left to recover */
+static int16_t facing(struct enemyed* s)
+{
+	return s->vars[0] < 0 ? ENEMYED_LEFT : ENEMYED_RIGHT;
+}
+]]></shared>
+    <setup><![CDATA[void setup(struct enemyed* s)
+{
+	s->health = 3;
+	s->state = WAIT;
+	s->vars[0] = -1;
+	s->anim = ENEMYED_STILL + ENEMYED_LEFT;
+}
+]]></setup>
+    <loop><![CDATA[void loop(struct enemyed* s, uint16_t gravity)
+{
+	int16_t dx = s->player_x - s->x;
+	int16_t ground = s->flags & ENEMYED_ON_GROUND;
+
+	if ((s->flags & ENEMYED_HIT) && s->state != HURT && s->state != DYING)
+	{
+		s->state = --s->health > 0 ? HURT : DYING;
+		s->vars[1] = 30;
+		s->vy = -40;
+		s->vx = dx < 0 ? 12 : -12;	/* knocked back */
+	}
+
+	switch (s->state)
+	{
+	case WAIT:
+		s->vx = 0;
+		if (dx > -NEAR && dx < NEAR)
+			s->state = HOP;
+		s->anim = ENEMYED_STILL + facing(s);
+		break;
+	case HOP:
+		if (ground)
+		{
+			if (dx <= -FAR || dx >= FAR)
+			{
+				s->state = WAIT;
+				break;
+			}
+			s->vars[0] = dx < 0 ? -1 : 1;
+			s->vx = s->vars[0] * HOP_VX;
+			s->vy = -HOP_VY;
+		}
+		s->anim = ENEMYED_WALK + facing(s);
+		break;
+	case HURT:
+		if (ground)
+			s->vx = 0;
+		if (--s->vars[1] <= 0)
+			s->state = WAIT;
+		s->anim = ENEMYED_HURT + facing(s);
+		break;
+	case DYING:
+		if (ground)
+			s->vx = 0;
+		s->anim = ENEMYED_DIE + facing(s);
+		if (--s->vars[1] <= 0)
+			s->state = ENEMYED_GONE;
+		break;
+	}
+
+	s->vy += gravity;
+	if (s->vy > MAX_VY)
+		s->vy = MAX_VY;
+	s->x += s->vx;
+	s->y += s->vy;
+}
+]]></loop>
+  </source>
+  <program arch="slurm16" struct="0x8000" struct-size="44" ram="108" bss="0" stack="64" setup="0x0168" loop="0x0004" code-end="384">
+    <image words="196">
+      0168 0004 c410 1001 c424 2321 c468 1001
+      c430 2073 1001 3570 3c70 1005 400a 2076
+      1fff 357e 3c72 1005 400a 306c 3c20 1003
+      4806 1fff 3064 1001 307e 1001 d47e 1ffd
+      3078 d476 d464 c47c 3063 3c72 1005 4802
+      3062 1fff 317f d47c d468 3c63 1014 4d08
+      3531 0426 1018 c660 1000 4e60 3030 d434
+      105f 312f 10bf 3c2e 1008 4d00 3021 d428
+      1001 c43c 1001 3022 3c30 100c 4804 3028
+      100c 4e04 3c30 1009 400e 3020 d424 1001
+      c42e 2032 1fff 313f 1001 d43e 3c21 100b
+      4a06 3020 d428 1001 c43c 302e 3c30 100c
+      4804 3024 d42a 1014 4e08 3c30 100d 4004
+      3020 d424 1001 c43c 302f 3c30 100e 4802
+      3025 d42a 1001 c42e 2032 1fff 313f 1001
+      d43e 3c21 1014 4a08 1fff 302f 1011 4e0e
+      3c30 1010 410e 1001 c43c 1014 4e02 2032
+      1f60 3130 1ec0 3c30 1012 4d04 3020 d428
+      1014 4e08 3031 1fff 3c2f 1013 4a02 1fff
+      303f 1ffc 3028 d426 2023 382e d424 1001
+      d43c 3932 353a d43a c424 2121 d420 c416
+      2115 1004 3c10 1015 480e 1004 3010 d416
+      c422 2121 d422 0100 1fff 301f 1001 d41c
+      3010 d418 3013 d41c 1001 3012 d41a 0100
+      006c 0100 0094 00ca
+    </image>
+    <symbols>
+      <symbol name="enemyed_header" addr="0x0000"/>
+      <symbol name="loop" addr="0x0004"/>
+      <symbol name="setup" addr="0x0168"/>
+    </symbols>
+  </program>
+</enemy>
