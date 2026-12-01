@@ -17,24 +17,13 @@ from tkinter import ttk, filedialog, messagebox, simpledialog, colorchooser
 from PIL import Image, ImageDraw, ImageTk
 
 import sprfile as sf
-from sprfile import Frame, Sprite, ANIM_NAMES, NUM_ANIMS, MAX_FRAMES, MAX_SIZE
+from sprfile import Frame, Sprite, ANIM_NAMES, NUM_ANIMS, MAX_FRAMES, MAX_SIZE, find_default_palette
 
 TICK_MS = 20		# the old editor's main loop: delay(20) a pass, a tick a pass
 THUMB = 60		# frame-strip cell
 TOOLS = [("pencil", "P"), ("line", "L"), ("rect", "R"), ("box", "B"),
 	 ("fill", "F"), ("picker", "I"), ("gun", "G")]
 IMAGE_TYPES = [("Images", "*.png *.pcx *.PCX *.gif *.bmp"), ("All files", "*")]
-
-
-def find_default_palette(start):
-	"""FRUIT.PCX, the palette the old editor used: look beside and above."""
-	d = os.path.abspath(start)
-	for _ in range(4):
-		for name in os.listdir(d) if os.path.isdir(d) else []:
-			if name.lower() == "fruit.pcx":
-				return os.path.join(d, name)
-		d = os.path.dirname(d)
-	return None
 
 
 def bresenham(x0, y0, x1, y1):
@@ -114,6 +103,7 @@ class Spriter:
 		self.playing = False
 		self.preview_move = tk.BooleanVar(value=False)
 		self.undo_stack, self.redo_stack = [], []
+		self.sheet_win = None		# the sprite sheet window, when it's open
 		self.clipboard = None
 		self.drag = None		# (button colour, start x, start y, last x, last y)
 		self.temp = None		# pixels of a line/rect being dragged
@@ -254,6 +244,11 @@ class Spriter:
 		pm.add_command(label="Save palette as JASC .pal…", command=self.save_palette)
 		m.add_cascade(label="Palette", menu=pm)
 
+		sm = tk.Menu(m, tearoff=0)
+		sm.add_command(label="Sprite sheet…", command=self.sheet_window)
+		sm.add_command(label="Open sprite sheet…", command=self.open_sheet)
+		m.add_cascade(label="Sheet", menu=sm)
+
 		vm = tk.Menu(m, tearoff=0)
 		vm.add_checkbutton(label="Grid", accelerator="#", variable=self.show_grid, command=self.refresh_editor)
 		vm.add_checkbutton(label="Onion skin (previous frame)", accelerator="O", variable=self.onion, command=self.refresh_editor)
@@ -274,6 +269,9 @@ class Spriter:
 		self.strip.grid(row=0, column=0, columnspan=3, sticky="ew")
 		self.strip.bind("<Button-1>", self._strip_click)
 		self.strip.bind("<Double-Button-1>", self._strip_double)
+		self.strip.bind("<B1-Motion>", self._strip_motion)
+		self.strip.bind("<ButtonRelease-1>", self._strip_release)
+		self._sdrag = None
 
 		# the painting area
 		ef = ttk.Frame(r)
@@ -637,8 +635,60 @@ class Spriter:
 
 	def _strip_click(self, e):
 		i = self._strip_index(e)
+		self._sdrag = None
 		if i is not None and i < self.anim.num_frames:
 			self.select_frame(i)
+			self._sdrag = {"x": e.x_root, "y": e.y_root, "anim": self.anim_i, "frame": i, "on": False}
+
+	def _strip_motion(self, e):
+		"""Dragging a frame from the strip onto the sprite sheet."""
+		d = self._sdrag
+		if not d:
+			return
+		if not d["on"]:
+			if abs(e.x_root - d["x"]) + abs(e.y_root - d["y"]) < 6:
+				return
+			w = self.sheet_win
+			f = self.sprite.anims[d["anim"]].frames[d["frame"]]
+			if not w or f.is_empty():
+				if not w:
+					self.status.configure(text="Open the sprite sheet (Sheet menu) to drag frames onto it")
+				self._sdrag = None
+				return
+			src = None		# what the ghost shows: the file's frame, if it's the same
+			if self.path and not self.dirty:
+				from sheet import Source
+				try:
+					src = next((q for q in w.sheet.sources if q.path == os.path.abspath(self.path)), None) or \
+						Source(0, self.path, self.palette_path)
+				except Exception:
+					src = None
+			a, i = d["anim"], d["frame"]
+			from sheet import cut
+			_, _, cw, ch, _ = cut(f, w.sheet.crop)
+			if not cw:
+				self._sdrag = None
+				return
+			w.begin_drag([(src, a, i, cw, ch)], lambda: self._strip_drop(a, i))
+			d["on"] = True
+		self.sheet_win.drag_over(e.x_root, e.y_root)
+
+	def _strip_release(self, e):
+		d, self._sdrag = self._sdrag, None
+		if d and d["on"] and self.sheet_win:
+			self.sheet_win.end_drag(e.x_root, e.y_root)
+
+	def _strip_drop(self, anim, i):
+		"""The frame dropped on the sheet: the sheet takes it from the file."""
+		w = self.sheet_win
+		if not self.path or self.dirty:
+			if not messagebox.askyesno("spriter", "The sheet takes sprites from their files: save this one first?",
+						   parent=w.win):
+				return None
+			if not self.save():
+				return None
+		src = w._add_source(self.path, self.palette_path)
+		return [(src, anim, i)] if src else None
 
 	def _strip_double(self, e):
 		"""Double-click the next unused cell to add a frame."""
@@ -1037,6 +1087,8 @@ class Spriter:
 		self.dirty = False
 		self._update_title()
 		self.status.configure(text="saved %s" % self.path)
+		if self.sheet_win:
+			self.sheet_win.sprite_saved(self.path)
 		return True
 
 	def save_as(self):
@@ -1048,8 +1100,23 @@ class Spriter:
 		return self.save()
 
 	def quit(self):
-		if self._confirm_discard():
+		if self._confirm_discard() and (not self.sheet_win or self.sheet_win._confirm_discard()):
 			self.root.destroy()
+
+	# ------------------------------------------------------------ sprite sheets
+
+	def sheet_window(self):
+		"""The sprite sheet window (sheetwin.py): a new sheet, or the open one."""
+		if self.sheet_win:
+			self.sheet_win.win.lift()
+			return self.sheet_win
+		from sheetwin import SheetWindow
+		self.sheet_win = SheetWindow(self)
+		return self.sheet_win
+
+	def open_sheet(self):
+		w = self.sheet_window()
+		w.open()
 
 	# ------------------------------------------------------------ palettes
 

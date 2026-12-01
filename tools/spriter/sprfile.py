@@ -13,6 +13,7 @@
 
 All ints are 32-bit little endian.
 """
+import os
 import struct
 
 NUM_ANIMS = 20
@@ -119,6 +120,17 @@ def save_spr(s, path):
 
 
 # ---------------------------------------------------------------- palettes
+
+def find_default_palette(start):
+	"""FRUIT.PCX, the palette the old editor used: look beside and above."""
+	d = os.path.abspath(start)
+	for _ in range(4):
+		for name in os.listdir(d) if os.path.isdir(d) else []:
+			if name.lower() == "fruit.pcx":
+				return os.path.join(d, name)
+		d = os.path.dirname(d)
+	return None
+
 
 def default_palette():
 	"""Something usable until a real palette is loaded: greys, then a colour cube."""

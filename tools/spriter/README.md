@@ -27,3 +27,47 @@ Keys: P L R B F I G tools, X swap colours, left/right frame, PgUp/PgDn
 animation, Shift+arrows move the picture, H/V flip, + - zoom (or Ctrl+wheel),
 # grid, O onion skin, Space play, Insert add frame, Delete clear,
 Ctrl+Z/Y undo/redo, Ctrl+C/V copy/paste frame, Ctrl+N/O/S new/open/save.
+
+Sprite sheets
+-------------
+
+Sheet > Sprite sheet… lays out frames of one or more sprites in a sheet as the
+slurm16 sprite hardware takes them (`sheet.py`, `sheetwin.py`):
+
+| Mode | |
+|------|-|
+| 4 bpp, 256 or 320 wide | four pixels a word, the leftmost in the low nibble; 15 colours |
+| 5 bpp, 192 wide | three pixels a word in bits 4:0, 9:5, 14:10; 31 colours |
+
+Colour 0 is always see-through. Rows follow each other (64 words a row, or 80
+at 320 wide), and a frame starts on a word: its x is a multiple of 4 (4 bpp)
+or 3 (5 bpp).
+
+Add sprites (Add sprite…, or This sprite for the one being edited), choose
+sprites, animations or frames on the left and drag them onto the sheet: they
+go where you drop them, left to right on the grid (a row down at the edge),
+shown as you drag; frames already on the sheet move there. Frames can be
+dragged from the main window's frame strip too. Double click puts them in
+the first free place instead. Drag frames about (they snap to
+the grid, whose size you set, then to a word), arrows nudge the chosen one,
+Delete or right click takes it off, Pack lays them all out again. Frames
+that overlap, go past the edge or don't start on a word are outlined in red.
+
+Crop (on for a new sheet) puts each frame on the sheet cropped to the
+smallest box around what's drawn (its colour-0 border taken off); where that
+picture was in the frame, ox and oy, is kept in the XML and the header, so a
+game draws it at the frame's x + ox, y + oy. Pack lays the frames out again
+after turning it on or off.
+
+The palette is made from the frames' colours (median cut, RGB444, as the
+hardware's), again whenever they change; or fixed, and click a colour to
+change it. Dither brings the colours down with Floyd-Steinberg, inside each
+frame's opaque pixels only.
+
+Save keeps the sheet as a formula (XML): the sprites, which frames go where,
+the mode, dithering, grid and the final palette. A sheet keeps its sprites by
+file, so saving a sprite updates an open sheet that uses it. Export writes
+the sheet as a PNG (indexed, colour 0 see-through), and beside it the raw
+words (`.bin`, little endian), the palette (`_pal.bin`, RGB444 words) and a
+C header (`.h`: the size, palette, and for each frame where it is, its crop
+offset and the word it starts at).
