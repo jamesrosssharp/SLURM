@@ -1,13 +1,17 @@
 /*
  * The title screen: the GST shield tiled over the background and swaying
  * about on a sine wave in x and y (as the SlurmDemo intro's background
- * does), and the chain turning up the left hand side. The chain flies in
- * from the left, then the title art falls slowly in from above and comes
- * gently to rest. A or B starts the game (pressed before the title is
- * down, it skips to the end of that).
+ * does), and a chain turning up each side. The chains fly in, the
+ * left one from the left and the right one from the right, then the title art falls slowly in from above and comes
+ * gently to rest, while John and Pete, in their boxing gear, rise up
+ * under it. Left and right choose which of them to be in a one player
+ * game: the one chosen is in full colour, bobbing on his toes, the other
+ * darker and still, and his name over his head, under "CHOOSE PLAYER".
+ * A or B starts the game as him (pressed before the title
+ * is down, it skips to the end of that).
  *
  * All are 5 bpp sprites (assets/title.h). They use memory the game fills
- * later: the shield and the chain go where the enemies will (KAKADU_RAM),
+ * later: the shield, the chain and the boxers go where the enemies will (KAKADU_RAM),
  * the title art where John's frames will (SPRITE_RAM). So the sprites are
  * all put away before the game starts.
  *
@@ -24,21 +28,33 @@ extern void load_palette(const short* palette, int offset, int len);
 
 #define PART_W		48	/* the widest a 5 bpp sprite can be */
 
-#define CHAIN_X		4
+#define CHAIN_X		4	/* the left chain's x; the right one is as far in from the right */
 #define CHAIN_SPEED	6	/* frames of the screen to each frame of the chain */
 
-/* The title, in the middle of the screen right of the chain */
-#define MIDDLE		((CHAIN_X + CHAIN_W + SCREEN_W) / 2)
+/* The title, in the middle of the screen between the chains */
+#define MIDDLE		(SCREEN_W / 2)
 #define TITLE_X		(MIDDLE - TITLE_W / 2)
 #define TITLE_Y		16	/* where it comes to rest */
 
 /* The order of things, in frames */
-#define CHAIN_FROM	(-48)		/* the chain's x to start with: off the screen */
+#define CHAIN_FROM	(-48)		/* the left chain's x to start with: off the screen */
 #define CHAIN_IN	40		/* frames to fly in */
 #define TITLE_PAUSE	15		/* then a moment */
 #define TITLE_FALL	150		/* then the title falls for this long */
 #define TITLE_START	(CHAIN_IN + TITLE_PAUSE)
 #define INTRO_END	(TITLE_START + TITLE_FALL)
+
+/* The boxers, side by side under the title, their feet on BOXER_Y + BOXER_H */
+#define BOXER_H		JOHN_BOXER_H
+#define BOXER_GAP	24		/* between them */
+#define JOHN_BOXER_X	(MIDDLE - BOXER_GAP / 2 - JOHN_BOXER_W)
+#define PETE_BOXER_X	(MIDDLE + BOXER_GAP / 2)
+#define BOXER_Y		(SCREEN_H - 12 - BOXER_H)
+#define CHOOSE_ABOVE	44		/* "CHOOSE PLAYER": rows above the boxers' tops */
+#define NAME_ABOVE	14		/* the chosen one's name */
+#define BOB_STEP	6		/* the chosen one's bob, along the sine table */
+
+short player = PLAYER_JOHN;
 
 /* sin(i * 2 pi / 256) * 64, the SlurmDemo intro's */
 static const signed char sine[256] = {
@@ -111,6 +127,7 @@ void title_screen(void)
 	short clock = 0;	/* frames since the start, up to INTRO_END */
 	short t = 0;
 	unsigned char sway_x = 0, sway_y = 0;
+	unsigned char bob = 0;
 
 	__out(0x5d22, title_palette[0]);	/* the screen's background */
 	load_palette((const short*)title_palette, PAL_TITLE * 16, 32);
@@ -124,9 +141,13 @@ void title_screen(void)
 	{
 		unsigned short keys = __in(0x1001);
 		unsigned short pressed = keys & ~prev_keys;
-		short y0, frame, chain_x, title_y;
+		short y0, frame, chain_x, title_y, boxer_y, bob_y;
 
 		prev_keys = keys;
+		if (pressed & KEY_LEFT)
+			player = PLAYER_JOHN;
+		if (pressed & KEY_RIGHT)
+			player = PLAYER_PETE;
 		if (pressed & (KEY_A | KEY_B))
 		{
 			if (clock == INTRO_END)
@@ -137,6 +158,9 @@ void title_screen(void)
 		chain_x = ease_out(CHAIN_FROM, CHAIN_X, clock, CHAIN_IN);
 		title_y = clock < TITLE_START ? -TITLE_H - SCREEN_H :	/* not yet */
 			  ease_out(-TITLE_H, TITLE_Y, clock - TITLE_START, TITLE_FALL);
+		/* the boxers rise as the title falls */
+		boxer_y = clock < TITLE_START ? SCREEN_H :
+			  ease_out(SCREEN_H, BOXER_Y, clock - TITLE_START, TITLE_FALL);
 		if (clock < INTRO_END)
 			clock++;
 
@@ -147,8 +171,27 @@ void title_screen(void)
 		draw_shields(sine[sway_x], sine[sway_y]);
 		sway_x += SWAY_X_STEP;
 		sway_y += SWAY_Y_STEP;
+		/* the chosen one bobs up from where he stands, 0-4 pixels */
+		bob_y = boxer_y - ((sine[bob] + 64) >> 5);
+		bob += BOB_STEP;
+		sprite_raw(JOHN_BOXER_ADDR, JOHN_BOXER_X, player == PLAYER_JOHN ? bob_y : boxer_y,
+			   JOHN_BOXER_W, JOHN_BOXER_H, player == PLAYER_JOHN ? PAL_TITLE : PAL_SHIELD);
+		sprite_raw(PETE_BOXER_ADDR, PETE_BOXER_X, player == PLAYER_PETE ? bob_y : boxer_y,
+			   PETE_BOXER_W, PETE_BOXER_H, player == PLAYER_PETE ? PAL_TITLE : PAL_SHIELD);
+		draw_wide(WORD_CHOOSE_ADDR, MIDDLE - WORD_CHOOSE_W / 2, boxer_y - CHOOSE_ABOVE,
+			  WORD_CHOOSE_W, WORD_H, PAL_TITLE);
+		if (player == PLAYER_JOHN)
+			sprite_raw(WORD_JOHN_ADDR, JOHN_BOXER_X + (JOHN_BOXER_W - WORD_JOHN_W) / 2,
+				   boxer_y - NAME_ABOVE, WORD_JOHN_W, WORD_H, PAL_TITLE);
+		else
+			sprite_raw(WORD_PETE_ADDR, PETE_BOXER_X + (PETE_BOXER_W - WORD_PETE_W) / 2,
+				   boxer_y - NAME_ABOVE, WORD_PETE_W, WORD_H, PAL_TITLE);
 		for (y0 = 0; y0 < SCREEN_H; y0 += CHAIN_H)
+		{
 			sprite_raw(CHAIN_ADDR + frame * CHAIN_FRAME_WORDS, chain_x, y0, CHAIN_W, CHAIN_H, PAL_TITLE);
+			sprite_raw(CHAIN_ADDR + frame * CHAIN_FRAME_WORDS, SCREEN_W - CHAIN_W - chain_x, y0,
+				   CHAIN_W, CHAIN_H, PAL_TITLE);
+		}
 		draw_wide(TITLE_ART_RAM, TITLE_X, title_y, TITLE_W, TITLE_H, PAL_TITLE);
 		frame_end();
 	}

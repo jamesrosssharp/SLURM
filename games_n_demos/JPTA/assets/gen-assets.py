@@ -312,16 +312,29 @@ for row in ksheet:
 #	the chain (the frames of the "chain" sprite's first animation, each
 #	joining onto itself top to bottom every CHAIN_H rows), the GST shield
 #	("title", walk left: a disc on a flat square) and the title art
-#	("title", walk right). All are 5 bpp sprites.
+#	("title", walk right), and the two boxers to choose from for a one
+#	player game ("JohnBoxer" and "PeteBoxer", walk right), with words
+#	about them in the font (Font.png, see the crawl below): "CHOOSE PLAYER"
+#	and their names. All are 5 bpp sprites.
 #
 #	The shield is the background, tiled across the screen: a copy of the
 #	title's palette, darkened so the title reads over it. It and the chain
-#	frames go in a sheet at the top of KAKADU_RAM (free until the game
+#	frames, and the boxers and the words under them, go in a sheet at the
+#	top of KAKADU_RAM (free until the game
 #	starts, when the enemies are copied over them), below it the title
 #	music's buffers (src/music.c, section hidata: the linker puts that at
 #	the start of KAKADU_RAM), and the title art in SPRITE_RAM (free until
 #	John's first frame is copied there).
 #
+
+# The font, for the title's words and the crawl: 8x8 glyphs for ASCII 32-95
+font = Image.open("Font.png").convert("1")
+fpx = font.load()
+def glyph(ch):
+	c = ord(ch) - 32
+	if not 0 <= c < 64:
+		tmx2bg.fail("no glyph in Font.png for %r" % ch)
+	return [[1 if fpx[c * 8 + i, j] else 0 for i in range(8)] for j in range(8)]
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "spriter"))
 import sheet as spritesheet
@@ -359,6 +372,7 @@ CHAIN_H = 18			# rows: the chain repeats every 18
 CHAIN_W = 15			# pixels, 5 words: each frame in it
 SHIELD_REPEAT = 5		# 160 rows: see draw_shields() (title.c)
 SHIELD_DIM = 0.7		# the shield's colours, times this
+PART_W = 48			# pixels: the widest a 5 bpp sprite can be
 
 def pack_rows(rows, words):
 	"""Rows of 5 bpp pixels, three a word, each row padded to 'words' words"""
@@ -409,13 +423,67 @@ if TITLE_W > SHEET_WORDS * 3 or TITLE_H > 64:
 if len(chain) * CHAIN_W + (SHIELD_W + 2) // 3 * 3 > SHEET_WORDS * 3:
 	tmx2bg.fail("the shield and %d chain frames are wider than the sheet" % len(chain))
 
-# The sheet at the top of KAKADU_RAM: the shield's strip down the left, and
-# the chain frames side by side to the right of its top
+# The boxers, the whole of each frame
+boxers = []
+for name in ("JohnBoxer", "PeteBoxer"):
+	f = sheet_frames(name, "walk right")[0]
+	if len(f[0]) > PART_W:
+		tmx2bg.fail("%s: %s is %d pixels wide, more than a sprite's %d" % (TITLE_SHEET, name, len(f[0]), PART_W))
+	boxers.append((name, f))
+
+# The sheet at the top of KAKADU_RAM: the shield's strip down the left, the
+# chain frames side by side to the right of its top, and the boxers side by
+# side under them, each starting on a word
 SHIELD_WORDS = (SHIELD_W + 2) // 3
 chain_rows = [sum((f[y] for f in chain), []) for y in range(CHAIN_H)]
 sheet = [r + [0] * (SHIELD_WORDS * 3 - len(r)) for r in shield]
 for y in range(CHAIN_H):
 	sheet[y] = sheet[y] + chain_rows[y]
+boxer_at = {}
+bx = SHIELD_WORDS * 3
+for name, f in boxers:
+	if CHAIN_H + len(f) > len(sheet):
+		tmx2bg.fail("%s: %s is %d rows, more than the %d there are under the chain"
+			    % (TITLE_SHEET, name, len(f), len(sheet) - CHAIN_H))
+	for y, row in enumerate(f):
+		r = sheet[CHAIN_H + y]
+		sheet[CHAIN_H + y] = r + [0] * (bx - len(r)) + row
+	boxer_at[name] = (bx // 3, len(f[0]), len(f))
+	bx += (len(f[0]) + 2) // 3 * 3
+if bx > SHEET_WORDS * 3:
+	tmx2bg.fail("%s: the shield and the boxers are wider than the sheet" % TITLE_SHEET)
+
+# The words, one under another below the boxers, each in the colour of the
+# sheet's nearest to white with a shadow (its nearest to black) a pixel
+# down and right, so they read over the shields
+TITLE_WORDS = [("CHOOSE", "CHOOSE PLAYER"), ("JOHN", "JOHN"), ("PETE", "PETE")]
+def nearest(rgb):
+	return min(range(1, len(title_rgb)), key=lambda i: sum((a - b) ** 2 for a, b in zip(title_rgb[i], rgb)))
+WORD_INK, WORD_SHADOW = nearest((255, 255, 255)), nearest((0, 0, 0))
+WORD_H = 9			# rows: 8 of glyph and the shadow's
+word_at = {}
+wy = CHAIN_H + max(len(f) for _, f in boxers)
+for name, text in TITLE_WORDS:
+	ww = 8 * len(text) + 1
+	if SHIELD_WORDS * 3 + ww > SHEET_WORDS * 3 or wy + WORD_H > len(sheet):
+		tmx2bg.fail("the title's words don't fit in the sheet: %r" % text)
+	pic = [[0] * ww for _ in range(WORD_H)]
+	for k, ch in enumerate(text):
+		g = glyph(ch)
+		for y in range(8):
+			for x in range(8):
+				if g[y][x]:
+					pic[y + 1][k * 8 + x + 1] = WORD_SHADOW
+	for k, ch in enumerate(text):
+		g = glyph(ch)
+		for y in range(8):
+			for x in range(8):
+				if g[y][x]:
+					pic[y][k * 8 + x] = WORD_INK
+	for y, row in enumerate(pic):
+		sheet[wy + y] = sheet[wy + y][:SHIELD_WORDS * 3] + row
+	word_at[name] = (wy, ww)
+	wy += WORD_H
 title_bg_data = pack_rows(sheet, SHEET_WORDS)
 TITLE_BG_RAM = KAKADU_RAM + KAKADU_ROWS * SHEET_WORDS - len(title_bg_data)
 MUSIC_RAM_BYTES = (TITLE_BG_RAM - KAKADU_RAM) * 2	# below it, for the music
@@ -443,14 +511,6 @@ def rgb444_list(rgb):
 #	CRAWL_DEPTH * (1/y - 1/240) from the one at the bottom. These are worked
 #	out here for each row, as tables the program reads.
 #
-
-font = Image.open("Font.png").convert("1")
-fpx = font.load()
-def glyph(ch):
-	c = ord(ch) - 32
-	if not 0 <= c < 64:
-		tmx2bg.fail("the crawl: no glyph for %r" % ch)
-	return [[1 if fpx[c * 8 + i, j] else 0 for i in range(8)] for j in range(8)]
 
 INTRO_TEXT = ["A LONG TIME AGO IN A GALAXY FAR,", "FAR AWAY...."]
 CRAWL_TEXT = [
@@ -771,7 +831,18 @@ with open("title.h", "w") as f:
 	f.write("#define CHAIN_W\t\t%d\n#define CHAIN_H\t\t%d\n" % (CHAIN_W, CHAIN_H))
 	f.write("#define CHAIN_FRAME_WORDS\t%d\t/* from one frame to the next */\n" % (CHAIN_W // 3))
 	f.write("#define CHAIN_FRAMES\t%d\n\n" % CHAIN_FRAMES)
-	f.write("/* The title art */\n")
+	f.write("/* The boxers to choose from for a one player game, each one sprite\n")
+	f.write(" * (in title_palette, or shield_palette, darker, when not chosen) */\n")
+	for name, (wd, bw, bh) in boxer_at.items():
+		u = name[:-5].upper()
+		f.write("#define %s_BOXER_ADDR\t0x%04x\n" % (u, TITLE_BG_RAM + CHAIN_H * SHEET_WORDS + wd))
+		f.write("#define %s_BOXER_W\t%d\n#define %s_BOXER_H\t%d\n" % (u, bw, u, bh))
+	f.write("\n/* The words, in title_palette, WORD_H rows each */\n")
+	f.write("#define WORD_H\t\t%d\n" % WORD_H)
+	for name, (y, ww) in word_at.items():
+		f.write("#define WORD_%s_ADDR\t0x%04x\n#define WORD_%s_W\t%d\n"
+			% (name, TITLE_BG_RAM + y * SHEET_WORDS + SHIELD_WORDS, name, ww))
+	f.write("\n/* The title art */\n")
 	f.write("#define TITLE_W\t\t%d\n#define TITLE_H\t\t%d\n\n" % (TITLE_W, TITLE_H))
 	f.write("/* 0xRGB, 4 bits a channel; colour 0 is see-through (and title_palette[0]\n")
 	f.write(" * is the screen's background). The chain and the title art use\n")

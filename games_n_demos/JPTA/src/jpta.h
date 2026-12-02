@@ -75,6 +75,9 @@ void crawl(void);		/* the opening crawl, until it ends or A or B is pressed */
 
 /* title.c */
 void title_screen(void);	/* until A or B is pressed */
+extern short player;		/* who the one player chose to be there */
+#define PLAYER_JOHN	0
+#define PLAYER_PETE	1
 
 /* actors.c */
 void actors_start(void);
