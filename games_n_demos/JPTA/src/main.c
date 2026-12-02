@@ -53,7 +53,8 @@ volatile short flash_complete;
 #define MAX_SPEED	32
 #define ACCEL		4
 #define STEP_PX		5	/* pixels walked per frame of the walk cycle */
-#define STILL_TICK	3	/* frames per tick of the still animation (john_still_ticks) */
+#define ANIM_TICK	3	/* frames per tick of John's animations (john_ticks) */
+#define CLIMB_STEP_PX	6	/* pixels climbed per frame of climbing */
 
 #define WORD_ADDR(p)	((unsigned short)(p) >> 1)
 
@@ -539,6 +540,12 @@ static void update_john(struct john* j, short dx, short dy, short jump, short he
 	if (j->climbing && (dx || jump))
 		j->climbing = 0;
 
+	/* Down on the ground, not at a ladder: he ducks, and doesn't walk */
+	j->ducking = !j->climbing && j->on_ground && dy > 0 && !jump &&
+		     !ladder_at(cx, feet - 1) && !ladder_at(cx, feet);
+	if (j->ducking)
+		dx = 0;
+
 	if (j->climbing)
 	{
 		x = PX(j->x);
@@ -620,7 +627,30 @@ void john_start(void)
 	john.x = FX(1 * 16);
 	john.y = FX(9 * 16 - JOHN_H);
 	john.vx = john.vy = 0;
-	john.on_ground = john.climbing = 0;
+	john.on_ground = john.climbing = john.ducking = 0;
+}
+
+/*
+ * John's animations played by time: each frame for its john_ticks. anim is
+ * the one playing (its first frame), -1 for none: a new one starts from
+ * its first frame. Past the last frame it goes on from frame 'loop'.
+ */
+static short anim = -1, anim_k, anim_time;
+
+static short animate(short first, short n, short loop)
+{
+	if (anim != first)
+	{
+		anim = first;
+		anim_k = anim_time = 0;
+	}
+	else if (++anim_time >= john_ticks[first + anim_k] * ANIM_TICK)
+	{
+		anim_time = 0;
+		if (++anim_k >= n)
+			anim_k = loop;
+	}
+	return first + anim_k;
 }
 
 /* The view's left edge: John in the middle, up to the edges of the level */
@@ -633,7 +663,7 @@ int main(void)
 {
 	short facing_left = 0;
 	short walk = 0, walked = 0;
-	short still = 0, still_time = 0;	/* standing: still frame, and how long it has shown */
+	short climbed = 0, climb = 0;		/* the same for climbing */
 	unsigned short prev_keys = 0;
 	short reload = 0;
 	short i;
@@ -695,7 +725,7 @@ int main(void)
 		{
 			/* from his gun, a little below the middle of him */
 			short gx = PX(john.x) + (facing_left ? 2 : JOHN_W - 2);
-			actors_shoot(gx, PX(john.y) + 25, facing_left ? -1 : 1);
+			actors_shoot(gx, PX(john.y) + (john.ducking ? 31 : 25), facing_left ? -1 : 1);
 			reload = SHOT_GAP;
 		}
 		prev_keys = keys;
@@ -706,36 +736,40 @@ int main(void)
 		if (dx > 0)
 			facing_left = 0;
 
-		/* the walk cycle keeps pace with how far he walks or climbs */
-		if ((john.on_ground && john.vx) || (john.climbing && john.vy))
+		/* walking and climbing keep pace with how far he goes; the rest
+		 * play by time */
+		if (john.climbing)
 		{
-			walked += abs16(john.vx) + abs16(john.vy);
+			climbed += abs16(john.vy);
+			while (climbed >= FX(CLIMB_STEP_PX))
+			{
+				climbed -= FX(CLIMB_STEP_PX);
+				climb = (climb + 1) % JOHN_CLIMB_FRAMES;
+			}
+			frame = JOHN_CLIMB + climb;	/* still while he holds on */
+			anim = -1;
+		}
+		else if (john.on_ground && john.vx)
+		{
+			walked += abs16(john.vx);
 			while (walked >= FX(STEP_PX))
 			{
 				walked -= FX(STEP_PX);
 				walk = (walk + 1) % JOHN_WALK_FRAMES;
 			}
 			frame = JOHN_WALK + walk;
+			anim = -1;
 		}
-		else if (john.climbing)
-			frame = JOHN_WALK + walk;	/* holding on */
 		else
 		{
 			walked = 0;
-			if (john.on_ground)
-			{
-				if (++still_time >= john_still_ticks[still] * STILL_TICK)
-				{
-					still_time = 0;
-					still = (still + 1) % JOHN_STILL_FRAMES;
-				}
-				frame = JOHN_STILL + still;
-			}
+			if (john.ducking)
+				frame = animate(JOHN_DUCK, JOHN_DUCK_FRAMES, JOHN_DUCK_FRAMES - 1);
+			else if (!john.on_ground)	/* jumping or falling */
+				frame = animate(JOHN_JUMP, JOHN_JUMP_FRAMES, JOHN_JUMP_FRAMES - 1);
 			else
-				frame = JOHN_WALK + 2;	/* falling */
+				frame = animate(JOHN_STILL, JOHN_STILL_FRAMES, 0);
 		}
-		if (frame < JOHN_STILL || frame >= JOHN_STILL + JOHN_STILL_FRAMES)
-			still = still_time = 0;		/* stand from the start next time */
 		if (facing_left)
 			frame += JOHN_LEFT;
 		show_frame(frame);

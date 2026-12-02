@@ -42,6 +42,7 @@ struct john {
 	short vx, vy;
 	short on_ground;
 	short climbing;
+	short ducking;		/* down held on the ground, away from ladders: he stays put */
 };
 
 /* The game, kept by actors.c */

@@ -24,7 +24,7 @@
 #	  level.h     where the maps are in flash, the tile palette and the
 #	              collision tables
 #	  john.h      John's frames: flash address, size and palette
-#	              (sprites/john_right_walk_still_sheet.xml)
+#	              (sprites/john_right_*_sheet.xml)
 #	  kakadu.h    the enemy and power up frames: where they are and their size
 #	  title.h     the title screen's sprites (sprites/title_sheet.xml): where they are
 #	              and their palettes
@@ -161,35 +161,47 @@ def whole_frame(sh, p):
 	return rows
 
 #
-#	John: from the sprite sheet sprites/john_right_walk_still_sheet.xml, the
-#	"john" sprite's walk right cycle and its still right frames (standing,
-#	and blinking: each shown for its ticks, in a loop). The hardware can't
-#	flip, so facing left is the same frames mirrored here.
+#	John: from two sprite sheets of the "john" sprite (sprites/john.xml),
+#	both drawn here in the first sheet's palette:
+#	  sprites/john_right_walk_still_sheet.xml  walk right, still right
+#	  sprites/john_right_jump_duck_turn_sheet.xml  jump right, duck right,
+#	                                           turn right (climbing: his back)
+#	Each frame has its ticks, how long it shows where the program plays an
+#	animation by time. The hardware can't flip, so facing left is the same
+#	frames mirrored here.
 #
 
-JOHN_SHEET = "sprites/john_right_walk_still_sheet.xml"
+JOHN_SHEETS = ["sprites/john_right_walk_still_sheet.xml", "sprites/john_right_jump_duck_turn_sheet.xml"]
 JOHN_W = 33			# pixels; 11 words at 5 bpp (3 pixels a word)
 JOHN_H = 43
 JOHN_WORDS = JOHN_W // 3
 
-jsheet = load_sheet(JOHN_SHEET)
+jsheets = [load_sheet(path) for path in JOHN_SHEETS]
+john_rgb = list(jsheets[0].palette)
+for sh in jsheets[1:]:
+	sh.palette = list(john_rgb)
 
-def john_frames_of(anim):
-	ps = sheet_placements(jsheet, "john", anim)
+def john_frames_of(sh, anim):
+	ps = sheet_placements(sh, "john", anim)
 	out = []
 	for p in ps:
 		if p.f.w > JOHN_W or p.f.h != JOHN_H:
 			tmx2bg.fail("%s: john, %s frame %d is %dx%d: it should be at most %d wide and %d high"
-				    % (JOHN_SHEET, anim, p.frame, p.f.w, p.f.h, JOHN_W, JOHN_H))
-		out.append([row + [0] * (JOHN_W - len(row)) for row in whole_frame(jsheet, p)])
+				    % (sh.path, anim, p.frame, p.f.w, p.f.h, JOHN_W, JOHN_H))
+		out.append([row + [0] * (JOHN_W - len(row)) for row in whole_frame(sh, p)])
 	return out, [max(1, p.f.ticks) for p in ps]
 
-walk, _ = john_frames_of("walk right")
-still, still_ticks = john_frames_of("still right")
-right = walk + still
+# (name in john.h, sheet, animation): in this order in flash
+JOHN_ANIMS = [("WALK", 0, "walk right"), ("STILL", 0, "still right"), ("JUMP", 1, "jump right"),
+	      ("DUCK", 1, "duck right"), ("CLIMB", 1, "turn right")]
+right, john_ticks, john_anims = [], [], []
+for name, si, anim in JOHN_ANIMS:
+	frames, ticks = john_frames_of(jsheets[si], anim)
+	john_anims.append((name, len(right), len(frames)))
+	right += frames
+	john_ticks += ticks
 left = [[r[::-1] for r in f] for f in right]
 john_frames = right + left
-john_rgb = list(jsheet.palette)
 
 def pack5(f):
 	"""5 bpp, three pixels a word in bits 4:0, 9:5, 14:10, leftmost first."""
@@ -738,7 +750,7 @@ with open("level.h", "w") as f:
 	f.write(c_array("tile_ladder", ladder_bits))
 
 with open("john.h", "w") as f:
-	f.write("/* john.h: generated from %s by gen-assets.py, do not edit */\n\n" % JOHN_SHEET)
+	f.write("/* john.h: generated from %s by gen-assets.py, do not edit */\n\n" % " and ".join(JOHN_SHEETS))
 	f.write("/* Frames of JOHN_W x JOHN_H pixels at 5 bpp, JOHN_WORDS words a row,\n")
 	f.write(" * one after another in flash from JOHN_FLASH (a word address) */\n")
 	f.write("#define JOHN_FLASH\t0x%xUL\n" % flash_word(john_offset))
@@ -746,14 +758,14 @@ with open("john.h", "w") as f:
 	f.write("#define JOHN_H\t\t%d\n" % JOHN_H)
 	f.write("#define JOHN_WORDS\t%d\n" % JOHN_WORDS)
 	f.write("#define JOHN_FRAME_WORDS\t%d\n\n" % (JOHN_WORDS * JOHN_H))
-	f.write("/* Frames: the walk cycle then standing still, facing right, then the\n")
-	f.write(" * same mirrored, facing left */\n")
-	f.write("#define JOHN_WALK\t0\n#define JOHN_WALK_FRAMES\t%d\n" % len(walk))
-	f.write("#define JOHN_STILL\t%d\n#define JOHN_STILL_FRAMES\t%d\n" % (len(walk), len(still)))
+	f.write("/* Frames: each animation's, facing right (the first frame, and how many),\n")
+	f.write(" * then the same mirrored, facing left. CLIMB is his back, on a ladder */\n")
+	for name, first, n in john_anims:
+		f.write("#define JOHN_%s\t%d\n#define JOHN_%s_FRAMES\t%d\n" % (name, first, name, n))
 	f.write("#define JOHN_LEFT\t%d\t/* add to face left */\n" % len(right))
 	f.write("#define JOHN_FRAMES\t%d\n\n" % len(john_frames))
-	f.write("/* Standing still: how long each still frame shows, in the sprite's ticks */\n")
-	f.write(c_array("john_still_ticks", still_ticks))
+	f.write("/* How long each frame facing right shows, in the sprite's ticks */\n")
+	f.write(c_array("john_ticks", john_ticks))
 	f.write("\n")
 	f.write("/* Video memory for frames on show (tiles 448-511 of the tile set): rows\n")
 	f.write(" * 64 words apart, the sprite's 256 nibble stride */\n")

@@ -1,0 +1,48 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<spritesheet name="sheet" bpp="5" width="192" dither="0" crop="1" palette="auto" grid="16x16">
+ <sprite id="1" file="john.xml" name="john" palette="own" />
+ <frame sprite="1" anim="2" frame="0" x="96" y="48" w="30" h="38" ox="3" oy="5" name="duck right" />
+ <frame sprite="1" anim="2" frame="1" x="126" y="48" w="33" h="35" ox="0" oy="8" name="duck right" />
+ <frame sprite="1" anim="7" frame="0" x="111" y="0" w="24" h="43" ox="4" oy="0" name="turn right" />
+ <frame sprite="1" anim="7" frame="1" x="30" y="48" w="22" h="41" ox="5" oy="0" name="turn right" />
+ <frame sprite="1" anim="7" frame="2" x="144" y="0" w="24" h="43" ox="4" oy="0" name="turn right" />
+ <frame sprite="1" anim="7" frame="3" x="0" y="48" w="23" h="42" ox="5" oy="0" name="turn right" />
+ <frame sprite="1" anim="1" frame="0" x="0" y="0" w="31" h="43" ox="2" oy="0" name="jump right" />
+ <frame sprite="1" anim="1" frame="1" x="48" y="0" w="30" h="43" ox="2" oy="0" name="jump right" />
+ <frame sprite="1" anim="1" frame="2" x="78" y="0" w="30" h="43" ox="1" oy="0" name="jump right" />
+ <frame sprite="1" anim="1" frame="3" x="63" y="48" w="30" h="39" ox="0" oy="0" name="jump right" />
+ <palette colours="32">
+  <colour index="0" rgb="#000000" word="0x000" />
+  <colour index="1" rgb="#000000" word="0x000" />
+  <colour index="2" rgb="#000044" word="0x004" />
+  <colour index="3" rgb="#000077" word="0x007" />
+  <colour index="4" rgb="#0000bb" word="0x00b" />
+  <colour index="5" rgb="#0000dd" word="0x00d" />
+  <colour index="6" rgb="#222211" word="0x221" />
+  <colour index="7" rgb="#222222" word="0x222" />
+  <colour index="8" rgb="#333333" word="0x333" />
+  <colour index="9" rgb="#443322" word="0x432" />
+  <colour index="10" rgb="#2222ff" word="0x22f" />
+  <colour index="11" rgb="#444444" word="0x444" />
+  <colour index="12" rgb="#554422" word="0x542" />
+  <colour index="13" rgb="#555555" word="0x555" />
+  <colour index="14" rgb="#4444ff" word="0x44f" />
+  <colour index="15" rgb="#885533" word="0x853" />
+  <colour index="16" rgb="#666666" word="0x666" />
+  <colour index="17" rgb="#996644" word="0x964" />
+  <colour index="18" rgb="#777777" word="0x777" />
+  <colour index="19" rgb="#bb7744" word="0xb74" />
+  <colour index="20" rgb="#7788ff" word="0x78f" />
+  <colour index="21" rgb="#cc8855" word="0xc85" />
+  <colour index="22" rgb="#999999" word="0x999" />
+  <colour index="23" rgb="#aaaaaa" word="0xaaa" />
+  <colour index="24" rgb="#ee9966" word="0xe96" />
+  <colour index="25" rgb="#bbbbbb" word="0xbbb" />
+  <colour index="26" rgb="#ffaa88" word="0xfa8" />
+  <colour index="27" rgb="#ffbb88" word="0xfb8" />
+  <colour index="28" rgb="#cccccc" word="0xccc" />
+  <colour index="29" rgb="#ffccaa" word="0xfca" />
+  <colour index="30" rgb="#eedddd" word="0xedd" />
+  <colour index="31" rgb="#ffeeee" word="0xfee" />
+ </palette>
+</spritesheet>
