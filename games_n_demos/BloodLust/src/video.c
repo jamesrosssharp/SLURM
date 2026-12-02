@@ -51,6 +51,16 @@ static short fade_level;
 static short pal_dirty;
 static short intro;			/* video_intro() */
 
+/* video_intro_layers(): the background layers' registers while the intro
+ * runs, written at the vblank */
+#define BG_CONTROL(pal)	(0x1 | ((pal) << 4) | (3 << 8))	/* on, 32 tile rows, 16 x 16 tiles */
+#define BG_X_OFS	8	/* a layer's X at screen x 0, less 16: the hardware draws column 0 one tile in */
+#define BG_Y_OFS	(RASTER_Y_OFS + 1)	/* a layer's Y at screen row 0: a row on from a sprite's, as the emulator draws them */
+#define BG_ROW_PX	(32 * 16)	/* X wraps within a map row */
+static short intro_layers;
+static unsigned short intro_bg[2][4];	/* control, X, Y, map; then the tile set */
+static unsigned short intro_sheet[2];
+
 void video_palette(short bank, const short* colours)
 {
 	short i;
@@ -128,8 +138,8 @@ void sprite_draw(const struct sprite_frame* f, short x, short y, short pal)
 		py += SPRITE_Y_OFS;
 
 		shadow_x[n_sprites] = SPRITE_X(px, 1, pal);
-		shadow_y[n_sprites] = SPRITE_Y(py, p->w);
-		shadow_h[n_sprites] = py + h;
+		shadow_y[n_sprites] = SPRITE_Y(py, p->w - 1);	/* the last pixel drawn */
+		shadow_h[n_sprites] = py + h - 1;	/* the last row drawn */
 		shadow_a[n_sprites] = addr;
 		n_sprites++;
 	}
@@ -283,6 +293,15 @@ void video_vblank(void)
 		 * having set the water's colour and see-through alpha: undo them */
 		__out(0x5d22, 0);		/* black behind */
 		__out(0x5d24, 0x800f);		/* opaque */
+		for (i = 0; i < 2; i++)
+		{
+			short base = 0x5d00 + i * 5;
+			__out(base, intro_layers ? intro_bg[i][0] : 0);
+			__out(base + 1, intro_bg[i][1]);
+			__out(base + 2, intro_bg[i][2]);
+			__out(base + 3, intro_bg[i][3]);
+			__out(base + 4, intro_sheet[i]);
+		}
 		return;
 	}
 	bg_layer(0x5d00, near_px, NEAR_Y, &bg2_tilemap);
@@ -302,6 +321,26 @@ void video_intro(short on)
 	{
 		__out(0x5d00, 0);	/* no tile layers */
 		__out(0x5d05, 0);
+	}
+}
+
+void video_intro_layers(short on, unsigned short map_a, unsigned short sheet_a,
+			unsigned short map_b, unsigned short sheet_b, short pad, short y)
+{
+	short i;
+
+	intro_layers = on;
+	if (!on)
+		return;
+	intro_bg[0][3] = map_a;
+	intro_bg[1][3] = map_b;
+	intro_sheet[0] = sheet_a;
+	intro_sheet[1] = sheet_b;
+	for (i = 0; i < 2; i++)
+	{
+		intro_bg[i][0] = BG_CONTROL(i ? PAL_PICTURE_B : PAL_PICTURE);
+		intro_bg[i][1] = (unsigned short)(-BG_X_OFS) & (BG_ROW_PX - 1);
+		intro_bg[i][2] = pad * 16 - (y + BG_Y_OFS);
 	}
 }
 

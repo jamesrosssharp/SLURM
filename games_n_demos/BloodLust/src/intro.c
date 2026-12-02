@@ -2,12 +2,15 @@
  * intro.c: BloodLust's intro (intro.h).
  *
  * The pictures (INTRO_PICTURE, assets/pictures.h: VGA-002, the logo with
- * the fire below it, VGA-003) are 320 x 200, 4 bits a pixel, in flash:
- * each is copied over the sprite sheet (the upper bank, word 0x8000) while
- * the screen is black, and shown as five 64 pixel sprites. The fire is
+ * the fire below it, VGA-003) are 320 x 200, up to 30 colours, as two
+ * background layers of 16 x 16 tiles with 15 colours each (gen-assets.py):
+ * each picture's tiles and maps are copied from flash over the sprite
+ * sheet and the tile set (and sprites2 after it, the upper bank from word
+ * 0x8000) while the screen is black. The fire is
  * worked out in a grid of heat (0 - 63) of 160 x 32 cells, each 2 x 2
  * pixels, and drawn by fire_blit() (intro.asm) over the tile set (word
- * 0xc000), 320 x 64 pixels at the bottom of the screen. Neither the sprite
+ * 0xc000: a picture with the fire has no layer B), 320 x 64 pixels at the
+ * bottom of the screen, as sprites over the picture. Neither the sprite
  * sheet nor the tile set is used meanwhile; the intro copies them back from
  * flash before the title. The copies go by music_load(), between the
  * music's own reads of its samples.
@@ -19,8 +22,9 @@
 #include "video.h"
 #include "pictures.h"
 
-#define SHEET_WORD	0x8000		/* the sprite sheet: the picture */
+#define SHEET_WORD	0x8000		/* the sprite sheet */
 #define TILES_WORD	0xc000		/* the tile set: the fire */
+#define PICTURE_Y	20		/* the pictures' top, but the fire's */
 
 #define FIRE_W		160		/* cells, each 2 x 2 pixels */
 #define FIRE_H		32
@@ -115,18 +119,10 @@ static void fire_step(void)
 
 static void show(void)
 {
+	/* the picture is the background layers; sprites are in front of them */
 	sprite_begin();
-	if (picture < INTRO_PICTURES && step != LOAD)
-	{
-		if (fire)
-		{
-			sprite_picture(SHEET_WORD, 0, 200, PAL_PICTURE);
-			/* in front: later sprites are on top */
-			sprite_picture(TILES_WORD, FIRE_Y, FIRE_H * 2, PAL_FIRE);
-		}
-		else
-			sprite_picture(SHEET_WORD, 20, 200, PAL_PICTURE);
-	}
+	if (picture < INTRO_PICTURES && step != LOAD && fire)
+		sprite_picture(TILES_WORD, FIRE_Y, FIRE_H * 2, PAL_FIRE);
 	sprite_end();
 }
 
@@ -137,12 +133,24 @@ static void load_next(void)
 	step = LOAD;
 	step_t = 0;
 	fire = 0;
+	video_intro_layers(0, 0, 0, 0, 0, 0, 0);	/* while their tiles are copied over */
 	if (picture < INTRO_PICTURES)
-		music_load(INTRO_PICTURE[picture].flash, SHEET_WORD, PICTURE_WORDS);
+	{
+		const struct intro_picture* p = &INTRO_PICTURE[picture];
+		unsigned long from = p->flash;
+
+		/* each waits for the one before */
+		music_load(from, INTRO_SHEET_A, p->words_a);
+		from += p->words_a;
+		if (p->words_b)
+			music_load(from, INTRO_SHEET_B, p->words_b);
+		from += p->words_b;
+		music_load(from, INTRO_MAPS, 2 * INTRO_MAP_WORDS);
+	}
 	else
 	{
 		music_load(FLASH_SPRITES, SHEET_WORD, SPRITES_WORDS);
-		music_load(FLASH_TILES, TILES_WORD, TILES_WORDS);	/* waits for the first */
+		music_load(FLASH_TILES, TILES_WORD, TILES_SPRITES2_WORDS);	/* waits for the first */
 	}
 }
 
@@ -177,8 +185,11 @@ short intro_frame(short skip)
 				picture++;
 				return 1;
 			}
-			video_palette(PAL_PICTURE, INTRO_PICTURE[picture].palette);
+			video_palette(PAL_PICTURE, INTRO_PICTURE[picture].palette_a);
+			video_palette(PAL_PICTURE_B, INTRO_PICTURE[picture].palette_b);
 			fire = INTRO_PICTURE[picture].fire;
+			video_intro_layers(1, INTRO_MAPS, INTRO_SHEET_A, INTRO_MAPS + INTRO_MAP_WORDS,
+					   INTRO_SHEET_B, INTRO_MAP_PAD, fire ? 0 : PICTURE_Y);
 			step = FADE_IN;
 			step_t = 0;
 		}

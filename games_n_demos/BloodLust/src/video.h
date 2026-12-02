@@ -41,12 +41,21 @@ void video_vblank(void);
  * on screen (palettes, sky and water) towards black, 0 (none) to 15 (all
  * black). Both are shown from the next vblank. */
 #define PAL_FIRE	3	/* the intro's fire */
-#define PAL_PICTURE	4	/* the intro's pictures */
+#define PAL_PICTURE	4	/* the intro's pictures: layer A */
+#define PAL_PICTURE_B	5	/* and layer B */
 void video_palette(short bank, const short* colours);
 void video_fade(short level);
 
 /* The intro: pictures and fire on black, with no tile layers, sky or water */
 void video_intro(short on);
+/* The intro's pictures, as the two background layers (16 x 16 tiles, 4
+ * bits a pixel, in palettes PAL_PICTURE and PAL_PICTURE_B): each layer's
+ * map (32 tiles a row, a byte a tile, at word address map_a / map_b, the
+ * picture's top from row pad) and tiles (sheet_a / sheet_b, 256 pixels
+ * wide). Shown from the next vblank, the picture's top left corner at
+ * screen 0, y; or none (on = 0). */
+void video_intro_layers(short on, unsigned short map_a, unsigned short sheet_a,
+			unsigned short map_b, unsigned short sheet_b, short pad, short y);
 /* A 320 pixel wide picture (4 bits a pixel, 320 pixel rows) at word
  * address addr, as five 64 pixel sprites, at screen row y */
 void sprite_picture(unsigned short addr, short y, short rows, short pal);

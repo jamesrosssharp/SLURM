@@ -6,13 +6,14 @@ EXTRA_DEPS = assets/frames.h assets/song.h assets/sounds.h assets/pictures.h
 
 include ../game.mk
 
-ASSETS_SRC = assets/Sprites.png assets/Tiles.png assets/Background.tmx assets/Background2.tmx \
+ASSETS_SRC = assets/sprites1.png assets/Tiles.png assets/Background.tmx assets/Background2.tmx \
 	     assets/VGA-002.png assets/VGA-000.png assets/VGA-003.png
 
-# gen-sprites.py builds sprites2.bin and frames.h; gen-assets.py builds the
+# gen-sprites.py builds sprites1.png (Sprites.png, cleaned up), sprites2.bin
+# and frames.h; gen-assets.py builds the
 # palettes and tile maps (assets.asm) and the bundle (sprites, tiles, sprites2,
 # then the music and the intro's pictures, which stay in flash: pictures.h).
-assets/frames.h assets/sprites2.bin: assets/Sprites.png assets/gen-sprites.py
+assets/frames.h assets/sprites1.png assets/sprites2.bin: assets/Sprites.png assets/gen-sprites.py
 	cd assets; python3 gen-sprites.py
 
 # s3m2stream.py turns the songs (DANCE.S3M for the title screens, BL_MOD.S3M

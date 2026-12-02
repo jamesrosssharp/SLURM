@@ -5,7 +5,8 @@
 #
 #	Sprite sheets are 256 pixel wide, 4 bpp images in video memory:
 #
-#	  Sprites.png   -> word 0x8000 (spritesheet)
+#	  sprites1.png  -> word 0x8000 (spritesheet: Sprites.png, cleaned up
+#	                   here; see "Cleaning up" below)
 #	  Tiles.png     -> word 0xc000 (tileset)
 #	  sprites2.bin  -> word 0xe000 (generated here)
 #
@@ -31,6 +32,7 @@ MAX_PART_W = 60
 
 src = Image.open("Sprites.png")
 assert src.mode == "P"
+src = src.copy()		# cleaned up below, and saved as sprites1.png
 sheet2 = Image.new("P", (256, 128), 0)
 sheet2.putpalette(src.getpalette())
 
@@ -116,8 +118,10 @@ add_rect("GIANT3", 1, 65, 32, 37, 55, 4)
 digit_x = [1, 18, 33, 50, 65, 82, 98, 112, 132, 147]
 digit_w = [9, 5, 9, 8, 9, 8, 8, 10, 6, 8]
 
-# Lightning bolts: the demon's lightning strike (exact bounds of the art)
-BOLTS = [(116, 66, 115, 28), (114, 117, 62, 26), (112, 150, 47, 25)]
+# Lightning bolts: the demon's lightning strike (exact bounds of the art,
+# with the sparks off their ends: the third's top end is beside the idle
+# demon's box, so his frame leaves it out)
+BOLTS = [(116, 66, 115, 28), (114, 116, 62, 27), (112, 147, 52, 28)]
 
 def in_bolt(x, y):
 	return any(bx <= x < bx + bw and by <= y < by + bh for (bx, by, bw, bh) in BOLTS)
@@ -159,11 +163,52 @@ for i, (bx, by, bw, bh) in enumerate(BOLTS):
 	add_frame("LIGHTNING%d" % (i + 1), clean_parts(bx, by, bw, bh, in_bolt),
 		  (0, 8, bw, bh - 16))
 
+#
+#	Cleaning up: the demons were cut from a picture, and bits of its
+#	background are left around their bottoms: black, and in the attacking
+#	one's armpit a beige triangle and down its left edge a grey checker.
+#	Those colours, where they join (side by side or one above another)
+#	onto the bottom row or the left column of the demon's box, are made
+#	see-through. Black inside him (his eyes, the shadows of his muscles)
+#	doesn't join on, and stays. The lightning bolts' pixels are left alone.
+#
+
+BACKGROUND = {1, 11, 13}	# black, grey, beige
+
+def clear_background(x0, y0, w, h):
+	px = src.load()
+	todo = [(x, y0 + h - 1) for x in range(x0, x0 + w)] + [(x0, y) for y in range(y0, y0 + h)]
+	todo = [p for p in todo if px[p] in BACKGROUND and not in_bolt(*p)]
+	gone = set(todo)
+	while todo:
+		x, y = todo.pop()
+		for q in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+			if (x0 <= q[0] < x0 + w and y0 <= q[1] < y0 + h and q not in gone
+			    and px[q] in BACKGROUND and not in_bolt(*q)):
+				gone.add(q)
+				todo.append(q)
+	for p in gone:
+		px[p] = 0
+	# and the specks of it left loose: a pixel or two on their own
+	for y in range(y0, y0 + h):
+		for x in range(x0, x0 + w):
+			if px[x, y] and not in_bolt(x, y):
+				near = [(x + dx, y + dy) for dx in (-2, -1, 0, 1, 2) for dy in (-2, -1, 0, 1, 2)
+					if (dx or dy) and x0 <= x + dx < x0 + w and y0 <= y + dy < y0 + h
+					and px[x + dx, y + dy]]
+				if len(near) <= 1:
+					px[x, y] = 0
+
+DEMON_IDLE_BOX = (160, 117, 96, 139)
+DEMON_ATTACK_BOX = (0, 113, 152, 143)
+clear_background(*DEMON_IDLE_BOX)
+clear_background(*DEMON_ATTACK_BOX)
+
 # Demon boss: everything in its box except the lightning bolts drawn beside
 # and above its arm
 not_bolt = lambda x, y: not in_bolt(x, y)
-add_frame("DEMON_IDLE", clean_parts(160, 117, 96, 139, not_bolt), (24, 10, 56, 70))
-add_frame("DEMON_ATTACK", clean_parts(0, 113, 152, 143, not_bolt), (60, 10, 60, 70))
+add_frame("DEMON_IDLE", clean_parts(*DEMON_IDLE_BOX, not_bolt), (24, 10, 56, 70))
+add_frame("DEMON_ATTACK", clean_parts(*DEMON_ATTACK_BOX, not_bolt), (60, 10, 60, 70))
 
 #
 #	Sheet 2 frames (generated)
@@ -282,6 +327,7 @@ def write_sheet(img, path):
 					f.write(struct.pack('<H', word))
 					word = 0
 
+src.save("sprites1.png")
 write_sheet(sheet2, "sprites2.bin")
 sheet2.save("sprites2_preview.png")
 

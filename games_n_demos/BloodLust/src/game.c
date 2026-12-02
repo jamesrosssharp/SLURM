@@ -458,11 +458,23 @@ static void update_zap(void)
 		player_hit();
 }
 
-static void draw_zap(void)
+/* The strike: the wide bolts end to end from x to the right of the
+ * screen, along row y, flickering through them with k */
+static void draw_bolts(short x, short y, short k)
 {
 	static const struct sprite_frame* const bolt[3] = {
 		&FRAME_LIGHTNING1, &FRAME_LIGHTNING2, &FRAME_LIGHTNING3 };
 
+	while (x < SCREEN_W)
+	{
+		const struct sprite_frame* f = bolt[k++ % 3];
+		sprite_draw(f, x, y - (f->hy + f->hh / 2), PAL_SPRITES);
+		x += f->hw - 2;
+	}
+}
+
+static void draw_zap(void)
+{
 	if (zap_t == 0)
 		return;
 	if (zap_t >= ZAP_STRIKE)
@@ -474,14 +486,7 @@ static void draw_zap(void)
 	else
 	{
 		/* the strike: bolts end to end across the screen, flickering */
-		short x = zap_x;
-		short k = zap_t >> 1;
-		while (x < SCREEN_W)
-		{
-			const struct sprite_frame* f = bolt[k++ % 3];
-			sprite_draw(f, x, zap_y - (f->hy + f->hh / 2), PAL_SPRITES);
-			x += f->hw - 2;
-		}
+		draw_bolts(zap_x, zap_y, zap_t >> 1);
 	}
 }
 
@@ -1051,8 +1056,20 @@ static void start_game(short is_attract)
 	state_t = 0;
 }
 
+/* The title's demon: every 256 frames he raises his arm (TITLE_ATTACK),
+ * lightning crackles at his claw, then strikes across the lake from it
+ * (TITLE_STRIKE to the end) */
+#define TITLE_DEMON_X	16
+#define TITLE_ATTACK	201
+#define TITLE_STRIKE	216
+#define CLAW_X		151	/* his claw, in FRAME_DEMON_ATTACK */
+#define CLAW_Y		107
+
 static void title_screen(void)
 {
+	short phase = state_t & 255;
+	short demon_y = DEMON_Y + 2 + sine(state_t >> 2) / 8;
+
 	sprite_begin();
 
 	/* The demon watches from the lake */
@@ -1060,9 +1077,13 @@ static void title_screen(void)
 		static struct obj demon;
 		demon.type = OBJ_DEMON;
 		demon.t = state_t;
-		demon.param = (state_t & 255) > 200;
-		sprite_draw(obj_frame(&demon), 16, DEMON_Y + 2 + sine(state_t >> 2) / 8, PAL_SPRITES);
+		demon.param = phase >= TITLE_ATTACK;
+		sprite_draw(obj_frame(&demon), TITLE_DEMON_X, demon_y, PAL_SPRITES);
 	}
+	if (phase >= TITLE_STRIKE)
+		draw_bolts(TITLE_DEMON_X + CLAW_X, demon_y + CLAW_Y, phase >> 1);
+	else if (phase >= TITLE_ATTACK && (phase & 4))
+		sprite_draw(&FRAME_LIGHTNING3, TITLE_DEMON_X + CLAW_X, demon_y + CLAW_Y - 12, PAL_SPRITES);
 
 	sprite_draw(&FRAME_TEXT_TITLE, 128, 20, PAL_SPRITES);
 	if (state_t & 32)
@@ -1070,7 +1091,7 @@ static void title_screen(void)
 	draw_number(hi_score, 7, 186, 80);
 	sprite_end();
 
-	if ((state_t & 255) == 0)
+	if (phase == TITLE_STRIKE)
 	{
 		sky_flash(10);
 		sfx_play(SFX_THUNDER);	/* the title's own: not the demo game's */
