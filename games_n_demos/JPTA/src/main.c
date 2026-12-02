@@ -53,6 +53,7 @@ volatile short flash_complete;
 #define MAX_SPEED	32
 #define ACCEL		4
 #define STEP_PX		5	/* pixels walked per frame of the walk cycle */
+#define STILL_TICK	3	/* frames per tick of the still animation (john_still_ticks) */
 
 #define WORD_ADDR(p)	((unsigned short)(p) >> 1)
 
@@ -632,6 +633,7 @@ int main(void)
 {
 	short facing_left = 0;
 	short walk = 0, walked = 0;
+	short still = 0, still_time = 0;	/* standing: still frame, and how long it has shown */
 	unsigned short prev_keys = 0;
 	short reload = 0;
 	short i;
@@ -720,8 +722,20 @@ int main(void)
 		else
 		{
 			walked = 0;
-			frame = john.on_ground ? JOHN_STAND : JOHN_WALK + 2;	/* falling */
+			if (john.on_ground)
+			{
+				if (++still_time >= john_still_ticks[still] * STILL_TICK)
+				{
+					still_time = 0;
+					still = (still + 1) % JOHN_STILL_FRAMES;
+				}
+				frame = JOHN_STILL + still;
+			}
+			else
+				frame = JOHN_WALK + 2;	/* falling */
 		}
+		if (frame < JOHN_STILL || frame >= JOHN_STILL + JOHN_STILL_FRAMES)
+			still = still_time = 0;		/* stand from the start next time */
 		if (facing_left)
 			frame += JOHN_LEFT;
 		show_frame(frame);

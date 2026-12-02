@@ -24,6 +24,7 @@
 #	  level.h     where the maps are in flash, the tile palette and the
 #	              collision tables
 #	  john.h      John's frames: flash address, size and palette
+#	              (sprites/john_right_walk_still_sheet.xml)
 #	  kakadu.h    the enemy and power up frames: where they are and their size
 #	  title.h     the title screen's sprites (sprites/title_sheet.xml): where they are
 #	              and their palettes
@@ -122,74 +123,73 @@ for t in LADDERS:
 	ladder_bits[t // 16] |= 1 << (t % 16)
 
 #
-#	John: the frames are cut from JohnSprites.png, which has them in rows
-#	about 43 pixels apart and 30-33 pixels across, close enough that a
-#	rectangle around one catches bits of its neighbours. So each frame is
-#	the connected shapes nearest the middle of its cell.
+#	Sprite sheets (made with tools/spriter): the frames and the palette as
+#	the sheet has them.
 #
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "spriter"))
+import sheet as spritesheet
+
+def load_sheet(path, bpp=5):
+	sh = spritesheet.Sheet.load(path)
+	for m in sh.missing:
+		tmx2bg.fail("%s: %s" % (path, m))
+	if sh.bpp != bpp:
+		tmx2bg.fail("%s: the sprites are %d bpp, not %d" % (path, bpp, sh.bpp))
+	for src in sh.sources:
+		if src.palette_from == "built-in":
+			tmx2bg.fail("%s: %s has no palette (put FRUIT.PCX beside it)" % (path, os.path.basename(src.path)))
+	sh.path = path
+	return sh
+
+def sheet_placements(sh, sprite, anim):
+	"""The sheet's placements of a sprite (its file's name) and animation, by frame"""
+	ai = spritesheet.sf.ANIM_NAMES.index(anim)
+	ps = sorted((p for p in sh.frames if os.path.splitext(os.path.basename(p.src.path))[0] == sprite
+		     and p.anim == ai), key=lambda p: p.frame)
+	if not ps:
+		tmx2bg.fail("%s: no frames of %s, %s" % (sh.path, sprite, anim))
+	return ps
+
+def whole_frame(sh, p):
+	"""A placement as rows of the sheet's colours, the whole frame (what
+	cropping took off put back)."""
+	f, idx = p.f, sh.indexed(p)
+	rows = [[0] * f.w for _ in range(f.h)]
+	for y in range(p.h):
+		rows[p.oy + y][p.ox:p.ox + p.w] = list(idx[y * p.w:(y + 1) * p.w])
+	return rows
+
+#
+#	John: from the sprite sheet sprites/john_right_walk_still_sheet.xml, the
+#	"john" sprite's walk right cycle and its still right frames (standing,
+#	and blinking: each shown for its ticks, in a loop). The hardware can't
+#	flip, so facing left is the same frames mirrored here.
+#
+
+JOHN_SHEET = "sprites/john_right_walk_still_sheet.xml"
 JOHN_W = 33			# pixels; 11 words at 5 bpp (3 pixels a word)
 JOHN_H = 43
 JOHN_WORDS = JOHN_W // 3
 
-john = Image.open("JohnSprites.png")
-assert john.mode == "P"
-jpx = john.load()
+jsheet = load_sheet(JOHN_SHEET)
 
-def shapes(y0, y1):
-	"""Connected (8-way) groups of non-zero pixels in rows y0-y1: [set of (x, y)]"""
-	seen = set()
+def john_frames_of(anim):
+	ps = sheet_placements(jsheet, "john", anim)
 	out = []
-	for y in range(y0, y1):
-		for x in range(john.width):
-			if jpx[x, y] == 0 or (x, y) in seen:
-				continue
-			group, todo = set(), [(x, y)]
-			seen.add((x, y))
-			while todo:
-				px, py = todo.pop()
-				group.add((px, py))
-				for dx in (-1, 0, 1):
-					for dy in (-1, 0, 1):
-						q = (px + dx, py + dy)
-						if (0 <= q[0] < john.width and y0 <= q[1] < y1 and q not in seen
-						    and jpx[q] != 0):
-							seen.add(q)
-							todo.append(q)
-			out.append(group)
-	return out
+	for p in ps:
+		if p.f.w > JOHN_W or p.f.h != JOHN_H:
+			tmx2bg.fail("%s: john, %s frame %d is %dx%d: it should be at most %d wide and %d high"
+				    % (JOHN_SHEET, anim, p.frame, p.f.w, p.f.h, JOHN_W, JOHN_H))
+		out.append([row + [0] * (JOHN_W - len(row)) for row in whole_frame(jsheet, p)])
+	return out, [max(1, p.f.ticks) for p in ps]
 
-def cut_row(y0, y1):
-	"""The frames in one row of the sheet, left to right, each JOHN_W x JOHN_H
-	with the figure at the left and its feet on the bottom row."""
-	groups = shapes(y0, y1)
-	bodies = sorted((g for g in groups if len(g) > 100), key=lambda g: min(x for x, _ in g))
-	centre = [sum(x for x, _ in g) / len(g) for g in bodies]
-	members = [set(g) for g in bodies]
-	for g in groups:
-		if len(g) <= 100:
-			cx = sum(x for x, _ in g) / len(g)
-			members[min(range(len(bodies)), key=lambda k: abs(centre[k] - cx))] |= g
-	frames = []
-	for g in members:
-		x0 = min(x for x, _ in g)
-		x1 = max(x for x, _ in g)
-		if x1 - x0 + 1 > JOHN_W:
-			tmx2bg.fail("a frame in rows %d-%d is %d pixels wide, more than %d"
-				    % (y0, y1, x1 - x0 + 1, JOHN_W))
-		dy = JOHN_H - (y1 - y0)
-		f = [[0] * JOHN_W for _ in range(JOHN_H)]
-		for x, y in g:
-			f[y - y0 + dy][x - x0] = jpx[x, y]
-		frames.append(f)
-	return frames
-
-rows = [cut_row(0, 43), cut_row(43, 86), cut_row(86, 128)]
-walk = rows[0][0:6] + rows[1][0:2]		# the walk cycle
-stand = rows[2][2]
-right = walk + [stand]
-left = [[r[::-1] for r in f] for f in right]	# the hardware can't flip: mirror here
+walk, _ = john_frames_of("walk right")
+still, still_ticks = john_frames_of("still right")
+right = walk + still
+left = [[r[::-1] for r in f] for f in right]
 john_frames = right + left
+john_rgb = list(jsheet.palette)
 
 def pack5(f):
 	"""5 bpp, three pixels a word in bits 4:0, 9:5, 14:10, leftmost first."""
@@ -336,36 +336,12 @@ def glyph(ch):
 		tmx2bg.fail("no glyph in Font.png for %r" % ch)
 	return [[1 if fpx[c * 8 + i, j] else 0 for i in range(8)] for j in range(8)]
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "spriter"))
-import sheet as spritesheet
-
 TITLE_SHEET = "sprites/title_sheet.xml"
-tsheet = spritesheet.Sheet.load(TITLE_SHEET)
-for m in tsheet.missing:
-	tmx2bg.fail("%s: %s" % (TITLE_SHEET, m))
-if tsheet.bpp != 5:
-	tmx2bg.fail("%s: the title's sprites are 5 bpp, not %d" % (TITLE_SHEET, tsheet.bpp))
-for src in tsheet.sources:
-	if src.palette_from == "built-in":
-		tmx2bg.fail("%s: %s has no palette (put FRUIT.PCX beside it)" % (TITLE_SHEET, os.path.basename(src.path)))
+tsheet = load_sheet(TITLE_SHEET)
 
 def sheet_frames(sprite, anim):
-	"""The sheet's frames of a sprite (its file's name) and animation, by
-	frame: each as rows of the sheet's colours, the whole frame (what
-	cropping took off put back)."""
-	ai = spritesheet.sf.ANIM_NAMES.index(anim)
-	ps = sorted((p for p in tsheet.frames if os.path.splitext(os.path.basename(p.src.path))[0] == sprite
-		     and p.anim == ai), key=lambda p: p.frame)
-	if not ps:
-		tmx2bg.fail("%s: no frames of %s, %s" % (TITLE_SHEET, sprite, anim))
-	out = []
-	for p in ps:
-		f, idx = p.f, tsheet.indexed(p)
-		rows = [[0] * f.w for _ in range(f.h)]
-		for y in range(p.h):
-			rows[p.oy + y][p.ox:p.ox + p.w] = list(idx[y * p.w:(y + 1) * p.w])
-		out.append(rows)
-	return out
+	"""The title sheet's frames of a sprite and animation, whole, by frame"""
+	return [whole_frame(tsheet, p) for p in sheet_placements(tsheet, sprite, anim)]
 
 SHEET_WORDS = 64		# words a row: the sprites' 256 nibble stride
 CHAIN_H = 18			# rows: the chain repeats every 18
@@ -762,7 +738,7 @@ with open("level.h", "w") as f:
 	f.write(c_array("tile_ladder", ladder_bits))
 
 with open("john.h", "w") as f:
-	f.write("/* john.h: generated from JohnSprites.png by gen-assets.py, do not edit */\n\n")
+	f.write("/* john.h: generated from %s by gen-assets.py, do not edit */\n\n" % JOHN_SHEET)
 	f.write("/* Frames of JOHN_W x JOHN_H pixels at 5 bpp, JOHN_WORDS words a row,\n")
 	f.write(" * one after another in flash from JOHN_FLASH (a word address) */\n")
 	f.write("#define JOHN_FLASH\t0x%xUL\n" % flash_word(john_offset))
@@ -770,19 +746,23 @@ with open("john.h", "w") as f:
 	f.write("#define JOHN_H\t\t%d\n" % JOHN_H)
 	f.write("#define JOHN_WORDS\t%d\n" % JOHN_WORDS)
 	f.write("#define JOHN_FRAME_WORDS\t%d\n\n" % (JOHN_WORDS * JOHN_H))
-	f.write("/* Frames: the walk cycle then standing, facing right, then the same facing left */\n")
+	f.write("/* Frames: the walk cycle then standing still, facing right, then the\n")
+	f.write(" * same mirrored, facing left */\n")
 	f.write("#define JOHN_WALK\t0\n#define JOHN_WALK_FRAMES\t%d\n" % len(walk))
-	f.write("#define JOHN_STAND\t%d\n" % len(walk))
+	f.write("#define JOHN_STILL\t%d\n#define JOHN_STILL_FRAMES\t%d\n" % (len(walk), len(still)))
 	f.write("#define JOHN_LEFT\t%d\t/* add to face left */\n" % len(right))
 	f.write("#define JOHN_FRAMES\t%d\n\n" % len(john_frames))
+	f.write("/* Standing still: how long each still frame shows, in the sprite's ticks */\n")
+	f.write(c_array("john_still_ticks", still_ticks))
+	f.write("\n")
 	f.write("/* Video memory for frames on show (tiles 448-511 of the tile set): rows\n")
 	f.write(" * 64 words apart, the sprite's 256 nibble stride */\n")
 	f.write("#define SPRITE_RAM\t0x%04x\n\n" % SPRITE_RAM)
 	f.write("/* 0xRGB, 4 bits a channel; colour 0 is see-through */\n")
-	f.write(c_array("john_palette", rgb444(john, 32)))
+	f.write(c_array("john_palette", rgb444_list(john_rgb)))
 	f.write("\n/* The same, half way to white: for flashing while he has a star */\n")
 	bright = []
-	for c in rgb444(john, 32):
+	for c in rgb444_list(john_rgb):
 		ch = [(c >> k) & 15 for k in (8, 4, 0)]
 		ch = [v + (15 - v + 1) // 2 for v in ch]
 		bright.append(ch[0] << 8 | ch[1] << 4 | ch[2])
