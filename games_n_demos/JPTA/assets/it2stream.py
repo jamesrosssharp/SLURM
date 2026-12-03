@@ -227,26 +227,12 @@ class Chan:
 		self.retrig = 0
 		self.sent_vol = self.sent_step = None
 
-def convert(path, first_order=0):
-	song = read_it(path)
+def play(song, chmap, first_order, separate, ignored):
+	"""A tune, from an order, a tick at a time: its events (the timeline),
+	its length and the time it loops back to"""
 	samples = song["samples"]
 	speed, tempo = song["speed"], song["tempo"]
-	gv = song["gvol"] / 128.0
-	ignored = {}
-
-	# The channels with notes, in order: the player's channels
-	used_ch = set()
-	for o in song["orders"]:
-		if o < 200:
-			for row in song["patterns"][o]:
-				for ev in row:
-					if ev.get("note", 255) < 120:
-						used_ch.add(ev["ch"])
-	chmap = {c: i for i, c in enumerate(sorted(used_ch))}
 	n_ch = len(chmap)
-	if n_ch > 16:
-		raise ITError("%d channels: the player has 16 at most" % n_ch)
-	maxvol = 32767 // (n_ch * 128)	# the mix cannot overflow
 
 	chans = [Chan() for _ in range(n_ch)]
 	notes = []			# (time, ch, sample, pitch, vol, offset), for the steps they need
@@ -297,15 +283,18 @@ def convert(path, first_order=0):
 	row_time = {}			# (order, row) -> when it was played
 	loop_time = 0.0
 	oi, r = first_order, 0
+	jumped = False			# got to this order by B or C
 	while True:
 		if oi >= len(orders) or orders[oi] == 255:
 			break			# the end: round again from the start
-		if orders[oi] == 254:		# a separator: skipped
-			oi += 1
+		if orders[oi] == 254:		# a separator
+			if separate and not jumped:
+				break		# the tune's end: round again from its start
+			oi += 1		# (or skipped)
 			continue
 		rows = song["patterns"][orders[oi]]
 		if r >= len(rows):
-			oi, r = oi + 1, 0
+			oi, r, jumped = oi + 1, 0, False
 			continue
 		if (oi, r) in row_time:
 			loop_time = row_time[(oi, r)]	# here before: loop back to it
@@ -322,8 +311,10 @@ def convert(path, first_order=0):
 				to_row = fx[1]
 		if to_order is not None or to_row is not None:
 			oi, r = (oi + 1 if to_order is None else to_order), (to_row or 0)
+			jumped = True
 		else:
 			r += 1
+			jumped = False
 		evs = {}
 		for ev in row:
 			fx = ev.get("fx", (0, 0))
@@ -429,10 +420,53 @@ def convert(path, first_order=0):
 						c.sent_step = pitch
 		t += speed * tick_len
 	end = t
+	return timeline, end, loop_time
+
+def tune_starts(path):
+	"""The orders a module's tunes start at: the first order, and the first
+	after each separator (+++)"""
+	orders = read_it(path)["orders"]
+	starts = [0]
+	for i, o in enumerate(orders[:-1]):
+		if o == 254 and orders[i + 1] < 200:
+			starts.append(i + 1)
+	return starts
+
+def convert(path, first_order=0):
+	"""The tune from an order: its stream, loop point and samples"""
+	m = convert_tunes(path, [first_order], False)
+	r = dict(m)
+	r.update(m["tunes"][0])
+	return r
+
+def convert_tunes(path, firsts, separate):
+	"""The tunes from each of the orders 'firsts', sharing one set of
+	samples. If 'separate', a tune ends at a separator it plays on into
+	(not one a jump skips), and loops back to its start."""
+	song = read_it(path)
+	samples = song["samples"]
+	gv = song["gvol"] / 128.0
+	ignored = {}
+
+	# The channels with notes, in order: the player's channels
+	used_ch = set()
+	for o in song["orders"]:
+		if o < 200:
+			for row in song["patterns"][o]:
+				for ev in row:
+					if ev.get("note", 255) < 120:
+						used_ch.add(ev["ch"])
+	chmap = {c: i for i, c in enumerate(sorted(used_ch))}
+	n_ch = len(chmap)
+	if n_ch > 16:
+		raise ITError("%d channels: the player has 16 at most" % n_ch)
+	maxvol = 32767 // (n_ch * 128)	# the mix cannot overflow
+
+	plays = [play(song, chmap, first, separate, ignored) for first in firsts]
 
 	# The samples played, and how fast: those played too fast are shrunk
 	fastest = {}
-	for (when, kind, ch, a) in timeline:
+	for (when, kind, ch, a) in sum((p[0] for p in plays), []):
 		if kind in ("on", "step"):
 			s = samples[a[0] - 1]
 			f = s["c5"] * 2 ** ((a[1] - 60) / 12.0) / SAMPLE_RATE
@@ -460,56 +494,58 @@ def convert(path, first_order=0):
 		s = samples[smp - 1]
 		return int(round(v * s["gv"] / 64.0 * song["chvol"][sorted(chmap)[ch]] / 64.0 * gv * maxvol / 64))
 
-	events = []
-	cur_smp = [0] * n_ch
-	for (when, kind, ch, a) in timeline:
-		if kind == "on":
-			smp, pitch, vol, offset = a
-			cur_smp[ch] = smp
-			s = out_samples[index[smp]]
-			st = step_of(smp, pitch)
-			v = volume(ch, vol, smp)
-			offset = int(offset * s["scale"])
-			if offset >= len(s["data"]):
-				continue
-			if offset:
-				events.append((when, bytes([0xc0 + ch, offset & 255, (offset >> 8) & 255, offset >> 16,
-							    index[smp], st & 255, st >> 8, v])))
-			else:
-				events.append((when, bytes([0x80 + ch, index[smp], st & 255, st >> 8, v])))
-		elif kind == "vol":
-			events.append((when, bytes([0x90 + ch, volume(ch, a[0], cur_smp[ch])])))
-		elif kind == "step":
-			st = step_of(a[0], a[1])
-			events.append((when, bytes([0xb0 + ch, st & 255, st >> 8])))
-		elif kind == "off":
-			events.append((when, bytes([0xa0 + ch])))
-	events.sort(key=lambda e: e[0])		# stable: a tick's events stay in order
+	tunes = []
+	for timeline, end, loop_time in plays:
+		events = []
+		cur_smp = [0] * n_ch
+		for (when, kind, ch, a) in timeline:
+			if kind == "on":
+				smp, pitch, vol, offset = a
+				cur_smp[ch] = smp
+				s = out_samples[index[smp]]
+				st = step_of(smp, pitch)
+				v = volume(ch, vol, smp)
+				offset = int(offset * s["scale"])
+				if offset >= len(s["data"]):
+					continue
+				if offset:
+					events.append((when, bytes([0xc0 + ch, offset & 255, (offset >> 8) & 255, offset >> 16,
+								    index[smp], st & 255, st >> 8, v])))
+				else:
+					events.append((when, bytes([0x80 + ch, index[smp], st & 255, st >> 8, v])))
+			elif kind == "vol":
+				events.append((when, bytes([0x90 + ch, volume(ch, a[0], cur_smp[ch])])))
+			elif kind == "step":
+				st = step_of(a[0], a[1])
+				events.append((when, bytes([0xb0 + ch, st & 255, st >> 8])))
+			elif kind == "off":
+				events.append((when, bytes([0xa0 + ch])))
+		events.sort(key=lambda e: e[0])		# stable: a tick's events stay in order
 
-	data = bytearray()
-	now = 0
-	loop_block = int(round(loop_time * BLOCK_RATE))
-	loop = None
-	for (when, ev) in events + [(end, b"")]:
-		b = int(round(when * BLOCK_RATE))
-		if loop is None and b >= loop_block:
-			while loop_block > now:
-				n = min(loop_block - now, 0x7f)
+		data = bytearray()
+		now = 0
+		loop_block = int(round(loop_time * BLOCK_RATE))
+		loop = None
+		for (when, ev) in events + [(end, b"")]:
+			b = int(round(when * BLOCK_RATE))
+			if loop is None and b >= loop_block:
+				while loop_block > now:
+					n = min(loop_block - now, 0x7f)
+					data.append(n)
+					now += n
+				if len(data) & 1:
+					data.append(0xff)
+				loop = len(data)
+			while b > now:
+				n = min(b - now, 0x7f)
 				data.append(n)
 				now += n
-			if len(data) & 1:
-				data.append(0xff)
-			loop = len(data)
-		while b > now:
-			n = min(b - now, 0x7f)
-			data.append(n)
-			now += n
-		data += ev
-	data.append(0)
-	if len(data) & 1:
+			data += ev
 		data.append(0)
-	return dict(stream=bytes(data), loop=loop, samples=out_samples, channels=n_ch, maxvol=maxvol,
-		    seconds=end, loop_seconds=loop_time, ignored=ignored)
+		if len(data) & 1:
+			data.append(0)
+		tunes.append(dict(stream=bytes(data), loop=loop, seconds=end, loop_seconds=loop_time))
+	return dict(tunes=tunes, samples=out_samples, channels=n_ch, maxvol=maxvol, ignored=ignored)
 
 def shrink(s, k):
 	"""The sample resampled to 1/k of its length (averaging), loop and all"""

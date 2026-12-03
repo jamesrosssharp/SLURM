@@ -19,7 +19,8 @@ program and three applets, loaded one at a time into the same 21K bytes
     the interrupt handlers and flash DMA. It loads and runs the crawl, then
     the title screen, then the Kakadu level. The music keeps playing while
     the next applet loads: `INTRO.IT` for the crawl and the title screen,
-    and `JPTE_1.IT` (its first tune) for the level.
+    and for the level, each of the tunes in `JPTE_1.IT` in turn, played
+    twice then faded out.
   - `src/applets/crawl`, `title`, `kakadu`: an applet each, linked with
     `screen.c` (sprites) and with what `src/exports.asm` lists from the
     resident program. Each one's `applet_main()` returns flags to the loader:

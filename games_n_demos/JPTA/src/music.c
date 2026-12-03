@@ -15,6 +15,10 @@
  * finished with; that is done long before the player gets to it. At the
  * end of the song's events, it goes on from its loop point.
  *
+ * Going round tunes (music_cycle()), the end of a tune's second time
+ * through starts a fade, and when it is silent, the next tune starts:
+ * the same as starting the song again, but from another one's events.
+ *
  * While it plays, the player has the flash: flash_copy() fits other reads
  * in between its own.
  */
@@ -89,6 +93,16 @@ static volatile short playing;
 static unsigned short master = FULL_VOL;
 static volatile unsigned short fade_step;
 static unsigned char song_vol[MUSIC_CHANNELS];	/* each channel's, as the song has it */
+
+/* music_cycle(): tunes cycle_first to cycle_first + cycle_n - 1, each
+ * played cycle_times then faded; cycle_n 0: just the one song */
+#define CYCLE_FADE	180		/* frames to fade a tune out */
+static short cycle_first, cycle_n, cycle_times;
+static short tune;			/* the one playing: its number */
+static short times;			/* how many times it has got to its end */
+static short next_tune;			/* faded: the next one, from the next block */
+
+static void fade_out(short frames);
 
 static void set_vol(short c, unsigned char v)
 {
@@ -171,6 +185,8 @@ static void follow_song(void)
 		if (e == 0)
 		{
 			/* round again, from the loop point in the next block */
+			if (cycle_n && ++times == cycle_times)
+				fade_out(CYCLE_FADE);
 			ev_i = 0;
 			ev_next = song->loop + 2 * EV_HALF;
 			queue_events(0, song->loop);
@@ -233,9 +249,30 @@ static void play_block(void)
 		for (c = 0; c < MUSIC_CHANNELS; c++)
 			set_vol(c, song_vol[c]);
 		if (!master)
+		{
 			fade_step = 0;
+			next_tune = cycle_n != 0;
+		}
 	}
-	follow_song();
+	if (next_tune)
+	{
+		/* the next tune, at full volume, from its start in the next
+		 * block (when its first events have been read) */
+		next_tune = 0;
+		tune = tune + 1 < cycle_first + cycle_n ? tune + 1 : cycle_first;
+		song = &MUSIC_SONG[tune];
+		times = 0;
+		for (c = 0; c < MUSIC_CHANNELS; c++)
+			mix_chans[c].active = 0;
+		master = FULL_VOL;
+		ev_i = 0;
+		ev_next = 2 * EV_HALF;
+		queue_events(0, 0);
+		queue_events(1, EV_HALF);
+		ev_wait = 1;
+	}
+	else
+		follow_song();
 
 	/* the reads for the next block */
 	for (c = 0; c < MUSIC_CHANNELS; c++)
@@ -297,16 +334,15 @@ static void audio_clear(void)
 	}
 }
 
-void music_start(short n)
+static void start(short n)
 {
 	short i;
 
 	if (playing)
-	{
-		if (song == &MUSIC_SONG[n])
-			return;
 		music_stop();
-	}
+	tune = n;
+	times = 0;
+	next_tune = 0;
 	song = &MUSIC_SONG[n];
 	/* the start of the song, while the flash is still ours */
 	flash_dma(song->flash, WORD_ADDR(evbuf), EV_HALF);
@@ -364,11 +400,35 @@ void flash_copy(unsigned long from, unsigned short to, unsigned short words)
 /* About 95.4 audio blocks a second (music.asm), 59.5 frames */
 #define BLOCKS_PER_FRAME_X8	13
 
-void music_fade(short frames)
+static void fade_out(short frames)
 {
 	short blocks = frames * BLOCKS_PER_FRAME_X8 / 8;
 
 	fade_step = FULL_VOL / (blocks > 0 ? blocks : 1);
+}
+
+void music_start(short n)
+{
+	if (playing && !cycle_n && tune == n)
+		return;
+	cycle_n = 0;
+	start(n);
+}
+
+void music_cycle(short first, short n, short times_each)
+{
+	if (playing && cycle_n == n && cycle_first == first)
+		return;
+	start(first);
+	cycle_first = first;
+	cycle_times = times_each;
+	cycle_n = n;		/* last: the interrupt looks at it */
+}
+
+void music_fade(short frames)
+{
+	cycle_n = 0;		/* no next tune after it */
+	fade_out(frames);
 }
 
 void music_stop(void)

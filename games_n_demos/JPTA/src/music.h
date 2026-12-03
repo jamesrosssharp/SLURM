@@ -26,14 +26,19 @@
  * one stops first. */
 void music_start(short n);
 
+/* Go round songs first to first + n - 1 (the tunes of a module, song.h),
+ * each played through 'times' times, then faded out. If they are going
+ * round already, they go on. */
+void music_cycle(short first, short n, short times);
+
 /* Copy words from flash (word address) to memory (word address), and wait:
  * while the music plays, a piece at a time between the player's own
  * reads. Use this, not the flash DMA, for every read. */
 void flash_copy(unsigned long from, unsigned short to, unsigned short words);
 
-/* Fade it out to silence over about this many video frames. It plays on,
- * silent, until music_stop() or music_start() (which starts at full
- * volume). */
+/* Fade it out to silence over about this many video frames (and stop
+ * going round songs). It plays on, silent, until music_stop() or
+ * music_start() (which starts at full volume). */
 void music_fade(short frames);
 
 /* Stop it, and the audio core */

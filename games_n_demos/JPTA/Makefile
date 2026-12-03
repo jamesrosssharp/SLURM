@@ -35,8 +35,9 @@ APPLET_FLASH_H = $(BUILD_DIR)/applet_flash.h
 HEADERS = $(wildcard src/*.h) $(APPLET_FLASH_H)
 
 # Small rather than fast where speed doesn't matter (the crawl's drawing is
-# in crawl.asm)
+# in crawl.asm, the music's mixing in music.asm)
 SMALL = crawl/crawl.o kakadu/actors.o
+$(BUILD_DIR)/music.o: CFLAGS += -Os
 
 all: $(TARGET)
 

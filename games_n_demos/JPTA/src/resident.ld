@@ -10,7 +10,7 @@
  * that loading an applet leaves them be.
  */
 
-STACK_SIZE = 0x400;
+STACK_SIZE = 0x400;	/* it has been seen to use about 0x9a */
 
 MEMORY {
 	bootloader (wx) : ORIGIN = 0x0000, LENGTH = 0x200

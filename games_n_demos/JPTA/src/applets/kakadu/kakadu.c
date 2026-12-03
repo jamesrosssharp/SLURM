@@ -18,8 +18,8 @@
  * nothing needs the map outside the window.
  *
  * Out of hearts, the level ends (APPLET_DIED), and the loader starts it
- * again. It fades in from black each time. Its music, JPTE_1.IT, plays on
- * through that. All the level's
+ * again. It fades in from black each time. Its music goes round the
+ * tunes of JPTE_1.IT, each twice then faded out, on through that. All the level's
  * flash reads go through flash_copy() (music.h), between the music's.
  *
  * Video memory (word addresses): tiles 0-255 at 0x8000 and tiles 256-511
@@ -584,7 +584,8 @@ short applet_main(short player)
 
 	level_palettes(0);		/* black, to fade in from */
 
-	music_start(SONG_KAKADU);	/* the title's stops: it plays on after a death */
+	/* the title's stops; round JPTE_1.IT's tunes, on after a death */
+	music_cycle(SONG_KAKADU, SONG_KAKADU_TUNES, 2);
 	flash_copy(KAKADU_FLASH, KAKADU_RAM, KAKADU_WORDS);
 	john_start();
 	follow_camera(camera_x());	/* the first window, before John moves */

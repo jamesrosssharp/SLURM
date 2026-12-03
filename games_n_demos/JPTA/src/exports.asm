@@ -28,6 +28,7 @@
 	.extern music_start
 	.extern music_stop
 	.extern music_fade
+	.extern music_cycle
 
 exports:
 	// top.asm, interrupt.asm (game_io.h)
@@ -56,6 +57,7 @@ exports:
 	dw music_start
 	dw music_stop
 	dw music_fade
+	dw music_cycle
 	dw flash_copy
 
 	.end
