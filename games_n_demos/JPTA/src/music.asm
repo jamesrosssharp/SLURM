@@ -171,7 +171,7 @@ flash_handler.done:
 	add	r13, 4
 	iret
 
-	.section hidata
+	.section musicbuf
 
 music_mixbuf:
 	.times 512 db 0

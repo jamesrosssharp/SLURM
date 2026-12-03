@@ -1,13 +1,14 @@
 /*
  * applet.ld: an applet (src/applet.h), in the applets' memory between the
- * resident program and KAKADU_RAM. Its header (header.asm) comes first.
+ * resident program and the music's buffers. Its header (header.asm) comes
+ * first.
  *
  * The Makefile puts build/exports.ld (tools/exports.py) in front of this:
  * the addresses of what the resident program gives the applets.
  */
 
 MEMORY {
-	applet (wx) : ORIGIN = 0x2000, LENGTH = 0x6000
+	applet (wx) : ORIGIN = 0x2000, LENGTH = 0x5300
 }
 
 SECTIONS

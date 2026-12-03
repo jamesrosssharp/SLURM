@@ -28,7 +28,7 @@
  * black, or the corners, with every star of every sprite, would be
  * crowded with them.
  *
- * All of it is in KAKADU_RAM, with the music's buffers at its bottom. The
+ * All of it is in KAKADU_RAM. The
  * music (INTRO.IT) starts with the crawl and plays on, while the title
  * screen loads, into it.
  */
@@ -289,7 +289,7 @@ short applet_main(short arg)
 		dirty[i] = 0;
 	for (i = 1; i <= TEXT_COLOURS; i++)
 		__out(PALETTE + COL(i), dim(TEXT_RGB, i * 15 / TEXT_COLOURS));
-	music_start();
+	music_start(SONG_INTRO);
 
 	/* until the last row of the text has gone past the top */
 	end = (CRAWL_TEXT_ROWS << CRAWL_Z_SHIFT) + zt[0];

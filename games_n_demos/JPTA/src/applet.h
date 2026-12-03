@@ -9,9 +9,10 @@
  *
  *	0x0000 - 0x01ff	the boot loader, then the vectors
  *	0x0200 - 0x1fff	the resident program, and its stack at the top
- *	0x2000 - 0x7fff	the applet: code, data and bss (APPLET_BASE)
- *	0x8000 - 0xffff	KAKADU_RAM: the music's buffers, and the enemies'
- *			frames, the crawl's or the title's pictures
+ *	0x2000 - 0x72ff	the applet: code, data and bss (APPLET_BASE)
+ *	0x7300 - 0x7fff	the music's buffers (the resident program's)
+ *	0x8000 - 0xffff	KAKADU_RAM: the enemies' frames, or the crawl's or
+ *			the title's pictures
  *
  * An applet starts with a header (src/applets/header.asm): the address of
  * its applet_main(). The loader calls that with an argument, and it returns
@@ -29,7 +30,7 @@
 #define APPLET_H
 
 #define APPLET_BASE		0x2000	/* bytes: must match src/resident.ld and src/applets/applet.ld */
-#define APPLET_SIZE		0x6000
+#define APPLET_SIZE		0x5300
 #define APPLET_WORDS		(APPLET_SIZE / 2)
 
 #include "applet_flash.h"	/* APPLET_FLASH_OFFSET: bytes into the flash image */

@@ -12,13 +12,14 @@ The program
 -----------
 
 There isn't room in memory for all of it at once, so it is a small resident
-program and three applets, loaded one at a time into the same 24K bytes
+program and three applets, loaded one at a time into the same 21K bytes
 (`src/applet.h`):
 
   - `src/`: the resident program: the loader (`loader.c`), the music player,
     the interrupt handlers and flash DMA. It loads and runs the crawl, then
     the title screen, then the Kakadu level. The music keeps playing while
-    the next applet loads.
+    the next applet loads: `INTRO.IT` for the crawl and the title screen,
+    and `JPTE_1.IT` (its first tune) for the level.
   - `src/applets/crawl`, `title`, `kakadu`: an applet each, linked with
     `screen.c` (sprites) and with what `src/exports.asm` lists from the
     resident program. Each one's `applet_main()` returns flags to the loader:

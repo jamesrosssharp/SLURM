@@ -63,8 +63,7 @@ extern short star;		/* frames left of the star: enemies can't hurt him */
 #define KEY_A		16
 #define KEY_B		32
 
-/* The resident program's (loader.c) */
-void flash_copy(unsigned long from, unsigned short to, unsigned short words);	/* word addresses; waits */
+/* The resident program's: and flash_copy(), music_start() (music.h) */
 void load_palette(const short* palette, int offset, int len);
 
 /* screen.c: all sprites' rows are SPRITE_ROW words apart */
@@ -76,6 +75,9 @@ void frame_end(void);		/* show them at the next vertical blank */
 void frame_wait(void);		/* or: wait for the vertical blank, */
 void sprites_show(void);	/* then show them */
 void sprites_off(void);		/* none, from the next vertical blank */
+#define FADE_FULL	16	/* the brightest level of a fade */
+void load_palette_dim(const unsigned short* pal, short first, short n, short level);
+unsigned short colour_dim(unsigned short rgb, short level);	/* 0xRGB at level/FADE_FULL */
 
 /* kakadu.c */
 short solid(short x0, short y0, short x1, short y1);

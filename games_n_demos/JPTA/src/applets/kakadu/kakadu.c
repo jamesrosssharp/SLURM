@@ -18,7 +18,9 @@
  * nothing needs the map outside the window.
  *
  * Out of hearts, the level ends (APPLET_DIED), and the loader starts it
- * again.
+ * again. It fades in from black each time. Its music, JPTE_1.IT, plays on
+ * through that. All the level's
+ * flash reads go through flash_copy() (music.h), between the music's.
  *
  * Video memory (word addresses): tiles 0-255 at 0x8000 and tiles 256-511
  * at 0xc000, copied there from the asset bundle by the boot loader. That
@@ -32,11 +34,13 @@
 #include "applet.h"
 #include "jpta.h"
 #include "kakadu.h"
+#include "music.h"
 
 #define BG_LEFT		24	/* screen (0, 0) in background raster coordinates */
 #define BG_TOP		16
 
 #define SHOT_GAP	12	/* frames between shots */
+#define FADE_IN		32	/* frames to fade the level in from black */
 
 /* John's speed, in 1/16 pixel (per frame, and per frame per frame) */
 #define MAX_SPEED	32
@@ -555,6 +559,18 @@ static short camera_x(void)
 	return clamp(PX(john.x) + JOHN_W / 2 - SCREEN_W / 2, 0, LEVEL_PX_W - SCREEN_W);
 }
 
+/* The level's colours at level/FADE_FULL of their brightness */
+static void level_palettes(short level)
+{
+	/* Colour 0 is see-through in both layers, so the screen background
+	 * shows there: make it the same colour */
+	__out(0x5d22, colour_dim(tiles_palette[0], level));
+	load_palette_dim(tiles_palette, 0, 16, level);
+	load_palette_dim(john_palette, PAL_JOHN * 16, 32, level);
+	load_palette_dim(john_bright_palette, PAL_JOHN_BRIGHT * 16, 32, level);
+	load_palette_dim(kakadu_palette, PAL_KAKADU * 16, 32, level);
+}
+
 short applet_main(short player)
 {
 	short facing_left = 0;
@@ -562,17 +578,13 @@ short applet_main(short player)
 	short climbed = 0, climb = 0;		/* the same for climbing */
 	unsigned short prev_keys = 0;
 	short reload = 0;
+	short fade = 0;			/* frames into the fade in */
 
 	(void)player;			/* John is the only one in the level so far */
 
-	/* Colour 0 is see-through in both layers, so the screen background
-	 * shows there: make it the same colour */
-	__out(0x5d22, tiles_palette[0]);
-	load_palette((const short*)tiles_palette, 0, 16);
-	load_palette((const short*)john_palette, PAL_JOHN * 16, 32);
-	load_palette((const short*)john_bright_palette, PAL_JOHN_BRIGHT * 16, 32);
-	load_palette((const short*)kakadu_palette, PAL_KAKADU * 16, 32);
+	level_palettes(0);		/* black, to fade in from */
 
+	music_start(SONG_KAKADU);	/* the title's stops: it plays on after a death */
 	flash_copy(KAKADU_FLASH, KAKADU_RAM, KAKADU_WORDS);
 	john_start();
 	follow_camera(camera_x());	/* the first window, before John moves */
@@ -673,5 +685,10 @@ short applet_main(short player)
 		hud_draw();
 
 		show();
+		if (fade <= FADE_IN)
+		{
+			level_palettes(FADE_FULL * fade / FADE_IN);
+			fade++;
+		}
 	}
 }

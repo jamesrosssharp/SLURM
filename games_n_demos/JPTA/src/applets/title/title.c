@@ -8,8 +8,8 @@
  * game: the one chosen is in full colour, bobbing on his toes, the other
  * darker and still, and his name over his head, under "CHOOSE PLAYER".
  * A or B starts the game as him (pressed before the title
- * is down, it skips to the end of that): the screen ends, with
- * APPLET_PETE if it's Pete.
+ * is down, it skips to the end of that): the screen and the music fade
+ * out, and it ends, with APPLET_PETE if it's Pete.
  *
  * All are 5 bpp sprites (assets/title.h). They use memory the game fills
  * later: the shield, the chain and the boxers go where the enemies will (KAKADU_RAM),
@@ -17,7 +17,7 @@
  * all put away before the game starts.
  *
  * The music, INTRO.IT, plays throughout (music.c), on from the opening
- * crawl, and the loader stops it for the game.
+ * crawl, until the level starts its own.
  */
 
 #include <game_io.h>
@@ -53,6 +53,7 @@
 #define CHOOSE_ABOVE	44		/* "CHOOSE PLAYER": rows above the boxers' tops */
 #define NAME_ABOVE	14		/* the chosen one's name */
 #define BOB_STEP	6		/* the chosen one's bob, along the sine table */
+#define FADE_OUT	48		/* frames to fade the screen and music out */
 
 /* sin(i * 2 pi / 256) * 64, the SlurmDemo intro's */
 static const signed char sine[256] = {
@@ -127,14 +128,15 @@ short applet_main(short arg)
 	short t = 0;
 	unsigned char sway_x = 0, sway_y = 0;
 	unsigned char bob = 0;
+	short fade = 0;		/* frames into the fade out; 0: not yet */
 
 	__out(0x5d22, title_palette[0]);	/* the screen's background */
 	load_palette((const short*)title_palette, PAL_TITLE * 16, 32);
 	load_palette((const short*)shield_palette, PAL_SHIELD * 16, 32);
 	/* the music plays on from the crawl (if it wasn't skipped) */
-	music_copy(TITLE_BG_FLASH, TITLE_BG_RAM, TITLE_BG_WORDS);
-	music_copy(TITLE_ART_FLASH, TITLE_ART_RAM, TITLE_ART_WORDS);
-	music_start();
+	flash_copy(TITLE_BG_FLASH, TITLE_BG_RAM, TITLE_BG_WORDS);
+	flash_copy(TITLE_ART_FLASH, TITLE_ART_RAM, TITLE_ART_WORDS);
+	music_start(SONG_INTRO);
 
 	while (1)
 	{
@@ -143,6 +145,8 @@ short applet_main(short arg)
 		short y0, frame, chain_x, title_y, boxer_y, bob_y;
 
 		prev_keys = keys;
+		if (fade)
+			pressed = 0;	/* chosen */
 		if (pressed & KEY_LEFT)
 			player = PLAYER_JOHN;
 		if (pressed & KEY_RIGHT)
@@ -150,7 +154,10 @@ short applet_main(short arg)
 		if (pressed & (KEY_A | KEY_B))
 		{
 			if (clock == INTRO_END)
-				break;
+			{
+				fade = 1;
+				music_fade(FADE_OUT);
+			}
 			clock = INTRO_END;
 		}
 
@@ -193,6 +200,17 @@ short applet_main(short arg)
 		}
 		draw_wide(TITLE_ART_RAM, TITLE_X, title_y, TITLE_W, TITLE_H, PAL_TITLE);
 		frame_end();
+
+		if (fade)
+		{
+			short level = FADE_FULL - FADE_FULL * fade / FADE_OUT;
+
+			__out(0x5d22, colour_dim(title_palette[0], level));
+			load_palette_dim(title_palette, PAL_TITLE * 16, 32, level);
+			load_palette_dim(shield_palette, PAL_SHIELD * 16, 32, level);
+			if (fade++ == FADE_OUT)
+				break;
+		}
 	}
 
 	/* off the screen before the game copies its own over them */

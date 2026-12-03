@@ -26,8 +26,8 @@
 	.extern flash_copy
 	.extern vsync
 	.extern music_start
-	.extern music_copy
 	.extern music_stop
+	.extern music_fade
 
 exports:
 	// top.asm, interrupt.asm (game_io.h)
@@ -49,13 +49,13 @@ exports:
 	dw load_sprite_h
 	dw load_sprite_a
 
-	// loader.c: flash DMA, and the flag the vsync interrupt sets
-	dw flash_copy
+	// loader.c: the flag the vsync interrupt sets
 	dw vsync
 
-	// music.c (music.h)
+	// music.c (music.h): the music, and flash reads
 	dw music_start
-	dw music_copy
 	dw music_stop
+	dw music_fade
+	dw flash_copy
 
 	.end

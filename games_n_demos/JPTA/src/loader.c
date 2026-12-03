@@ -4,13 +4,14 @@
  * title screen, then the Kakadu level as the player chose, started again
  * each time John is out of hearts.
  *
- * Loading reads flash with music_copy(), so the music, which the crawl
- * starts and the title plays on with, carries on through it. The level
- * has no music, and needs the flash and the music's memory for itself: the
- * music stops before it is loaded.
+ * Loading reads flash with flash_copy() (music.c), which shares it with
+ * the music player, so the music carries on through it: the crawl starts
+ * the intro's, which the title plays on with, and the level its own, which
+ * plays on when it starts again.
  *
- * flash_copy() is here too, and the variables the interrupt handlers
- * (top.asm, music.asm) set, as the applets come and go under them.
+ * The flash DMA itself is here (flash_dma()), and the variables the
+ * interrupt handlers (top.asm, music.asm) set, as the applets come and go
+ * under them.
  */
 
 #include <game_io.h>
@@ -29,8 +30,9 @@ volatile short flash_complete;
 #define SPI_FLASH_DMA_ADDR	0x4005
 #define SPI_FLASH_DMA_COUNT	0x4006
 
-/* Copy words from flash (word address) to memory (word address), and wait */
-void flash_copy(unsigned long from, unsigned short to, unsigned short words)
+/* Copy words from flash (word address) to memory (word address), and wait:
+ * only while the music isn't playing (flash_copy() knows) */
+void flash_dma(unsigned long from, unsigned short to, unsigned short words)
 {
 	flash_complete = 0;
 	__out(SPI_FLASH_ADDR_LO, (unsigned short)from);
@@ -45,7 +47,7 @@ void flash_copy(unsigned long from, unsigned short to, unsigned short words)
 /* Load applet n over the last one and run it, with arg; its flags back */
 static short run(short n, short arg)
 {
-	music_copy(APPLET_FLASH(n), APPLET_BASE / 2, APPLET_WORDS);
+	flash_copy(APPLET_FLASH(n), APPLET_BASE / 2, APPLET_WORDS);
 	return (*(const applet_main_t*)APPLET_BASE)(arg);
 }
 
@@ -69,7 +71,6 @@ int main(void)
 	{
 		flags = run(APPLET_TITLE, 0);
 		player = flags & APPLET_PETE ? PLAYER_PETE : PLAYER_JOHN;
-		music_stop();
 		while (run(APPLET_KAKADU, player) & APPLET_DIED)
 			;
 	}

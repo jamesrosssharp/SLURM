@@ -6,8 +6,8 @@
  * resident program's code, data and bss, and its stack, must all fit below
  * the applets' memory: the stack is reserved here (.stack) so that the
  * linker counts it, and top.asm starts it at the top of 'ram'. The
- * music's buffers (section hidata) are at 0x8000, at the bottom of
- * KAKADU_RAM.
+ * music's buffers (section musicbuf) are above the applets' memory, so
+ * that loading an applet leaves them be.
  */
 
 STACK_SIZE = 0x400;
@@ -15,8 +15,8 @@ STACK_SIZE = 0x400;
 MEMORY {
 	bootloader (wx) : ORIGIN = 0x0000, LENGTH = 0x200
 	ram (wx) : ORIGIN = 0x200, LENGTH = 0x1e00
-	applet (wx) : ORIGIN = 0x2000, LENGTH = 0x6000
-	hiram (wx) : ORIGIN = 0x8000, LENGTH = 0x8000
+	applet (wx) : ORIGIN = 0x2000, LENGTH = 0x5300
+	music (w) : ORIGIN = 0x7300, LENGTH = 0x0d00
 }
 
 SECTIONS
@@ -45,9 +45,9 @@ SECTIONS
 		. = . + STACK_SIZE;
 	} > ram
 
-	.hidata : {
-		*( .hidata )
-	} > hiram
+	.musicbuf (NOLOAD) : {
+		*( .musicbuf )
+	} > music
 
 	_end = .;
 }

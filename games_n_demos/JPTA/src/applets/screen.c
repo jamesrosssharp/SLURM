@@ -120,3 +120,20 @@ void sprites_off(void)
 	sprites_begin();
 	frame_end();
 }
+
+/* n colours (0xRGB) to the palette from colour 'first', at level/FADE_FULL
+ * of their brightness: for fading the screen in and out */
+void load_palette_dim(const unsigned short* pal, short first, short n, short level)
+{
+	short i;
+
+	for (i = 0; i < n; i++)
+		__out(0x5e00 + first + i, colour_dim(pal[i], level));
+}
+
+unsigned short colour_dim(unsigned short rgb, short level)
+{
+	unsigned short r = (rgb >> 8) & 15, g = (rgb >> 4) & 15, b = rgb & 15;
+
+	return (r * level / FADE_FULL) << 8 | (g * level / FADE_FULL) << 4 | (b * level / FADE_FULL);
+}

@@ -16,11 +16,19 @@
 #
 #	The effects are worked out here, a tick at a time, as the player's
 #	volume and pitch changes: volume slides (D, K), portamento (E, F, G),
-#	vibrato (H, K), retrigger (Q), sample offset (O), note delay and cut
-#	(SDx, SCx), speed and tempo (A, T). Others are reported and ignored.
+#	vibrato (H, K, U), retrigger (Q), sample offset (O), note delay and cut
+#	(SDx, SCx), speed and tempo (A, T), and position jumps and pattern
+#	breaks (B, C). Others are reported and ignored.
+#
+#	The song is played from an order (a module can hold more than one tune,
+#	each looping round with B), until it ends or comes back to a row it
+#	has played: there it loops, from the end back to that row (the loop
+#	point; the start of the song if it just ends).
+#
 #	The stream, timed in blocks (each event at the block nearest its time):
 #
-#	  0x00              end of song: start again from the beginning
+#	  0x00              end of song: go on from the loop point, at byte
+#	                    'loop' of the stream (even)
 #	  0x01 - 0x7f       wait that many blocks
 #	  0x80 + c, s, lo, hi, v
 #	                    note on channel c: sample s from its start, a step
@@ -31,10 +39,13 @@
 #	  0xb0 + c, lo, hi  channel c's step
 #	  0xc0 + c, o0, o1, o2, s, lo, hi, v
 #	                    a note on from sample byte o2 << 16 | o1 << 8 | o0
+#	                    (0xc0 - 0xfe)
+#	  0xff              nothing (puts the loop point on an even byte)
 #
 #	The player mixes in mono; panning is ignored.
 #
-#	Used by gen-assets.py: convert(path) returns the stream and samples.
+#	Used by gen-assets.py: convert(path, first_order) returns the stream,
+#	its loop point and the samples.
 #
 
 import math
@@ -216,7 +227,7 @@ class Chan:
 		self.retrig = 0
 		self.sent_vol = self.sent_step = None
 
-def convert(path):
+def convert(path, first_order=0):
 	song = read_it(path)
 	samples = song["samples"]
 	speed, tempo = song["speed"], song["tempo"]
@@ -282,116 +293,141 @@ def convert(path):
 			amount = p / 16.0 if tick else 0
 		c.pitch += -amount if down else amount
 
-	for o in song["orders"]:
-		if o == 255:
-			break
-		if o == 254:
+	orders = song["orders"]
+	row_time = {}			# (order, row) -> when it was played
+	loop_time = 0.0
+	oi, r = first_order, 0
+	while True:
+		if oi >= len(orders) or orders[oi] == 255:
+			break			# the end: round again from the start
+		if orders[oi] == 254:		# a separator: skipped
+			oi += 1
 			continue
-		for row in song["patterns"][o]:
-			evs = {}
-			for ev in row:
-				fx = ev.get("fx", (0, 0))
-				if fx[0] == 1 and fx[1]:		# Axx
-					speed = fx[1]
-				elif fx[0] == 20:			# Txx
-					if fx[1] >= 0x20:
-						tempo = fx[1]
-				if ev["ch"] in chmap:
-					evs[chmap[ev["ch"]]] = ev
-				elif fx[0] not in (0, 1, 20):
-					ignored["%s on an empty channel" % fx_name(fx[0])] = 1
-			tick_len = 2.5 / tempo
-			for ch, c in enumerate(chans):
-				ev = evs.get(ch, {})
-				fx, p = ev.get("fx", (0, 0))
-				delay = (p & 15) if fx == 19 and p >> 4 == 0xd else 0
-				cut = (p & 15) if fx == 19 and p >> 4 == 0xc else None
-				vib = fx in (8, 11)
-				for tick in range(speed):
-					when = t + tick * tick_len
-					if tick == delay:
-						note = ev.get("note")		# None: none
-						ins = ev.get("ins", 0)
-						vol = ev.get("vol")
-						if ins and samples[ins - 1] is None:
-							ins = 0
-						if ins:
-							c.smp = ins
-							c.vol = samples[ins - 1]["vol"]
-						if vol is not None and vol <= 64:
-							c.vol = vol
-						elif vol is not None:
-							ignored["volume column %d" % vol] = 1
-						if note is None:
-							pass
-						elif note >= 120:	# off, cut or fade
-							if c.on:
-								timeline.append((when, "off", ch, ()))
-							c.on = False
-						elif note < 120 and c.smp:
-							if fx == 7 and c.on:	# tone portamento: no new note
-								c.target = note
-							else:
-								c.pitch = c.target = note
-								offset = 0
-								if fx == 15:
-									if p:
-										c.o_mem = p
-									offset = c.o_mem * 256
-								c.retrig = 0
-								note_on(ch, c, when, offset)
-					if fx == 4 or fx == 11:				# D, K
-						vol_slide(c, p, tick)
-					elif fx == 5:					# E
-						porta(c, p, tick, True)
-					elif fx == 6:					# F
-						porta(c, p, tick, False)
-					elif fx == 7:					# G
-						if p:
-							c.g_mem = p
-							if not song["compat_g"]:
-								c.ef_mem = p
-						if tick:
-							step = c.g_mem / 16.0
-							if c.pitch < c.target:
-								c.pitch = min(c.target, c.pitch + step)
-							else:
-								c.pitch = max(c.target, c.pitch - step)
-					elif fx == 17:					# Q
-						if p:
-							c.q_mem = p
-						c.retrig += 1
-						if c.q_mem & 15 and c.retrig % (c.q_mem & 15) == 0 and c.on and tick:
-							if c.q_mem >> 4:
-								ignored["Q with a volume change"] = 1
-							note_on(ch, c, when)
-					elif fx == 19 and p >> 4 in (0xc, 0xd):		# SCx, SDx
+		rows = song["patterns"][orders[oi]]
+		if r >= len(rows):
+			oi, r = oi + 1, 0
+			continue
+		if (oi, r) in row_time:
+			loop_time = row_time[(oi, r)]	# here before: loop back to it
+			break
+		row_time[(oi, r)] = t
+		row = rows[r]
+		# after it: B to an order, C to a row of the next (or B's) order
+		to_order = to_row = None
+		for ev in row:
+			fx = ev.get("fx", (0, 0))
+			if fx[0] == 2:
+				to_order = fx[1]
+			elif fx[0] == 3:
+				to_row = fx[1]
+		if to_order is not None or to_row is not None:
+			oi, r = (oi + 1 if to_order is None else to_order), (to_row or 0)
+		else:
+			r += 1
+		evs = {}
+		for ev in row:
+			fx = ev.get("fx", (0, 0))
+			if fx[0] == 1 and fx[1]:		# Axx
+				speed = fx[1]
+			elif fx[0] == 20:			# Txx
+				if fx[1] >= 0x20:
+					tempo = fx[1]
+			if ev["ch"] in chmap:
+				evs[chmap[ev["ch"]]] = ev
+			elif fx[0] not in (0, 1, 2, 3, 20):
+				ignored["%s on an empty channel" % fx_name(fx[0])] = 1
+		tick_len = 2.5 / tempo
+		for ch, c in enumerate(chans):
+			ev = evs.get(ch, {})
+			fx, p = ev.get("fx", (0, 0))
+			delay = (p & 15) if fx == 19 and p >> 4 == 0xd else 0
+			cut = (p & 15) if fx == 19 and p >> 4 == 0xc else None
+			vib = fx in (8, 11, 21)
+			for tick in range(speed):
+				when = t + tick * tick_len
+				if tick == delay:
+					note = ev.get("note")		# None: none
+					ins = ev.get("ins", 0)
+					vol = ev.get("vol")
+					if ins and samples[ins - 1] is None:
+						ins = 0
+					if ins:
+						c.smp = ins
+						c.vol = samples[ins - 1]["vol"]
+					if vol is not None and vol <= 64:
+						c.vol = vol
+					elif vol is not None:
+						ignored["volume column %d" % vol] = 1
+					if note is None:
 						pass
-					elif fx not in (0, 1, 8, 15, 20):
-						ignored["%s%02X" % (fx_name(fx), p)] = ignored.get("%s%02X" % (fx_name(fx), p), 0) + 1
-					if fx == 8 and p:				# H
-						if p >> 4:
-							c.vib_speed = p >> 4
-						if p & 15:
-							c.vib_depth = p & 15
-					if cut is not None and tick == cut and c.on:
-						timeline.append((when, "off", ch, ()))
+					elif note >= 120:	# off, cut or fade
+						if c.on:
+							timeline.append((when, "off", ch, ()))
 						c.on = False
+					elif note < 120 and c.smp:
+						if fx == 7 and c.on:	# tone portamento: no new note
+							c.target = note
+						else:
+							c.pitch = c.target = note
+							offset = 0
+							if fx == 15:
+								if p:
+									c.o_mem = p
+								offset = c.o_mem * 256
+							c.retrig = 0
+							note_on(ch, c, when, offset)
+				if fx == 4 or fx == 11:				# D, K
+					vol_slide(c, p, tick)
+				elif fx == 5:					# E
+					porta(c, p, tick, True)
+				elif fx == 6:					# F
+					porta(c, p, tick, False)
+				elif fx == 7:					# G
+					if p:
+						c.g_mem = p
+						if not song["compat_g"]:
+							c.ef_mem = p
+					if tick:
+						step = c.g_mem / 16.0
+						if c.pitch < c.target:
+							c.pitch = min(c.target, c.pitch + step)
+						else:
+							c.pitch = max(c.target, c.pitch - step)
+				elif fx == 17:					# Q
+					if p:
+						c.q_mem = p
+					c.retrig += 1
+					if c.q_mem & 15 and c.retrig % (c.q_mem & 15) == 0 and c.on and tick:
+						if c.q_mem >> 4:
+							ignored["Q with a volume change"] = 1
+						note_on(ch, c, when)
+				elif fx == 19 and p >> 4 in (0xc, 0xd):		# SCx, SDx
+					pass
+				elif fx not in (0, 1, 2, 3, 8, 15, 20, 21):
+					ignored["%s%02X" % (fx_name(fx), p)] = ignored.get("%s%02X" % (fx_name(fx), p), 0) + 1
+				if fx in (8, 21) and p:				# H, U (fine)
+					if p >> 4:
+						c.vib_speed = p >> 4
+					if p & 15:
+						c.vib_depth = (p & 15) / (1 if fx == 8 else 4.0)
+				if cut is not None and tick == cut and c.on:
+					timeline.append((when, "off", ch, ()))
+					c.on = False
 
-					# the pitch and volume at the end of the tick
-					pitch = c.pitch
-					if vib and (tick or song["old_fx"]):
-						depth = c.vib_depth / (32.0 if song["old_fx"] else 16.0)
-						pitch += depth * math.sin(c.vib_pos * 2 * math.pi / 256)
-						c.vib_pos = (c.vib_pos + c.vib_speed * 4) & 255
-					if c.on:
-						if c.vol != c.sent_vol:
-							timeline.append((when, "vol", ch, (c.vol,)))
-							c.sent_vol = c.vol
-						if pitch != c.sent_step:
-							timeline.append((when, "step", ch, (c.smp, pitch)))
-							c.sent_step = pitch
-			t += speed * tick_len
+				# the pitch and volume at the end of the tick
+				pitch = c.pitch
+				if vib and (tick or song["old_fx"]):
+					depth = c.vib_depth / (32.0 if song["old_fx"] else 16.0)
+					pitch += depth * math.sin(c.vib_pos * 2 * math.pi / 256)
+					c.vib_pos = (c.vib_pos + c.vib_speed * 4) & 255
+				if c.on:
+					if c.vol != c.sent_vol:
+						timeline.append((when, "vol", ch, (c.vol,)))
+						c.sent_vol = c.vol
+					if pitch != c.sent_step:
+						timeline.append((when, "step", ch, (c.smp, pitch)))
+						c.sent_step = pitch
+		t += speed * tick_len
 	end = t
 
 	# The samples played, and how fast: those played too fast are shrunk
@@ -452,23 +488,28 @@ def convert(path):
 
 	data = bytearray()
 	now = 0
-	for (when, ev) in events:
+	loop_block = int(round(loop_time * BLOCK_RATE))
+	loop = None
+	for (when, ev) in events + [(end, b"")]:
 		b = int(round(when * BLOCK_RATE))
+		if loop is None and b >= loop_block:
+			while loop_block > now:
+				n = min(loop_block - now, 0x7f)
+				data.append(n)
+				now += n
+			if len(data) & 1:
+				data.append(0xff)
+			loop = len(data)
 		while b > now:
 			n = min(b - now, 0x7f)
 			data.append(n)
 			now += n
 		data += ev
-	b = int(round(end * BLOCK_RATE))
-	while b > now:
-		n = min(b - now, 0x7f)
-		data.append(n)
-		now += n
 	data.append(0)
 	if len(data) & 1:
 		data.append(0)
-	return dict(stream=bytes(data), samples=out_samples, channels=n_ch, maxvol=maxvol,
-		    seconds=end, ignored=ignored)
+	return dict(stream=bytes(data), loop=loop, samples=out_samples, channels=n_ch, maxvol=maxvol,
+		    seconds=end, loop_seconds=loop_time, ignored=ignored)
 
 def shrink(s, k):
 	"""The sample resampled to 1/k of its length (averaging), loop and all"""
@@ -509,9 +550,9 @@ def padded(s):
 
 if __name__ == "__main__":
 	m = convert(sys.argv[1])
-	print("%d channels, %d samples (%d bytes), %d bytes of events, %.1f s" %
+	print("%d channels, %d samples (%d bytes), %d bytes of events, %.1f s, looping from %.1f s (byte %d)" %
 	      (m["channels"], len(m["samples"]), sum(len(padded(s)) for s in m["samples"]),
-	       len(m["stream"]), m["seconds"]))
+	       len(m["stream"]), m["seconds"], m["loop_seconds"], m["loop"]))
 	for s in m["samples"]:
 		if s["scale"] != 1:
 			print("shrunk to %.3f: %d bytes" % (s["scale"], len(s["data"])))

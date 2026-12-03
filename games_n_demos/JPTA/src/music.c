@@ -1,5 +1,5 @@
 /*
- * music.c: the song and the sample reads of the title music (music.h).
+ * music.c: the songs and the sample reads of the music (music.h).
  *
  * Each audio interrupt, music.asm mixes the block from a buffer per
  * channel, then calls music_block(), which moves each channel's place in
@@ -12,14 +12,18 @@
  * The song's events (18K or so) don't fit in memory either: they are read
  * through a buffer of two halves. Moving on into one half, the player
  * queues a read of the next part of the song into the other, which it has
- * finished with; that is done long before the player gets to it.
+ * finished with; that is done long before the player gets to it. At the
+ * end of the song's events, it goes on from its loop point.
+ *
+ * While it plays, the player has the flash: flash_copy() fits other reads
+ * in between its own.
  */
 
 #include <game_io.h>
 #include "music.h"
 #include "song.h"
 
-#define HIDATA		__attribute__((section(".hidata")))
+#define MUSICBUF	__attribute__((section(".musicbuf")))	/* src/resident.ld */
 
 #define SPI_FLASH_ADDR_LO	0x4000
 #define SPI_FLASH_ADDR_HI	0x4001
@@ -38,11 +42,11 @@
 
 #define BUF_BYTES	MUSIC_PAD	/* more than a block reads */
 #define EV_HALF		256		/* bytes in each half of the events' buffer */
-#define COPY_CHUNK	1024		/* words music_copy() reads at once: 0.7 ms */
+#define COPY_CHUNK	1024		/* words flash_copy() reads at once: 0.7 ms */
 
 #define WORD_ADDR(p)	((unsigned short)(p) >> 1)
 
-void flash_copy(unsigned long from, unsigned short to, unsigned short words);	/* loader.c */
+void flash_dma(unsigned long from, unsigned short to, unsigned short words);	/* loader.c */
 
 /* music.asm mixes these: see the offsets there */
 struct mix_chan {
@@ -71,12 +75,26 @@ static struct chan {
 	unsigned long fetched;		/* sample byte at the start of the buffer */
 } chans[MUSIC_CHANNELS];
 
-static unsigned char bufs[MUSIC_CHANNELS][BUF_BYTES] HIDATA __attribute__((aligned(2)));
-static unsigned char evbuf[2 * EV_HALF] HIDATA __attribute__((aligned(2)));
+static unsigned char bufs[MUSIC_CHANNELS][BUF_BYTES] MUSICBUF __attribute__((aligned(2)));
+static unsigned char evbuf[2 * EV_HALF] MUSICBUF __attribute__((aligned(2)));
+static const struct music_song* song;	/* the one playing, or last played */
 static unsigned short ev_i;		/* the next byte in evbuf */
 static unsigned short ev_next;		/* the song's byte to read into the next half */
 static unsigned char ev_wait;
 static volatile short playing;
+
+/* The volume, all channels: 0 - FULL_VOL, in 1/256ths. A fade takes it
+ * down by fade_step each block, to silence. */
+#define FULL_VOL	(64 << 8)
+static unsigned short master = FULL_VOL;
+static volatile unsigned short fade_step;
+static unsigned char song_vol[MUSIC_CHANNELS];	/* each channel's, as the song has it */
+
+static void set_vol(short c, unsigned char v)
+{
+	song_vol[c] = v;
+	mix_chans[c].vol = (short)(((unsigned long)v * master) >> 14);
+}
 
 /* start a read */
 static void dma_start(const struct dma* d)
@@ -109,7 +127,7 @@ static void queue(unsigned long flash, unsigned short dest, unsigned short words
 /* a half of the events' buffer, from the song's byte 'from' */
 static void queue_events(short half, unsigned short from)
 {
-	queue(MUSIC_FLASH + (from >> 1), WORD_ADDR(evbuf + half * EV_HALF), EV_HALF / 2);
+	queue(song->flash + (from >> 1), WORD_ADDR(evbuf + half * EV_HALF), EV_HALF / 2);
 }
 
 static unsigned char ev_byte(void)
@@ -132,12 +150,12 @@ static void note_on(short c, unsigned long offset)
 	unsigned short step = ev_byte();	/* 2.14 */
 
 	step |= ev_byte() << 8;
-	chans[c].s = &MUSIC_SAMPLE[s];
+	chans[c].s = &song->samples[s];
 	chans[c].pos = offset;
 	mix_chans[c].frac = 0;
 	mix_chans[c].step_int = step >> 14;
 	mix_chans[c].step_frac = step << 2;
-	mix_chans[c].vol = ev_byte();
+	set_vol(c, ev_byte());
 	mix_chans[c].active = 1;
 }
 
@@ -152,11 +170,11 @@ static void follow_song(void)
 
 		if (e == 0)
 		{
-			/* round again, from the start of the song in the next block */
+			/* round again, from the loop point in the next block */
 			ev_i = 0;
-			ev_next = 2 * EV_HALF;
-			queue_events(0, 0);
-			queue_events(1, EV_HALF);
+			ev_next = song->loop + 2 * EV_HALF;
+			queue_events(0, song->loop);
+			queue_events(1, song->loop + EV_HALF);
 			ev_wait = 1;
 		}
 		else if (e < 0x80)
@@ -164,7 +182,7 @@ static void follow_song(void)
 		else if (e < 0x90)
 			note_on(c, 0);
 		else if (e < 0xa0)
-			mix_chans[c].vol = ev_byte();
+			set_vol(c, ev_byte());
 		else if (e < 0xb0)
 			mix_chans[c].active = 0;
 		else if (e < 0xc0)
@@ -174,6 +192,8 @@ static void follow_song(void)
 			mix_chans[c].step_int = step >> 14;
 			mix_chans[c].step_frac = step << 2;
 		}
+		else if (e == 0xff)
+			;		/* nothing: before an odd loop point */
 		else
 		{
 			/* a note on from an offset */
@@ -207,6 +227,14 @@ static void play_block(void)
 			mix_chans[c].active = 0;
 	}
 
+	if (fade_step)
+	{
+		master = master > fade_step ? master - fade_step : 0;
+		for (c = 0; c < MUSIC_CHANNELS; c++)
+			set_vol(c, song_vol[c]);
+		if (!master)
+			fade_step = 0;
+	}
 	follow_song();
 
 	/* the reads for the next block */
@@ -269,19 +297,26 @@ static void audio_clear(void)
 	}
 }
 
-void music_start(void)
+void music_start(short n)
 {
 	short i;
 
 	if (playing)
-		return;
+	{
+		if (song == &MUSIC_SONG[n])
+			return;
+		music_stop();
+	}
+	song = &MUSIC_SONG[n];
 	/* the start of the song, while the flash is still ours */
-	flash_copy(MUSIC_FLASH, WORD_ADDR(evbuf), EV_HALF);
+	flash_dma(song->flash, WORD_ADDR(evbuf), EV_HALF);
 	ev_i = 0;
 	ev_next = 2 * EV_HALF;
 	ev_wait = 0;
 	for (i = 0; i < MUSIC_CHANNELS; i++)
 		mix_chans[i].active = 0;
+	master = FULL_VOL;
+	fade_step = 0;
 	dma_busy = 0;
 	playing = 1;
 
@@ -290,11 +325,11 @@ void music_start(void)
 	__out(INT_ENABLE, __in(INT_ENABLE) | INT_AUDIO);
 }
 
-void music_copy(unsigned long from, unsigned short to, unsigned short words)
+void flash_copy(unsigned long from, unsigned short to, unsigned short words)
 {
 	if (!playing)
 	{
-		flash_copy(from, to, words);
+		flash_dma(from, to, words);
 		return;
 	}
 	while (words)
@@ -324,6 +359,16 @@ void music_copy(unsigned long from, unsigned short to, unsigned short words)
 		to += n;
 		words -= n;
 	}
+}
+
+/* About 95.4 audio blocks a second (music.asm), 59.5 frames */
+#define BLOCKS_PER_FRAME_X8	13
+
+void music_fade(short frames)
+{
+	short blocks = frames * BLOCKS_PER_FRAME_X8 / 8;
+
+	fade_step = FULL_VOL / (blocks > 0 ? blocks : 1);
 }
 
 void music_stop(void)
