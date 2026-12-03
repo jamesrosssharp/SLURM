@@ -33,6 +33,17 @@
  *   4. animates it: a frame of s->anim shows for its ticks + 1 frames, as
  *      the sprite says (changing s->anim starts it at its first frame)
  *   5. removes it if s->state is ENEMYED_GONE
+ *   6. fires its bullet if s->state is ENEMYED_SHOOT (below)
+ *
+ * Bullets: an enemy may have a bullet, another enemy (its XML is chosen in
+ * enemyed; the game has it as struct enemyvm_prog's bullet). Each frame
+ * that loop leaves s->state at ENEMYED_SHOOT fires one: the game sets up a
+ * new enemy running the bullet's scripts, centred on the shooter (the
+ * middle of the bullet's first frame of ENEMYED_WALK on the middle of the
+ * shooter's frame), with the shooter's vx, vy and vars[] already in its
+ * struct, so its setup can see which way to go. A shooter that should fire
+ * once sets the state for one frame. After that the bullet is an enemy like
+ * any other (it can fire bullets of its own).
  *
  * Units: positions in 1/16 pixels, velocities in 1/16 pixels a frame,
  * gravity in 1/16 pixels a frame per frame (JPTA's is 4).

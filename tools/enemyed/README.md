@@ -33,8 +33,14 @@ The editor
   4000 instructions) stop it and show where. `enemyed_trace(v)` prints to
   Output. The status line shows each call's instruction count and how much
   of the stack it used.
+* **Bullet…**: another enemy's XML, which this one fires. Each frame
+  `loop()` leaves `s->state` at `ENEMYED_SHOOT`, the bullet is set up centred
+  on the enemy, with its `vx`, `vy` and `vars[]` (so its `setup()` can tell
+  which way to go); then it's an enemy like any other. The preview runs the
+  bullets too (click one to hit it); ✕ takes the bullet away.
 * File > Export C header: the enemy as C, for `enemyvm` (also
-  `enemyxml.py --header`).
+  `enemyxml.py --header`); its bullet comes too, as `bullet` in its
+  `struct enemyvm_prog`.
 
 To put enemies in a level and try them there, use `tools/maped`.
 
@@ -45,7 +51,8 @@ The game's side
 the game. It says what the game does each frame: set the inputs (flags,
 player position, frame size), call `loop`, push the enemy out of the level
 and set its flags, animate it, and take it away when `state` is
-`ENEMYED_GONE`.
+`ENEMYED_GONE`, and fire its bullet (if it has one) when `state` is
+`ENEMYED_SHOOT`.
 
 `common/enemyvm/enemyvm.c` with `include/enemyvm.h` runs the scripts: add
 `enemyvm.c` to a game's sources, then
@@ -80,6 +87,7 @@ The XML
 
     <enemy name="hopper">
       <sprite name="koori" file="abo.spr"/>
+      <bullet file="spear.xml"/>      (optional: what it fires)
       <source stack="64"> <shared>…</shared> <setup>…</setup> <loop>…</loop> </source>
       <program arch="slurm16" struct="0x8000" struct-size="44" ram="108" bss="0"
                stack="64" setup="0x0168" loop="0x0004" code-end="384">

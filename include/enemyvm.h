@@ -43,6 +43,7 @@ struct enemyvm_prog {
 	uint16_t bss_size;		/* bytes of zeroed statics, after the struct */
 	uint16_t ram_size;		/* bytes of RAM an enemy needs: struct, statics, stack */
 	uint16_t setup, loop;		/* their addresses */
+	const struct enemyvm_prog* bullet;	/* what it fires in ENEMYED_SHOOT, or 0 */
 };
 
 #define ENEMYVM_RAM		0x8000	/* the virtual address of an enemy's RAM */

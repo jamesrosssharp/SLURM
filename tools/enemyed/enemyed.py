@@ -75,6 +75,45 @@ def s16(v):
 	return v - 0x10000 if v & 0x8000 else v
 
 
+def frame_image(sprite, palette, cache, anim, i):
+	"""A frame of a sprite, zoomed for the preview (None if it's empty)."""
+	key = (anim, i)
+	if key not in cache:
+		f = None
+		if sprite and 0 <= anim < sf.NUM_ANIMS:
+			a = sprite.anims[anim]
+			f = a.frames[i % max(1, a.num_frames)]
+			f = None if f.is_empty() else f
+		if not f:
+			return None
+		im = Image.frombytes("P", (f.w, f.h), bytes(f.data))
+		im.putpalette(sf.flat_palette(palette))
+		im = im.convert("RGBA")
+		im.putalpha(Image.frombytes("L", (f.w, f.h), bytes(255 if v else 0 for v in f.data)))
+		cache[key] = ImageTk.PhotoImage(im.resize((f.w * ZOOM, f.h * ZOOM), Image.NEAREST))
+	return cache[key]
+
+
+class Bullet:
+	"""What an enemy fires: another enemy's XML, compiled, and its sprite."""
+
+	def __init__(self, path):
+		e = enemyxml.load(path)
+		self.name = e.name
+		self.program = e.compiled()
+		self.sprite = None
+		self.palette = sf.default_palette()
+		self.images = {}
+		self.warning = None
+		if e.sprite_file and os.path.exists(e.sprite_file):
+			self.sprite = sf.load_sprite(e.sprite_file)
+			self.palette = sf.sprite_palette(self.sprite, e.sprite_file)
+		elif e.sprite_file:
+			self.warning = "its sprite %s isn't there" % e.sprite_file
+		if e.bullet_file:
+			self.warning = "it fires %s, which the preview doesn't (maped does)" % os.path.basename(e.bullet_file)
+
+
 # ================================================================ code editor
 
 class CodeEditor(ttk.Frame):
@@ -231,6 +270,8 @@ class EnemyEd:
 		self.palette = sf.default_palette()
 		self.images = {}		# (anim, frame): PhotoImage
 		self.actor = None		# the enemy in the preview (enemyhost.Actor)
+		self.bullet = None		# what it fires: a Bullet, or None
+		self.bullets = []		# the bullets in the preview: Actors
 		self.ended = None
 		self.world = enemyhost.RectWorld(LEVEL)
 		self.running = False
@@ -267,6 +308,8 @@ class EnemyEd:
 		f.add_command(label="Save as…", accelerator="Ctrl+Shift+S", command=self.save_as)
 		f.add_separator()
 		f.add_command(label="Sprite…", command=self.choose_sprite)
+		f.add_command(label="Bullet…", command=self.choose_bullet)
+		f.add_command(label="No bullet", command=self.clear_bullet)
 		f.add_command(label="Palette…", command=self.choose_palette)
 		f.add_separator()
 		f.add_command(label="Export C header…", command=self.export_header)
@@ -299,6 +342,11 @@ class EnemyEd:
 		self.sprite_label = ttk.Label(top, text="(none)", width=30, foreground="#444")
 		self.sprite_label.pack(side="left", padx=4)
 		ttk.Button(top, text="Sprite…", command=self.choose_sprite).pack(side="left")
+		ttk.Label(top, text="Bullet").pack(side="left", padx=(14, 4))
+		self.bullet_label = ttk.Label(top, text="(none)", width=18, foreground="#444")
+		self.bullet_label.pack(side="left")
+		ttk.Button(top, text="Bullet…", command=self.choose_bullet).pack(side="left", padx=(4, 0))
+		ttk.Button(top, text="✕", width=2, command=self.clear_bullet).pack(side="left", padx=(2, 0))
 		ttk.Label(top, text="Stack").pack(side="left", padx=(14, 4))
 		self.stack_var = tk.StringVar(value=str(scriptc.DEFAULT_STACK))
 		self.stack_var.trace_add("write", self._stack_changed)
@@ -462,6 +510,10 @@ class EnemyEd:
 			else:
 				self.log("The sprite %s isn't there: choose it again (File > Sprite)" % e.sprite_file, "warning")
 		self._update_sprite_label()
+		self.bullet = None
+		if e.bullet_file:
+			self.bullet = self._load_bullet(e.bullet_file)
+		self._update_bullet_label()
 		self.program = e.program
 		self.compiled_key = self._source_key() if e.program else None
 		self._show_listing()
@@ -618,17 +670,54 @@ class EnemyEd:
 		return (f.w, f.h) if f else (16, 16)
 
 	def _frame_image(self, anim, i):
-		key = (anim, i)
-		if key not in self.images:
-			f = self._frame(anim, i)
-			if not f:
-				return None
-			im = Image.frombytes("P", (f.w, f.h), bytes(f.data))
-			im.putpalette(sf.flat_palette(self.palette))
-			im = im.convert("RGBA")
-			im.putalpha(Image.frombytes("L", (f.w, f.h), bytes(255 if v else 0 for v in f.data)))
-			self.images[key] = ImageTk.PhotoImage(im.resize((f.w * ZOOM, f.h * ZOOM), Image.NEAREST))
-		return self.images[key]
+		return frame_image(self.sprite, self.palette, self.images, anim, i)
+
+	# ------------------------------------------------------------ bullet
+
+	def choose_bullet(self):
+		p = filedialog.askopenfilename(title="The enemy it fires (in ENEMYED_SHOOT)",
+					       filetypes=[("Enemies", "*.xml"), ("All files", "*")],
+					       initialdir=os.path.dirname(self.enemy.bullet_file or self.path or "") or None)
+		if not p:
+			return
+		if self.path and os.path.abspath(p) == os.path.abspath(self.path):
+			self.log("An enemy that fires itself: the preview runs the saved copy as the bullet", "warning")
+		b = self._load_bullet(p)
+		if not b:
+			return
+		self.enemy.bullet_file = os.path.abspath(p)
+		self.bullet = b
+		self._update_bullet_label()
+		self._mark_dirty()
+		self.log("Bullet: %s (%s). It's fired each frame loop() leaves s->state at ENEMYED_SHOOT." % (b.name, p), "dim")
+		self.restart()
+
+	def clear_bullet(self):
+		if self.enemy.bullet_file:
+			self.enemy.bullet_file = ""
+			self.bullet = None
+			self._update_bullet_label()
+			self._mark_dirty()
+			self.restart()
+
+	def _load_bullet(self, p):
+		"""A bullet for the preview, or None (and why, in the output)."""
+		try:
+			b = Bullet(p)
+		except scriptc.CompileError as ex:
+			self.log("The bullet %s doesn't compile (%s): open it in enemyed" % (p, ex), "error")
+			return None
+		except Exception as ex:
+			self.log("Couldn't load the bullet %s: %s" % (p, ex), "error")
+			return None
+		if b.warning:
+			self.log("The bullet %s: %s" % (b.name, b.warning), "warning")
+		return b
+
+	def _update_bullet_label(self):
+		f = self.enemy.bullet_file
+		self.bullet_label.configure(text=(self.bullet.name if self.bullet else os.path.basename(f) + " (?)")
+					    if f else "(none)")
 
 	# ------------------------------------------------------------ compiling
 
@@ -767,6 +856,7 @@ class EnemyEd:
 		"""A new enemy at the spawn point: setup()."""
 		self.stop()
 		self.actor = None
+		self.bullets = []
 		self.ended = None
 		p = self.program
 		if p and self.compiled_key != self._source_key():
@@ -835,7 +925,10 @@ class EnemyEd:
 		if not a or self.ended:
 			return
 		hit, self.hit_next = self.hit_next, False
+		self._step_bullets()
 		a.step(self.world, self.player, self._gravity(), hit=hit, fall_out=FALL_OUT)
+		if a.shot and self.bullet:
+			self._fire(a)
 		if a.ended == "fault":
 			self._fault()
 		elif a.ended == "gone":
@@ -843,6 +936,39 @@ class EnemyEd:
 		elif a.ended == "fell":
 			self._end("fell out of the level after %d frames" % a.ticks, "warning")
 		self.draw()
+
+	def _fire(self, a):
+		if len(self.bullets) >= enemyhost.MAX_BULLETS:
+			if len(self.bullets) == enemyhost.MAX_BULLETS:
+				self.log("frame %d: %d bullets: no more are fired till some go (does the state stay at "
+					 "ENEMYED_SHOOT?)" % (a.ticks, enemyhost.MAX_BULLETS), "warning")
+				self.bullets.append(None)	# so that's said once
+			return
+		b = a.fire(self.bullet.program, self.bullet.sprite, self.player, out=self._bullet_port)
+		if b.fault:
+			self.log("frame %d: the bullet's %s" % (a.ticks, b.fault_message()), "error")
+		else:
+			b.hit_next = False
+			self.bullets.append(b)
+
+	def _step_bullets(self):
+		"""The bullets, a frame: they go when they're gone, fall out or fault."""
+		live = []
+		for b in self.bullets:
+			if b is None:
+				continue
+			hit, b.hit_next = b.hit_next, False
+			b.step(self.world, self.player, self._gravity(), hit=hit, fall_out=FALL_OUT)
+			if b.ended == "fault":
+				self.log("frame %d: a bullet's %s" % (self.actor.ticks, b.fault_message()), "error")
+			elif not b.ended:
+				live.append(b)
+		self.bullets = live
+
+	def _bullet_port(self, port, v):
+		ticks = self.actor.ticks if self.actor else 0
+		if port == scriptc.TRACE_PORT:
+			self.log("frame %d: bullet: trace %d" % (ticks, s16(v)), "trace")
 
 	def _end(self, why, tag):
 		self.ended = why
@@ -886,6 +1012,12 @@ class EnemyEd:
 				self.hit_next = True
 				self.log("frame %d: hit" % self.actor.ticks, "dim")
 				return
+			for bu in self.bullets:
+				l, t, r, b = bu.box()
+				if l - 2 <= x <= r + 2 and t - 2 <= y <= b + 2:
+					bu.hit_next = True
+					self.log("frame %d: hit a bullet" % self.actor.ticks, "dim")
+					return
 		if not self.follow_var.get():
 			self.player = (x * 16, y * 16)
 			self.draw()
@@ -949,6 +1081,15 @@ class EnemyEd:
 			if self.boxes_var.get():
 				c.create_rectangle(l * Z, t * Z, (l + w) * Z, (t + h) * Z, outline="#ffd34f")
 				c.create_oval(x * Z - 3, y * Z - 3, x * Z + 3, y * Z + 3, outline="#ffd34f")
+			for bu in self.bullets:
+				l, t, r, b = bu.box()
+				img = frame_image(bu.sprite, self.bullet.palette, self.bullet.images, bu.anim, bu.frame_i)
+				if img:
+					c.create_image(l * Z, t * Z, anchor="nw", image=img)
+				else:
+					c.create_rectangle(l * Z, t * Z, r * Z, b * Z, outline="#ff9f4f", dash=(2, 2))
+				if self.boxes_var.get():
+					c.create_rectangle(l * Z, t * Z, r * Z, b * Z, outline="#ffd34f")
 			if self.ended:
 				c.create_text(PLAY_W * Z // 2, 24, text=self.ended, fill="#ffb4a8")
 		self._update_fields()

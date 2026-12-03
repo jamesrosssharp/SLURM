@@ -4,6 +4,7 @@ virtual slurm16 (include/enemyed.h, include/enemyvm.h).
 
 	<enemy name="wombat">
 	  <sprite name="WOMBAT" file="wombat.spr"/>
+	  <bullet file="poo.xml"/>		optional: the enemy it fires (enemyed.h)
 	  <source stack="64">
 	    <shared>...</shared> <setup>...</setup> <loop>...</loop>
 	  </source>
@@ -74,12 +75,22 @@ class Enemy:
 		self.name = "enemy"
 		self.sprite_name = ""		# the .spr's own name
 		self.sprite_file = ""		# absolute, or "" (relative in the XML)
+		self.bullet_file = ""		# the enemy XML it fires: absolute, or ""
+		self.path = ""			# where it was loaded from, absolute
 		self.shared = STARTER_SHARED
 		self.setup = STARTER_SETUP
 		self.loop = STARTER_LOOP
 		self.stack = scriptc.DEFAULT_STACK
 		self.program = None		# a Program, once compiled
 		self.stale = False		# compiled for another struct enemyed
+
+	def compiled(self):
+		"""Its program, compiled now if it hasn't one or it's stale
+		(raises scriptc.CompileError)."""
+		if self.program is None or self.stale:
+			self.program = scriptc.compile_script(self.shared, self.setup, self.loop, self.stack)
+			self.stale = False
+		return self.program
 
 	@property
 	def c_name(self):
@@ -95,17 +106,23 @@ def _attr(v):
 	return str(v).replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
 
 
+def _rel(f, base):
+	"""A file's path for the XML: relative to it, unless it's far away."""
+	r = os.path.relpath(f, base) if f else ""
+	return f if r.startswith(os.path.join("..", "..", "..")) else r
+
+
 def to_xml(e, path=None):
 	base = os.path.dirname(os.path.abspath(path)) if path else os.getcwd()
-	sf = os.path.relpath(e.sprite_file, base) if e.sprite_file else ""
-	if sf.startswith(os.path.join("..", "..", "..")):
-		sf = e.sprite_file		# far away: where it is
+	sf = _rel(e.sprite_file, base)
 	out = ['<?xml version="1.0" encoding="UTF-8"?>',
 	       "<!-- An enemy made with tools/enemyed: its sprite, its scripts, and the",
 	       "     scripts compiled for the virtual slurm16 (include/enemyvm.h). -->",
 	       '<enemy name="%s">' % _attr(e.name),
-	       '  <sprite name="%s" file="%s"/>' % (_attr(e.sprite_name), _attr(sf)),
-	       '  <source stack="%d">' % e.stack]
+	       '  <sprite name="%s" file="%s"/>' % (_attr(e.sprite_name), _attr(sf))]
+	if e.bullet_file:
+		out.append('  <bullet file="%s"/>' % _attr(_rel(e.bullet_file, base)))
+	out.append('  <source stack="%d">' % e.stack)
 	for part in scriptc.UNITS:
 		out.append("    <%s>%s</%s>" % (part, _cdata(getattr(e, part)), part))
 	out.append("  </source>")
@@ -141,12 +158,17 @@ def load(path):
 	if root.tag != "enemy":
 		raise ValueError("%s isn't an enemy (its top element is <%s>)" % (path, root.tag))
 	e = Enemy()
+	e.path = os.path.abspath(path)
 	e.name = root.get("name", "enemy")
+	here = os.path.dirname(e.path)
 	sp = root.find("sprite")
 	if sp is not None:
 		e.sprite_name = sp.get("name", "")
 		f = sp.get("file", "")
-		e.sprite_file = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(path)), f)) if f else ""
+		e.sprite_file = os.path.normpath(os.path.join(here, f)) if f else ""
+	b = root.find("bullet")
+	if b is not None and b.get("file"):
+		e.bullet_file = os.path.normpath(os.path.join(here, b.get("file")))
 	src = root.find("source")
 	if src is not None:
 		e.stack = int(src.get("stack", scriptc.DEFAULT_STACK))
@@ -166,27 +188,47 @@ def load(path):
 	return e
 
 
+def with_bullets(enemies):
+	"""The enemies and the bullets they fire (and those bullets' bullets),
+	each once: bullets not in the list are loaded from their XML."""
+	out = list(enemies)
+	by_path = {e.path: e for e in out if e.path}
+	i = 0
+	while i < len(out):
+		f = out[i].bullet_file
+		if f and f not in by_path:
+			b = load(f)
+			by_path[f] = b
+			out.append(b)
+		i += 1
+	return out, by_path
+
+
 def c_header(enemies, out_name="enemies.h"):
-	"""C for include/enemyvm.h: a struct enemyvm_prog for each enemy."""
+	"""C for include/enemyvm.h: a struct enemyvm_prog for each enemy, and
+	for each bullet they fire."""
+	enemies, by_path = with_bullets(enemies)
 	guard = "ENEMYXML_" + re.sub(r"\W", "_", os.path.basename(out_name).upper())
 	lines = ["/* %s: made by tools/enemyed/enemyxml.py; don't edit */" % os.path.basename(out_name), "",
 		 "#ifndef %s" % guard, "#define %s" % guard, "", '#include "enemyvm.h"', ""]
+	if any(e.bullet_file for e in enemies):
+		lines += ["static const struct enemyvm_prog enemy_%s;" % e.c_name for e in enemies] + [""]
 	for e in enemies:
-		p = e.program
-		if not p:
-			raise ValueError("%s hasn't been compiled" % e.name)
+		p = e.compiled()
 		n = e.c_name
 		words = [p.image[i] | (p.image[i + 1] << 8) for i in range(0, len(p.image), 2)]
-		lines.append("/* %s: sprite %s */" % (e.name, e.sprite_name or "(none)"))
+		bullet = by_path[e.bullet_file] if e.bullet_file else None
+		lines.append("/* %s: sprite %s%s */" % (e.name, e.sprite_name or "(none)",
+							 ", fires %s" % bullet.name if bullet else ""))
 		lines.append("#define ENEMY_%s_RAM_WORDS\t%d" % (n.upper(), (p.ram_size + 1) // 2))
 		lines.append("static const uint16_t enemy_%s_code[%d] = {" % (n, len(words)))
 		for i in range(0, len(words), 8):
 			lines.append("\t" + " ".join("0x%04x," % w for w in words[i:i + 8]))
 		lines.append("};")
 		lines.append("static const struct enemyvm_prog enemy_%s = {" % n)
-		lines.append('\t"%s", "%s", enemy_%s_code, %d, %d, %d, 0x%04x, 0x%04x' % (
+		lines.append('\t"%s", "%s", enemy_%s_code, %d, %d, %d, 0x%04x, 0x%04x, %s' % (
 			e.name.replace('"', ""), e.sprite_name.replace('"', ""), n, len(p.image), p.bss_size,
-			p.ram_size, p.setup, p.loop))
+			p.ram_size, p.setup, p.loop, "&enemy_%s" % bullet.c_name if bullet else "0"))
 		lines.append("};")
 		lines.append("")
 	lines.append("#endif")
@@ -205,6 +247,8 @@ def main(argv):
 			e = load(path)
 			p = e.program
 			print("%s: enemy %s, sprite %s (%s)" % (path, e.name, e.sprite_name or "-", e.sprite_file or "-"))
+			if e.bullet_file:
+				print("  fires %s" % e.bullet_file)
 			if p:
 				print("  program %d bytes (code %d), RAM %d bytes (struct %d, statics %d, stack %d)" % (
 					len(p.image), p.code_end, p.ram_size, scriptc.STRUCT_SIZE, p.bss_size, p.stack_size))

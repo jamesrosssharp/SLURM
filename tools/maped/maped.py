@@ -180,7 +180,8 @@ class Sim:
 			x0, y0, x1, y1 = app.view_px()
 			self.start = ((x0 + x1) // 2 * 16, (y0 + y1) // 2 * 16)
 		self.player = Player(*self.start)
-		self.enemies = []		# [spawn, type, actor, hit next frame]
+		self.enemies = []		# [spawn (None for a bullet), type, actor, hit next frame, label]
+		self.warned_bullets = False
 		for n, sp in enumerate(s for s in m.spawns if s.kind == "enemy"):
 			t = app.types.get(sp.xml)
 			if not t or not t.program:
@@ -199,6 +200,25 @@ class Sim:
 	def _port(self, label, port, v):
 		if port == scriptc.TRACE_PORT:
 			self.app.log("frame %d: %s: trace %d" % (self.frame, label, enemyhost.s16(v)), "trace")
+
+	def _fire(self, e, centre):
+		"""e fires its bullet: a new enemy, as enemyed.h says."""
+		_, t, a, _, label = e
+		bt = self.app.types.get(t.enemy.bullet_file)
+		if not bt or not bt.program:
+			return
+		if sum(1 for x in self.enemies if x[0] is None) >= enemyhost.MAX_BULLETS:
+			if not self.warned_bullets:
+				self.app.log("frame %d: %d bullets: no more are fired till some go (does a state stay at "
+					     "ENEMYED_SHOOT?)" % (self.frame, enemyhost.MAX_BULLETS), "warning")
+				self.warned_bullets = True
+			return
+		blabel = "%s's %s" % (label, bt.name)
+		b = a.fire(bt.program, bt.sprite, centre, out=lambda p, v, blabel=blabel: self._port(blabel, p, v))
+		if b.fault:
+			self.app.log("frame %d: %s: %s" % (self.frame, blabel, b.fault_message()), "error")
+			return
+		self.enemies.append([None, bt, b, False, blabel])
 
 	def live(self):
 		return [e for e in self.enemies if not e[2].ended]
@@ -224,12 +244,17 @@ class Sim:
 			a.step(m, centre, g, hit=hit, fall_out=m.px_h + 64)
 			self.insns += a.loop_insns
 			self.most = max(self.most, a.loop_insns)
+			if a.shot and t.enemy.bullet_file:
+				self._fire(e, centre)
 			if a.ended == "fault":
 				app.log("frame %d: %s: %s" % (self.frame, label, a.fault_message()), "error")
+			elif sp is None:
+				pass			# bullets come and go quietly
 			elif a.ended == "gone":
 				app.log("frame %d: %s is gone" % (self.frame, label), "ok")
 			elif a.ended == "fell":
 				app.log("frame %d: %s fell out of the level" % (self.frame, label), "dim")
+		self.enemies = [e for e in self.enemies if e[0] is not None or not e[2].ended]
 		# the player meets them: landing on one hits it; else it hurts
 		pl, pt, pr, pb = p.box16()
 		for e in self.live():
@@ -631,8 +656,15 @@ class MapEd:
 		if t.error:
 			self.log("%s: %s" % (t.name, t.error), "warning")
 		elif not quiet:
-			self.log("Enemy %s (%s): %d bytes of program, %d of RAM each" % (
-				t.name, os.path.basename(p), len(t.program.image), t.program.ram_size), "dim")
+			self.log("Enemy %s (%s): %d bytes of program, %d of RAM each%s" % (
+				t.name, os.path.basename(p), len(t.program.image), t.program.ram_size,
+				", fires %s" % os.path.basename(t.enemy.bullet_file) if t.enemy.bullet_file else ""), "dim")
+		b = t.enemy.bullet_file
+		if b and b not in self.types:
+			if os.path.exists(b):
+				self.add_type(b, quiet=True)
+			else:
+				self.log("%s fires %s, which isn't there" % (t.name, b), "warning")
 		self._refresh_types()
 		self._draw_spawns()
 		return t

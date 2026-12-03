@@ -25,6 +25,8 @@ F_GROUND, F_WLEFT, F_WRIGHT, F_CEIL, F_HIT, F_END = 1, 2, 4, 8, 16, 32
 FLAG_NAMES = [(F_GROUND, "ON_GROUND"), (F_WLEFT, "WALL_LEFT"), (F_WRIGHT, "WALL_RIGHT"),
 	      (F_CEIL, "CEILING"), (F_HIT, "HIT"), (F_END, "ANIM_END")]
 GONE = -1
+SHOOT = 3			# ENEMYED_SHOOT: a state that fires the enemy's bullet
+MAX_BULLETS = 64		# the previews stop firing past this many
 VADDR = scriptc.STRUCT_VADDR
 
 
@@ -124,6 +126,7 @@ class Actor:
 		self.ended = None		# why it's finished: "gone", "fell", "fault"
 		self.fault = None		# (function, error) when it faulted
 		self.setup_insns = self.loop_insns = self.loop_most = 0
+		self.shot = False		# it fired its bullet in the last step
 
 	# the struct
 	def get(self, name):
@@ -168,7 +171,11 @@ class Actor:
 		return (l >> 4, t >> 4, r >> 4, b >> 4)
 
 	# running it
-	def setup(self, x, y, player=(0, 0)):
+	def setup(self, x, y, player=(0, 0), init=None):
+		"""Set it up at x, y (1/16 pixels); init: other fields to set
+		first, {name: value}."""
+		for name, v in (init or {}).items():
+			self.put(name, v)
 		self.put("x", x)
 		self.put("y", y)
 		w, h = self.frame_size(0, 0)
@@ -188,6 +195,7 @@ class Actor:
 	def step(self, world, player, gravity, hit=False, fall_out=None):
 		"""A frame. player: (x, y), 1/16 pixels. fall_out: below this
 		(pixels) it's fallen out of the level."""
+		self.shot = False
 		if self.ended:
 			return 0
 		w, h = self.frame_size()
@@ -222,7 +230,21 @@ class Actor:
 			self.ended = "gone"
 		elif fall_out is not None and self.get("y") >> 4 > fall_out:
 			self.ended = "fell"
+		else:
+			self.shot = self.get("state") == SHOOT
 		return 0
+
+	def fire(self, program, sprite=None, player=(0, 0), out=None):
+		"""Its bullet, as enemyed.h says: a new enemy, set up centred on
+		this one, with its vx, vy and vars[]. Returns the Actor (its
+		.fault is set if its setup faulted)."""
+		b = Actor(program, sprite, out=out)
+		w, h = self.frame_size()
+		bw, bh = b.frame_size(0, 0)
+		init = {"vx": self.get("vx"), "vy": self.get("vy")}
+		init.update((n, self.get(n)) for n, *_ in scriptc.FIELDS if n.startswith("vars["))
+		b.setup(self.get("x"), self.get("y") - h * 8 + bh * 8, player, init)
+		return b
 
 	def _take_anim(self):
 		a = self.get("anim")
