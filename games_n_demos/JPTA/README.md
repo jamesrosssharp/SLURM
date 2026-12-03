@@ -21,7 +21,10 @@ program and three applets, loaded one at a time into the same 22.75K bytes
     the next applet loads: `INTRO.IT` for the crawl and the title screen,
     and for the level, each of the tunes in `JPTE_1.IT` in turn, played
     twice then faded out.
-  - `src/applets/crawl`, `title`, `kakadu`: an applet each, linked with
+  - `src/applets/crawl`, `title`, `ranger`, `kakadu`: an applet each
+    (`ranger` is the Kakadu level's intro screen, `assets/ranger.png`,
+    painted by `assets/paint-ranger.py`, its words added by
+    `gen-assets.py`), linked with
     `screen.c` (sprites) and with what `src/exports.asm` lists from the
     resident program. Each one's `applet_main()` returns flags to the loader:
     `APPLET_PETE` from the title screen if Pete was chosen, and

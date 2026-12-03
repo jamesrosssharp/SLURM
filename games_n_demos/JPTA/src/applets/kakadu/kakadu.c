@@ -600,6 +600,9 @@ short applet_main(short player)
 	(void)player;			/* John is the only one in the level so far */
 
 	level_palettes(0);		/* black, to fade in from */
+	/* the tiles: the intro screen's are where they go */
+	flash_copy(TILES_FLASH0, TILESET0, TILES_WORDS0);
+	flash_copy(TILES_FLASH1, TILESET1, TILES_WORDS1);
 
 	/* the title's stops; round JPTE_1.IT's tunes, on after a death */
 	music_cycle(SONG_KAKADU, SONG_KAKADU_TUNES, 2);

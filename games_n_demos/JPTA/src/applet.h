@@ -43,6 +43,7 @@
 #define APPLET_CRAWL		0
 #define APPLET_TITLE		1
 #define APPLET_KAKADU		2
+#define APPLET_RANGER		3	/* the Kakadu level's intro screen */
 
 /* What an applet's main returns */
 #define APPLET_SKIPPED		0x0001	/* crawl: A or B cut it short */

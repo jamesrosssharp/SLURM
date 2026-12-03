@@ -19,10 +19,10 @@ NAME      = jpta
 BUILD_DIR = build
 TARGET    = $(BUILD_DIR)/$(NAME).bin
 BUNDLE    = assets/bundle.bin
-ASSET_H   = assets/level.h assets/john.h assets/kakadu.h assets/title.h assets/song.h assets/crawl.h
+ASSET_H   = assets/level.h assets/john.h assets/kakadu.h assets/title.h assets/song.h assets/crawl.h assets/ranger.h
 
 # In the order of their slots: APPLET_CRAWL, ... in src/applet.h
-APPLETS = crawl title kakadu
+APPLETS = crawl title kakadu ranger
 
 # Must match src/applet.h
 BUNDLE_OFFSET = 65024
@@ -134,7 +134,7 @@ $(TARGET): $(RES_BIN) $(BUNDLE) $(APPLET_BINS) $(APPLET_FLASH_H)
 	@grep "ram offset" $(BUILD_DIR)/link.log
 	@for a in $(APPLETS); do echo "$$a: $$(grep 'applet offset' $(BUILD_DIR)/applets/$$a.log)"; done
 
-ASSETS_SRC = assets/level1.tmx assets/tiles1.tsx assets/tiles1.png assets/sprites/john_right_walk_still_sheet.xml assets/sprites/john_right_jump_duck_turn_sheet.xml assets/sprites/john.xml assets/sprites/kakadu_sheet.xml assets/sprites/wombat.xml assets/sprites/poo.xml assets/sprites/cockatoo.xml assets/sprites/coin.xml assets/sprites/numbers.xml assets/sprites/health-up.xml assets/sprites/star.xml assets/sprites/bullet2.xml assets/sprites/title_sheet.xml assets/sprites/chain.xml assets/sprites/JohnBoxer.xml assets/sprites/PeteBoxer.xml assets/sprites/title.spr assets/sprites/FRUIT.PCX assets/INTRO.IT assets/JPTE_1.IT assets/Font.png
+ASSETS_SRC = assets/level1.tmx assets/tiles1.tsx assets/tiles1.png assets/sprites/john_right_walk_still_sheet.xml assets/sprites/john_right_jump_duck_turn_sheet.xml assets/sprites/john.xml assets/sprites/kakadu_sheet.xml assets/sprites/wombat.xml assets/sprites/poo.xml assets/sprites/cockatoo.xml assets/sprites/coin.xml assets/sprites/numbers.xml assets/sprites/health-up.xml assets/sprites/star.xml assets/sprites/bullet2.xml assets/sprites/title_sheet.xml assets/sprites/chain.xml assets/sprites/JohnBoxer.xml assets/sprites/PeteBoxer.xml assets/sprites/title.spr assets/sprites/FRUIT.PCX assets/INTRO.IT assets/JPTE_1.IT assets/Font.png assets/ranger.png
 
 $(BUNDLE) $(ASSET_H): $(ASSETS_SRC) assets/gen-assets.py assets/tmx2bg.py assets/tileclass.py assets/it2stream.py ../../tools/spriter/sheet.py ../../tools/spriter/sprfile.py
 	cd assets; python3 gen-assets.py

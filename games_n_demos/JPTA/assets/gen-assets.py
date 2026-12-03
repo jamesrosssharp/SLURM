@@ -34,6 +34,8 @@
 #	              events and samples are in flash
 #	  crawl.h     the opening crawl (in the font from Captor, Font.png):
 #	              where its tables, text and picture are
+#	  ranger.h    the Kakadu level's intro screen (ranger.png, with words
+#	              over it): its tiles, maps and palettes
 #
 #	The bottom 64 rows of the second tile set (tiles 448-511) are left free
 #	for John: the program copies the frame on show there by DMA. The
@@ -686,6 +688,109 @@ if CRAWL_TEXT_ROWS * Z_UNIT + crawl_zt[0] + 2000 > 32767:
 	tmx2bg.fail("the crawl is too long for the program to count its rows in a short: shorten it")
 crawl_data = crawl_zt + crawl_tab + nib_table + crawl_index
 #
+#	The Kakadu level's intro screen (src/applets/ranger): ranger.png
+#	(paint-ranger.py), with RANGER_WORDS over it, drawn as the two
+#	background layers. A layer has 16 colours (0 see-through) and 256
+#	tiles, so each tile of the picture goes on the layer whose colours
+#	suit it best (the sky on one, the ground on the other, mostly), each
+#	layer's colours being the best 15 for its tiles; the picture is
+#	dithered to them, and tiles the same are kept once.
+#
+
+import numpy as np
+
+# (text, y, scale, colour): each line in the middle across
+RANGER_WORDS = [
+	("LEVEL 1:", 8, 2, (255, 221, 85)),
+	("RANGER URANIUM MINE", 28, 2, (255, 221, 85)),
+	("LIBERATE RADIOACTIVE WOMBATS", 212, 1, (255, 255, 255)),
+	("FROM UNFAIR SALES TAXES", 224, 1, (255, 255, 255)),
+]
+
+def ranger_picture():
+	pic = Image.open("ranger.png").convert("RGB")
+	if pic.size != (320, 240):
+		tmx2bg.fail("ranger.png is %dx%d, not 320x240" % pic.size)
+	px = pic.load()
+	for text, y0, k, colour in RANGER_WORDS:
+		x0 = (320 - len(text) * 8 * k) // 2
+		for shadow, c in ((k, (0, 0, 0)), (0, colour)):
+			for i, ch in enumerate(text):
+				g = glyph(ch)
+				for y in range(8 * k):
+					for x in range(8 * k):
+						if g[y // k][x // k]:
+							px[x0 + i * 8 * k + x + shadow, y0 + y + shadow] = c
+	return np.asarray(pic, dtype=np.int32)
+
+def to444(c):
+	return tuple(min(15, (v + 8) // 17) * 17 for v in c)
+
+# Colours each layer keeps whatever its tiles: the words' and their
+# shadow, and on the ground the radioactive glow
+RANGER_KEEP = [
+	[(0, 0, 0), (255, 221, 85), (136, 255, 85)],
+	[(0, 0, 0), (255, 255, 255), (136, 255, 85), (187, 255, 119)],
+]
+
+def best_colours(pixels, n, keep):
+	"""n colours for the pixels (an array of rgb), as 4 bit a channel, with
+	those in 'keep' among them"""
+	im = Image.fromarray(pixels.reshape(1, -1, 3).astype("uint8"))
+	q = im.quantize(n - len(keep), method=Image.Quantize.MEDIANCUT)
+	pal = q.getpalette()[:3 * (n - len(keep))]
+	cols = sorted({to444(pal[i:i + 3]) for i in range(0, len(pal), 3)} | {to444(c) for c in keep})
+	return cols + [cols[-1]] * (n - len(cols))
+
+RANGER_SKY_ROWS = 9		# rows of tiles on layer 0 to start with, from the top
+
+BAYER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16.0 - 0.5
+
+def ranger_tiles():
+	pic = ranger_picture()
+	cells = [(cx, cy) for cy in range(15) for cx in range(20)]
+	tile = {c: pic[c[1] * 16:c[1] * 16 + 16, c[0] * 16:c[0] * 16 + 16].reshape(-1, 3) for c in cells}
+	side = {c: 0 if c[1] < RANGER_SKY_ROWS else 1 for c in cells}	# to start with
+	for it in range(6):
+		pals = []
+		for l in (0, 1):
+			mine = [tile[c] for c in cells if side[c] == l]
+			pals.append(np.array(best_colours(np.concatenate(mine), 15, RANGER_KEEP[l])))
+		def err(c, l):
+			dd = ((tile[c][:, None, :] - pals[l][None, :, :]) ** 2).sum(axis=2)
+			return dd.min(axis=1).sum()
+		side = {c: min((0, 1), key=lambda l: err(c, l)) for c in cells}
+	out = [[], []]			# each layer's tiles, 256 indices each
+	seen = [{}, {}]
+	maps = [[0xff] * (32 * 16) for _ in (0, 1)]
+	for (cx, cy) in cells:
+		l = side[(cx, cy)]
+		block = pic[cy * 16:cy * 16 + 16, cx * 16:cx * 16 + 16].astype(float)
+		block += BAYER[np.arange(16)[:, None] % 4, np.arange(16)[None, :] % 4][:, :, None] * 12
+		dd = ((block[:, :, None, :] - pals[l][None, None, :, :]) ** 2).sum(axis=3)
+		idx = tuple((dd.argmin(axis=2) + 1).reshape(-1))	# colour 0 is see-through
+		if idx not in seen[l]:
+			seen[l][idx] = len(out[l])
+			out[l].append(idx)
+		maps[l][cy * 32 + cx] = seen[l][idx]
+	for l in (0, 1):
+		if len(out[l]) > 255:
+			tmx2bg.fail("ranger.png: %d different tiles on layer %d, more than 255" % (len(out[l]), l))
+	return out, maps, [[0] + [((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4) for r, g, b in p] for p in pals]
+
+def ranger_pack(tiles):
+	"""tiles as a tile set: 16 tiles a row of 256 pixels, 4 pixels a word"""
+	rows = (len(tiles) + 15) // 16 * 16
+	img = Image.new("P", (256, max(rows, 16)))
+	ip = img.load()
+	for t, idx in enumerate(tiles):
+		for i, v in enumerate(idx):
+			ip[(t % 16) * 16 + i % 16, (t // 16) * 16 + i // 16] = int(v)
+	return tmx2bg.pack4(img, 0)[:rows * 64 * 2]
+
+ranger_tiles_l, ranger_maps, ranger_pals = ranger_tiles()
+
+#
 #	Bundle and headers
 #
 
@@ -751,6 +856,10 @@ for v in title_bg_data:
 title_art_offset = len(bundle)
 for v in title_art_data:
 	bundle += bytes((v & 0xff, v >> 8))
+ranger_offsets = []
+for t in ranger_tiles_l:
+	ranger_offsets.append((len(bundle), ranger_pack(t)))
+	bundle += ranger_offsets[-1][1]
 crawl_offsets = []
 for block in (crawl_data, intro_data, fb_init, crawl_text):
 	crawl_offsets.append(len(bundle))
@@ -804,6 +913,11 @@ with open("level.h", "w") as f:
 	f.write("#define LEVEL_FLASH0\t0x%xUL\n" % flash_word(map_offset))
 	f.write("#define LEVEL_FLASH1\t0x%xUL\n" % flash_word(map_offset + w * h))
 	f.write("#define LEVEL_MAP_WORDS\t%d\n\n" % (w * h // 2))
+	f.write("/* The tile set, as the boot loader copied it to TILESET0 and TILESET1:\n")
+	f.write(" * copy it again from TILES_FLASH0 and TILES_FLASH1, TILES_WORDS0 and\n")
+	f.write(" * TILES_WORDS1 words (to the last tile before John's, SPRITE_RAM) */\n")
+	f.write("#define TILES_FLASH0\t0x%xUL\n#define TILES_WORDS0\t%d\n" % (flash_word(0), 256 * 64))
+	f.write("#define TILES_FLASH1\t0x%xUL\n#define TILES_WORDS1\t%d\n\n" % (flash_word(256 * 256 // 2), (FIRST_SPRITE_TILE - 256) * 64))
 	f.write("/* Where John starts: the left of his sprite, and his feet (pixels) */\n")
 	f.write("#define JOHN_START_X\t%d\n#define JOHN_START_FEET\t%d\n\n" % john_start)
 	f.write("/* The enemies and power ups (struct spawn, actors.c), N_SPAWNS of them, in\n")
@@ -971,6 +1085,25 @@ CRAWL_DIRTY = CRAWL_TMP - (CRAWL_ROWS + 1) // 2
 CRAWL_DATA = CRAWL_DIRTY - len(crawl_data)
 if CRAWL_DATA < KAKADU_RAM:
 	tmx2bg.fail("the crawl's tables and text reach 0x%04x, below KAKADU_RAM" % CRAWL_DATA)
+
+with open("ranger.h", "w") as f:
+	f.write("/* ranger.h: the Kakadu level's intro screen, generated from ranger.png by\n")
+	f.write(" * gen-assets.py, do not edit */\n\n#ifndef RANGER_H\n#define RANGER_H\n\n")
+	f.write("/* Layer l's tiles: copy RANGER_TILESl_WORDS words from RANGER_TILESl_FLASH\n")
+	f.write(" * to its tile set (TILESET0, TILESET1) */\n")
+	for l in (0, 1):
+		off, data = ranger_offsets[l]
+		f.write("#define RANGER_TILES%d_FLASH\t0x%xUL\n#define RANGER_TILES%d_WORDS\t%d\n"
+			% (l, flash_word(off), l, len(data) // 2))
+	f.write("\n/* The colours of each layer: 0xRGB, 0 see-through */\n")
+	for l in (0, 1):
+		f.write(c_array("ranger_palette%d" % l, ranger_pals[l]))
+	f.write("\n/* The maps: 32 tiles a row (20 on the screen), 16 rows; 0xff: the other\n")
+	f.write(" * layer's. On a word: the layers take word addresses */\n")
+	for l in (0, 1):
+		f.write(c_array("ranger_map%d" % l, ranger_maps[l], 32, "unsigned char")
+			.replace("] = {", "] __attribute__((aligned(2))) = {"))
+	f.write("\n#endif\n")
 
 with open("crawl.h", "w") as f:
 	f.write("/* crawl.h: the opening crawl, generated by gen-assets.py, do not edit */\n\n")
