@@ -269,6 +269,7 @@ int main(int argc, char** argv)
                         button(BUTTON_A, down);
                         break;
                     case 'b':
+                    case 's':
                         button(BUTTON_B, down);
                         break;
                     case SDLK_UP:
