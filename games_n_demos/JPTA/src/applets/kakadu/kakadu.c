@@ -48,8 +48,10 @@
 
 /* John's speed, in 1/16 pixel (per frame, and per frame per frame) */
 #define MAX_SPEED	32
+#define DUCK_SPEED	16	/* waddling along, ducked */
 #define ACCEL		4
 #define STEP_PX		5	/* pixels walked per frame of the walk cycle */
+#define DUCK_STEP_PX	4	/* and waddled, ducked, per frame of that */
 #define ANIM_TICK	3	/* frames per tick of John's animations (john_ticks) */
 #define CLIMB_STEP_PX	6	/* pixels climbed per frame of climbing */
 
@@ -451,11 +453,10 @@ static void update_john(struct john* j, short dx, short dy, short jump, short he
 	if (j->climbing && (dx || jump))
 		j->climbing = 0;
 
-	/* Down on the ground, not at a ladder: he ducks, and doesn't walk */
+	/* Down on the ground, not at a ladder: he ducks, and waddles along
+	 * slower */
 	j->ducking = !j->climbing && j->on_ground && dy > 0 && !jump &&
 		     !ladder_at(cx, feet - 1) && !ladder_at(cx, feet);
-	if (j->ducking)
-		dx = 0;
 
 	if (j->climbing)
 	{
@@ -493,7 +494,7 @@ static void update_john(struct john* j, short dx, short dy, short jump, short he
 	else if (!held && j->vy < -JUMP_CUT)
 		j->vy = -JUMP_CUT;
 
-	j->vx = approach(j->vx, dx * MAX_SPEED);
+	j->vx = approach(j->vx, dx * (j->ducking ? DUCK_SPEED : MAX_SPEED));
 	if (j->vx)
 		move_x(j);
 
@@ -670,6 +671,18 @@ short applet_main(short player)
 			frame = JOHN_CLIMB + climb;	/* still while he holds on */
 			anim = -1;
 		}
+		else if (john.ducking && john.vx)
+		{
+			/* waddling: the last two frames of ducking, by how far */
+			walked += abs16(john.vx);
+			while (walked >= FX(DUCK_STEP_PX))
+			{
+				walked -= FX(DUCK_STEP_PX);
+				walk ^= 1;
+			}
+			frame = JOHN_DUCK + JOHN_DUCK_FRAMES - 2 + (walk & 1);
+			anim = -1;
+		}
 		else if (john.on_ground && john.vx)
 		{
 			walked += abs16(john.vx);
@@ -684,8 +697,8 @@ short applet_main(short player)
 		else
 		{
 			walked = 0;
-			if (john.ducking)
-				frame = animate(JOHN_DUCK, JOHN_DUCK_FRAMES, JOHN_DUCK_FRAMES - 1);
+			if (john.ducking)	/* down, and still: the second frame */
+				frame = animate(JOHN_DUCK, JOHN_DUCK_FRAMES - 1, JOHN_DUCK_FRAMES - 2);
 			else if (!john.on_ground)	/* jumping or falling */
 				frame = animate(JOHN_JUMP, JOHN_JUMP_FRAMES, JOHN_JUMP_FRAMES - 1);
 			else

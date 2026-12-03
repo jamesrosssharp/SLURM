@@ -11,6 +11,7 @@
  <frame sprite="1" anim="1" frame="1" x="48" y="0" w="30" h="43" ox="2" oy="0" name="jump right" />
  <frame sprite="1" anim="1" frame="2" x="78" y="0" w="30" h="43" ox="1" oy="0" name="jump right" />
  <frame sprite="1" anim="1" frame="3" x="63" y="48" w="30" h="39" ox="0" oy="0" name="jump right" />
+ <frame sprite="1" anim="2" frame="2" x="0" y="96" w="33" h="34" ox="0" oy="9" name="duck right" />
  <palette colours="32">
   <colour index="0" rgb="#000000" word="0x000" />
   <colour index="1" rgb="#000000" word="0x000" />
