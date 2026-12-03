@@ -234,16 +234,26 @@ class Actor:
 			self.shot = self.get("state") == SHOOT
 		return 0
 
+	def gun16(self):
+		"""Where it fires from, 1/16 pixels: the middle of its frame's gun
+		(the spriter's 4 x 1 bar at gun_x, gun_y from the frame's top
+		left), or the middle of the frame if it has none (gun at 0, 0)."""
+		l, t, r, b = self.box16()
+		f = self.frame()
+		if f is None or not (f.gun_x or f.gun_y):
+			return ((l + r) // 2, (t + b) // 2)
+		return (l + (f.gun_x + 2) * 16, t + f.gun_y * 16 + 8)
+
 	def fire(self, program, sprite=None, player=(0, 0), out=None):
 		"""Its bullet, as enemyed.h says: a new enemy, set up centred on
-		this one, with its vx, vy and vars[]. Returns the Actor (its
-		.fault is set if its setup faulted)."""
+		its gun, with its vx, vy and vars[]. Returns the Actor (its .fault
+		is set if its setup faulted)."""
 		b = Actor(program, sprite, out=out)
-		w, h = self.frame_size()
 		bw, bh = b.frame_size(0, 0)
+		gx, gy = self.gun16()
 		init = {"vx": self.get("vx"), "vy": self.get("vy")}
 		init.update((n, self.get(n)) for n, *_ in scriptc.FIELDS if n.startswith("vars["))
-		b.setup(self.get("x"), self.get("y") - h * 8 + bh * 8, player, init)
+		b.setup(gx, gy + bh * 8, player, init)
 		return b
 
 	def _take_anim(self):
