@@ -241,13 +241,13 @@ KANIMS = [
 	("COIN", "coin", "walk right", None, 0, "mid"),
 	("PUFF", "coin", "die right", None, 0, "mid"),		# anything beaten or picked up
 	("HEART", "health-up", "walk right", None, 0, "mid"),
-	("HEART_GONE", "health-up", "die right", None, 0, "mid"),
 	("STAR", "star", "walk right", None, 0, "mid"),
 	("SHOT", "bullet2", "walk right", None, 0, "mid"),
 	("HIT", "bullet2", "die right", None, 0, "mid"),
 	("HUD_HEART", "health-up", "walk right", (0,), 0, "corner"),
 	("DIGIT", "numbers", "walk right", None, 0, "corner"),
-	# not "poo": it isn't in the game yet, and there isn't room for it
+	("POO", "poo", "walk right", None, 0, "mid"),		# radioactive wombats drop it
+	("BLAST", "poo", "die right", None, 0, "feet"),		# and it lands as a mushroom cloud
 ]
 
 def kanim(sprite, anim, which):
@@ -281,20 +281,27 @@ for name, sprite, anim, which, mirror, anchor in KANIMS:
 			kframes.append(("%s%s%d" % (name, side, i), f))
 			kxy[kframes[-1][0]] = (x - ax, y - ay)
 
-# Shelf packing, tallest first, each frame starting on a word (3 pixels)
+# Skyline packing: each frame goes where its top is highest, starting on a
+# word (3 pixels). Of a few orders to place them in, the one that takes
+# fewest rows.
 SHEET_W = 192
-kplace = {}
-shelf_y, shelf_h, cur_x = 0, 0, 0
-for name, f in sorted(kframes, key=lambda nf: -len(nf[1])):
-	fw, fh = len(f[0]), len(f)
-	ww = (fw + 2) // 3 * 3
-	if cur_x + ww > SHEET_W:
-		shelf_y += shelf_h
-		shelf_h, cur_x = 0, 0
-	kplace[name] = (cur_x, shelf_y)
-	cur_x += ww
-	shelf_h = max(shelf_h, fh)
-krows = shelf_y + shelf_h
+SHEET_COLS = SHEET_W // 3
+
+def skyline(order):
+	place, sky = {}, [0] * SHEET_COLS	# rows used, down each word column
+	for name, f in order:
+		ww, fh = (len(f[0]) + 2) // 3, len(f)
+		y, c = min((max(sky[c:c + ww]), c) for c in range(SHEET_COLS - ww + 1))
+		place[name] = (c * 3, y)
+		sky[c:c + ww] = [y + fh] * ww
+	return max(sky), place
+
+krows, kplace = min(skyline(sorted(kframes, key=key)) for key in (
+	lambda nf: (-len(nf[1]), -len(nf[1][0])),		# tallest
+	lambda nf: (-len(nf[1][0]), -len(nf[1])),		# widest
+	lambda nf: -len(nf[1]) * len(nf[1][0]),			# biggest
+	lambda nf: -max(len(nf[1]), len(nf[1][0])),		# longest side
+))
 if krows > KAKADU_ROWS:
 	tmx2bg.fail("the enemy frames need %d rows, more than %d" % (krows, KAKADU_ROWS))
 ksheet = [[0] * SHEET_W for _ in range(krows)]
@@ -791,8 +798,9 @@ with open("kakadu.h", "w") as f:
 	f.write("\tshort x, y;\t\t/* the top left corner from the animation's anchor */\n};\n\n")
 	f.write("/* Frames: each animation's first (_R facing right, _L the same mirrored),\n")
 	f.write(" * how many, and the size of the box round them. The anchor is the middle\n")
-	f.write(" * of the box, but the middle of its bottom for WOMBAT (its feet) and its\n")
-	f.write(" * top left corner for HUD_HEART and DIGIT */\n")
+	f.write(" * of the box, but the middle of its bottom (its feet) for %s and its\n"
+		% " and ".join(a[0] for a in KANIMS if a[5] == "feet"))
+	f.write(" * top left corner for %s */\n" % " and ".join(a[0] for a in KANIMS if a[5] == "corner"))
 	for name, first, n, bw, bh in kanims:
 		f.write("#define K_%s\t%d\n#define K_%s_FRAMES\t%d\n" % (name, first, name, n))
 		f.write("#define K_%s_W\t%d\n#define K_%s_H\t%d\n" % (name, bw, name, bh))
@@ -805,7 +813,7 @@ with open("kakadu.h", "w") as f:
 			% ((KAKADU_RAM + y0 * 64 + x0 // 3, len(fr[0]), len(fr)) + kxy[name] + (name,)))
 	f.write(" */\n")
 	f.write("#define KAKADU_TABLE\t0x%04x\t/* word address */\n" % ktable)
-	f.write("#define kframes\t((const struct kframe*)(KAKADU_TABLE * 2))\n\n")
+	f.write("#define kframes\t((const struct kframe*)(KAKADU_TABLE * 2U))\n\n")
 	f.write("/* 0xRGB, 4 bits a channel; colour 0 is see-through */\n")
 	f.write(c_array("kakadu_palette", rgb444_list(ksh.palette)))
 

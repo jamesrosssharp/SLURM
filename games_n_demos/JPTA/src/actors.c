@@ -4,7 +4,8 @@
  *
  *   wombats    walk along a floor, turning at walls and edges
  *   radioactive wombats
- *              fly back and forth, and after John when he's near
+ *              fly back and forth, and after John when he's near; over
+ *              him, they drop poo, which lands as a mushroom cloud
  *   cockatoos  fly back and forth, bobbing
  *   coins      10 points
  *   hearts     a heart back (50 points if he has them all)
@@ -30,7 +31,7 @@ short health;
 short hurt;
 short star;
 
-enum { A_NONE, A_FLYER, A_WOMBAT, A_BIRD, A_COIN, A_HEART, A_STAR, A_PUFF, A_SHOT, A_HIT };
+enum { A_NONE, A_FLYER, A_WOMBAT, A_BIRD, A_COIN, A_HEART, A_STAR, A_PUFF, A_SHOT, A_HIT, A_POO, A_BLAST };
 
 #define IS_ENEMY(t)	((t) == A_FLYER || (t) == A_WOMBAT || (t) == A_BIRD)
 
@@ -80,7 +81,7 @@ static const struct spawn spawns[] = {
 };
 
 #define N_SPAWNS	(sizeof(spawns) / sizeof(spawns[0]))
-#define MAX_ACTORS	(N_SPAWNS + 12)		/* room for puffs and shots */
+#define MAX_ACTORS	(N_SPAWNS + 16)		/* room for puffs, shots and poo */
 
 static struct actor actors[MAX_ACTORS];
 
@@ -97,6 +98,8 @@ static const struct box boxes[] = {
 	[A_HEART]  = { -7, -7, 7, 7 },
 	[A_STAR]   = { -9, -9, 9, 9 },
 	[A_SHOT]   = { -4, -4, 4, 4 },
+	[A_POO]    = { -4, -3, 4, 3 },
+	[A_BLAST]  = { -14, -24, 14, 0 },	/* from its feet */
 };
 
 #define GRAVITY		4
@@ -110,6 +113,10 @@ static const struct box boxes[] = {
 #define HURT_TIME	90
 #define PUFF_TIME	(K_PUFF_FRAMES * 4)	/* frames a puff shows */
 #define HIT_TIME	(K_HIT_FRAMES * 2)	/* and a shot hitting something */
+#define BLAST_TIME	(K_BLAST_FRAMES * 4)	/* and a mushroom cloud */
+#define BLAST_HURTS	(5 * 4)			/* while it rises: its first 5 frames */
+#define POO_GAP		63	/* a radioactive wombat drops poo at most every 64 frames */
+#define POO_NEAR	24	/* when John is below it, this near across */
 
 static short abs16(short v)
 {
@@ -253,6 +260,30 @@ static void fly_flyer(struct actor* a)
 	x = PX(a->x);
 	if (dy && !solid(x + b->l, PX(a->y + dy) + b->t, x + b->r, PX(a->y + dy) + b->b))
 		a->y += dy;
+
+	/* over John: poo, from its back end */
+	if (!(a->t & POO_GAP) && abs16(jx - x) < POO_NEAR && jy > y)
+		new_actor(A_POO, a->x - FX(a->dir * 16), a->y + FX(8));
+}
+
+/* Poo falls, and lands as a mushroom cloud, standing on the floor */
+static void fall_poo(struct actor* a)
+{
+	short x = PX(a->x), y;
+
+	a->vy += GRAVITY;
+	if (a->vy > MAX_FALL)
+		a->vy = MAX_FALL;
+	a->y += a->vy;
+	y = PX(a->y);
+	if (y >= LEVEL_PX_H)
+		a->type = A_NONE;
+	else if (solid(x - 2, y + 3, x + 2, y + 3))
+	{
+		a->type = A_BLAST;
+		a->y = FX(floor_below(x, y - 3));
+		a->t = 0;
+	}
 }
 
 static void fly_bird(struct actor* a)
@@ -343,6 +374,16 @@ static void meet_john(struct actor* a)
 	case A_STAR:
 		star = STAR_TIME;
 		beaten(a, 50);
+		break;
+	case A_POO:
+		if (star)
+			a->type = A_NONE;
+		else if (!hurt)
+			hurt_john(a);
+		break;
+	case A_BLAST:
+		if (!star && !hurt && a->t < BLAST_HURTS)
+			hurt_john(a);
 		break;
 	}
 }
@@ -469,6 +510,16 @@ void actors_update(short cam_x, short cam_y)
 			if (a->t >= HIT_TIME)
 				a->type = A_NONE;
 			continue;
+		case A_POO:
+			fall_poo(a);
+			break;
+		case A_BLAST:
+			if (a->t >= BLAST_TIME)
+			{
+				a->type = A_NONE;
+				continue;
+			}
+			break;
 		}
 		if (a->type != A_NONE)
 			meet_john(a);
@@ -507,6 +558,10 @@ static short frame_of(const struct actor* a)
 		return K_HEART + (a->t / 6) % K_HEART_FRAMES;
 	case A_STAR:
 		return K_STAR + (a->t / 6) % K_STAR_FRAMES;
+	case A_POO:
+		return K_POO + (a->t >> 2) % K_POO_FRAMES;
+	case A_BLAST:
+		return K_BLAST + (a->t >> 2);
 	default:
 		return K_PUFF + (a->t >> 2);
 	}
@@ -526,7 +581,7 @@ void actors_draw(short cam_x, short cam_y)
 			continue;
 		f = frame_of(a);
 		k = &kframes[f];
-		x = PX(a->x) - cam_x;		/* the anchor: wombats' feet */
+		x = PX(a->x) - cam_x;		/* the anchor: wombats' and clouds' feet */
 		y = PX(a->y) - cam_y;
 		if (x + k->x + k->w <= -24 || x + k->x >= SCREEN_W || y + k->y + k->h <= 0 || y + k->y >= SCREEN_H)
 			continue;
