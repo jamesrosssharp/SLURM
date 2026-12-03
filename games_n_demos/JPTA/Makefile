@@ -27,7 +27,7 @@ APPLETS = crawl title kakadu
 # Must match src/applet.h
 BUNDLE_OFFSET = 65024
 APPLET_SLOT   = 32768
-APPLET_SIZE   = 21248
+APPLET_SIZE   = 23296
 
 CFLAGS += -I$(GAMES_DIR)/../include -I$(GAMES_DIR)/include -Isrc -Iassets -I$(BUILD_DIR)
 
@@ -36,7 +36,7 @@ HEADERS = $(wildcard src/*.h) $(APPLET_FLASH_H)
 
 # Small rather than fast where speed doesn't matter (the crawl's drawing is
 # in crawl.asm, the music's mixing in music.asm)
-SMALL = crawl/crawl.o kakadu/actors.o
+SMALL = crawl/crawl.o kakadu/actors.o kakadu/kakadu.o
 $(BUILD_DIR)/music.o: CFLAGS += -Os
 
 all: $(TARGET)
@@ -136,7 +136,7 @@ $(TARGET): $(RES_BIN) $(BUNDLE) $(APPLET_BINS) $(APPLET_FLASH_H)
 
 ASSETS_SRC = assets/level1.tmx assets/tiles1.tsx assets/tiles1.png assets/sprites/john_right_walk_still_sheet.xml assets/sprites/john_right_jump_duck_turn_sheet.xml assets/sprites/john.xml assets/sprites/kakadu_sheet.xml assets/sprites/wombat.xml assets/sprites/poo.xml assets/sprites/cockatoo.xml assets/sprites/coin.xml assets/sprites/numbers.xml assets/sprites/health-up.xml assets/sprites/star.xml assets/sprites/bullet2.xml assets/sprites/title_sheet.xml assets/sprites/chain.xml assets/sprites/JohnBoxer.xml assets/sprites/PeteBoxer.xml assets/sprites/title.spr assets/sprites/FRUIT.PCX assets/INTRO.IT assets/JPTE_1.IT assets/Font.png
 
-$(BUNDLE) $(ASSET_H): $(ASSETS_SRC) assets/gen-assets.py assets/tmx2bg.py assets/it2stream.py ../../tools/spriter/sheet.py ../../tools/spriter/sprfile.py
+$(BUNDLE) $(ASSET_H): $(ASSETS_SRC) assets/gen-assets.py assets/tmx2bg.py assets/tileclass.py assets/it2stream.py ../../tools/spriter/sheet.py ../../tools/spriter/sprfile.py
 	cd assets; python3 gen-assets.py
 
 clean:

@@ -16,14 +16,19 @@
  * GST ray; otherwise it costs him a heart. With none left the level ends
  * (kakadu.c), and the loader starts it again.
  *
- * Only the part of the map around the screen is in memory (main.c), so the
- * enemies and power ups off the screen sleep: they stay where they are
- * until it comes back to them. And those that stand on a floor are put
- * there when it first comes to them, not at the start.
+ * Where they are is in the map (its 'actors' objects), and in flash
+ * (gen-assets.py, level.h), in chunks of the map. Only the part of the map
+ * around the screen is in memory (kakadu.c): as it moves, those in it are
+ * read from flash and come (actors_window()), and those that have gone
+ * out of it go, to come back to where they started when it comes back to
+ * them. Those beaten or picked up are taken, a bit each, and don't come
+ * back. Off the screen they sleep, and those that stand on a floor are
+ * put there when they first come near it.
  */
 
 #include "jpta.h"
 #include "kakadu.h"
+#include "music.h"
 
 struct john john;
 unsigned short score;
@@ -41,48 +46,31 @@ enum { A_NONE, A_FLYER, A_WOMBAT, A_BIRD, A_COIN, A_HEART, A_STAR, A_PUFF, A_SHO
  */
 struct actor {
 	short type;
-	short x, y;
+	fx_t x, y;
 	short vx, vy;
 	short dir;		/* -1 left, 1 right */
 	short t;		/* frames: animation, and waiting */
-	short x0, x1, y0;	/* fliers: where they fly */
+	fx_t x0, x1, y0;	/* fliers: where they fly */
 	short placed;		/* on its floor yet (or a flier) */
+	short spawn;		/* the spawn it came from, or -1 */
 };
 
 /*
- * Where things start, in the level's tiles: col, row. Walkers and power
- * ups drop from there to the floor below; fliers fly from col to 'to'.
+ * Where things start (level.h), in the level's tiles: col, row. Walkers and
+ * power ups drop from there to the floor below; fliers fly from col to
+ * 'to'.
  */
 struct spawn {
 	short type;
 	short col, row, to;
 };
 
-static const struct spawn spawns[] = {
-	/* the surface */
-	{ A_COIN, 5, 2 }, { A_COIN, 6, 2 }, { A_COIN, 7, 2 },	/* on the island */
-	{ A_COIN, 10, 6 }, { A_COIN, 12, 6 }, { A_COIN, 16, 4 },
-	{ A_COIN, 24, 2 }, { A_STAR, 30, 2 },
-	{ A_FLYER, 14, 4, 21 },
-	{ A_BIRD, 9, 3, 20 },
-	/* the upper caves */
-	{ A_COIN, 3, 13 }, { A_COIN, 9, 13 }, { A_COIN, 11, 13 },
-	{ A_HEART, 20, 14 },
-	{ A_COIN, 23, 11 }, { A_COIN, 29, 11 },
-	{ A_WOMBAT, 10, 13 },
-	{ A_FLYER, 23, 12, 28 },
-	/* the bottom cavern */
-	{ A_COIN, 4, 21 }, { A_COIN, 6, 21 }, { A_STAR, 7, 21 },	/* left ledge */
-	{ A_COIN, 20, 21 }, { A_COIN, 22, 21 },			/* right ledge */
-	{ A_COIN, 12, 25 }, { A_COIN, 17, 25 },
-	{ A_HEART, 28, 23 },
-	{ A_WOMBAT, 11, 25 }, { A_WOMBAT, 18, 25 },
-	{ A_BIRD, 2, 21, 26 },
-};
+#define MAX_ACTORS	56	/* at once: those from the map, puffs, shots and poo */
 
-#define N_SPAWNS	(sizeof(spawns) / sizeof(spawns[0]))
-#define MAX_ACTORS	(N_SPAWNS + 16)		/* room for puffs, shots and poo */
+#define WORD_ADDR(p)	((unsigned short)(p) >> 1)
 
+static unsigned short taken[(N_SPAWNS + 15) / 16];	/* a bit a spawn */
+static struct spawn near[3 * SPAWN_CHUNK_MAX];		/* a row of the window's chunks */
 static struct actor actors[MAX_ACTORS];
 
 /* Collision boxes, from the actor's x, y in pixels: left, top, right, bottom */
@@ -123,7 +111,7 @@ static short abs16(short v)
 	return v < 0 ? -v : v;
 }
 
-static struct actor* new_actor(short type, short x, short y)
+static struct actor* new_actor(short type, fx_t x, fx_t y)
 {
 	short i;
 	for (i = 0; i < MAX_ACTORS; i++)
@@ -137,12 +125,13 @@ static struct actor* new_actor(short type, short x, short y)
 			a->vx = a->vy = 0;
 			a->dir = 1;
 			a->t = 0;
+			a->spawn = -1;
 			return a;
 		}
 	return 0;
 }
 
-static void puff(short x, short y)
+static void puff(fx_t x, fx_t y)
 {
 	new_actor(A_PUFF, x, y);
 }
@@ -161,28 +150,80 @@ void actors_start(void)
 
 	for (i = 0; i < MAX_ACTORS; i++)
 		actors[i].type = A_NONE;
-	for (i = 0; i < N_SPAWNS; i++)
-	{
-		const struct spawn* s = &spawns[i];
-		short x = s->col * 16 + 8;
-		short y = s->row * 16 + 8;
-		struct actor* a;
-
-		a = new_actor(s->type, FX(x), FX(y));
-		if (s->type != A_BIRD && s->type != A_FLYER)
-			a->placed = 0;		/* dropped to its floor later */
-		else
-		{
-			a->x0 = FX(s->col * 16);
-			a->x1 = FX(s->to * 16);
-			a->y0 = a->y;
-			a->vx = s->type == A_BIRD ? 16 : FLY_SPEED;
-		}
-		a->t = i * 7;		/* so they don't all move together */
-	}
 	score = 0;
 	health = MAX_HEALTH;
 	hurt = star = 0;
+}
+
+/* Is spawn n out now? */
+static short out(short n)
+{
+	short i;
+
+	for (i = 0; i < MAX_ACTORS; i++)
+		if (actors[i].type != A_NONE && actors[i].spawn == n)
+			return 1;
+	return 0;
+}
+
+static void bring(const struct spawn* s, short n)
+{
+	struct actor* a = new_actor(s->type, FX(s->col * 16 + 8), FX(s->row * 16 + 8));
+
+	if (!a)
+		return;			/* no room: when the window next moves */
+	a->spawn = n;
+	if (s->type != A_BIRD && s->type != A_FLYER)
+		a->placed = 0;		/* dropped to its floor later */
+	else
+	{
+		a->x0 = FX(s->col * 16);
+		a->x1 = FX(s->to * 16);
+		a->y0 = a->y;
+		a->vx = s->type == A_BIRD ? 16 : FLY_SPEED;
+	}
+	a->t = n * 7;		/* so they don't all move together */
+}
+
+void actors_window(short col, short row)
+{
+	short x0 = col * 16, y0 = row * 16;
+	short x1 = x0 + WIN_W * 16, y1 = y0 + WIN_H * 16;
+	short c0 = col / SPAWN_CHUNK, c1 = (col + WIN_W - 1) / SPAWN_CHUNK;
+	short i, cr;
+
+	/* those gone out of it go */
+	for (i = 0; i < MAX_ACTORS; i++)
+	{
+		struct actor* a = &actors[i];
+		short x = PX(a->x), y = PX(a->y);
+
+		if (x < x0 || x >= x1 || y < y0 || y >= y1)
+			a->type = A_NONE;
+	}
+	/* and those in it come, a row of its chunks at a time */
+	for (cr = row / SPAWN_CHUNK; cr <= (row + WIN_H - 1) / SPAWN_CHUNK; cr++)
+	{
+		unsigned short idx[4];	/* the first in each chunk, and after them */
+		short n;
+
+		flash_copy(SPAWN_INDEX_FLASH + cr * SPAWN_CHUNKS_W + c0, WORD_ADDR(idx), c1 - c0 + 2);
+		n = idx[c1 - c0 + 1] - idx[0];
+		if (!n)
+			continue;
+		flash_copy(SPAWN_FLASH + (unsigned long)idx[0] * SPAWN_WORDS, WORD_ADDR(near), n * SPAWN_WORDS);
+		for (i = 0; i < n; i++)
+		{
+			const struct spawn* s = &near[i];
+			short k = idx[0] + i;
+
+			if (s->col < col || s->col >= col + WIN_W || s->row < row || s->row >= row + WIN_H)
+				continue;
+			if (((taken[k >> 4] >> (k & 15)) & 1) || out(k))
+				continue;
+			bring(s, k);
+		}
+	}
 }
 
 /*
@@ -249,7 +290,7 @@ static void fly_flyer(struct actor* a)
 		if (a->x >= a->x1)
 			a->vx = -FLY_SPEED;
 		dx = a->vx;
-		dy = a->y0 + FX(bob[(a->t >> 3) & 15]) / 2 - a->y;
+		dy = (short)(a->y0 + FX(bob[(a->t >> 3) & 15]) / 2 - a->y);
 		a->dir = dx > 0 ? 1 : -1;
 	}
 	/* each way only if it doesn't fly into the level */
@@ -321,6 +362,8 @@ static void beaten(struct actor* a, short points)
 {
 	const struct box* r = &boxes[a->type];
 	puff(a->x, a->y + FX((r->t + r->b) / 2));
+	if (a->spawn >= 0)
+		taken[a->spawn >> 4] |= 1 << (a->spawn & 15);	/* for good */
 	a->type = A_NONE;
 	score += points;
 }

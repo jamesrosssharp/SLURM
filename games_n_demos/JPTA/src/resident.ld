@@ -14,8 +14,8 @@ STACK_SIZE = 0x400;	/* it has been seen to use about 0x9a */
 
 MEMORY {
 	bootloader (wx) : ORIGIN = 0x0000, LENGTH = 0x200
-	ram (wx) : ORIGIN = 0x200, LENGTH = 0x1e00
-	applet (wx) : ORIGIN = 0x2000, LENGTH = 0x5300
+	ram (wx) : ORIGIN = 0x200, LENGTH = 0x1600
+	applet (wx) : ORIGIN = 0x1800, LENGTH = 0x5b00
 	music (w) : ORIGIN = 0x7300, LENGTH = 0x0d00
 }
 

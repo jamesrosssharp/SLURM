@@ -57,6 +57,17 @@ def load_map(path):
 		fail("no tile layers")
 	return w, h, firstgid, tsx, layers
 
+def load_objects(path):
+	"""The map's objects: (type, x, y, width, height), in pixels. The type is
+	the object's 'type' (or 'class', as some versions of Tiled call it)."""
+	root = ET.parse(path).getroot()
+	out = []
+	for o in root.iter("object"):
+		kind = o.get("type") or o.get("class") or o.get("name") or ""
+		out.append((kind, float(o.get("x", 0)), float(o.get("y", 0)),
+			    float(o.get("width", 0)), float(o.get("height", 0))))
+	return out
+
 def stand_in(img, half):
 	"""A tile pixel-identical to tile 0xff of this half, to use in its place."""
 	if img is None:

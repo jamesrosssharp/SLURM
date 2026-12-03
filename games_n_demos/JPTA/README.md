@@ -12,7 +12,7 @@ The program
 -----------
 
 There isn't room in memory for all of it at once, so it is a small resident
-program and three applets, loaded one at a time into the same 21K bytes
+program and three applets, loaded one at a time into the same 22.75K bytes
 (`src/applet.h`):
 
   - `src/`: the resident program: the loader (`loader.c`), the music player,
@@ -27,6 +27,21 @@ program and three applets, loaded one at a time into the same 21K bytes
     `APPLET_PETE` from the title screen if Pete was chosen, and
     `APPLET_DIED` from the level when John is out of hearts (the loader
     then starts the level again).
+
+The level
+---------
+
+`assets/level1.tmx` is 1024x256 tiles: hills and trees on the surface, and
+fourteen bands of caves under it, joined by tunnels and ladders. It was made
+by `assets/genmap.py`, which lays the terrain out and then tiles it the way
+the first, smaller level (`assets/example.tmx`) is tiled, so that its edges
+join up as the artist drew them. Open it in Tiled to change it, or make
+another (`python3 genmap.py --seed N`, from `assets`).
+
+The enemies and power ups, and where John starts, are objects in its
+`actors` layer, their type one of `john`, `coin`, `heart`, `star`,
+`wombat`, `flyer` or `bird`; a flyer or a bird flies back and forth across
+its object's width. At most ten can be in any 16x16 tiles of the map.
 
 `make` builds them all into `build/jpta.bin`, with the applets in flash after
 the asset bundle. Run it in the emulator (from the `slurmemu-ng` directory):

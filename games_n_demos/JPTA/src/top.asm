@@ -45,7 +45,7 @@ copy_loop:
 	bnz copy_loop
 
 	// Set up stack
-	mov r13, 0x1ffe		// the top of the resident program's memory (applet.h)
+	mov r13, 0x17fe		// the top of the resident program's memory (applet.h)
 	bl main
 	bl exit
 die:

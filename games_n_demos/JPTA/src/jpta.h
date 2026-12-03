@@ -17,8 +17,15 @@
 #define LEVEL_PX_W	(LEVEL_W * 16)
 #define LEVEL_PX_H	(LEVEL_H * 16)
 
-#define FX(px)		((short)((px) * 16))	/* pixels to 1/16 pixels */
-#define PX(v)		((v) >> 4)
+/* Positions are in 1/16 pixels, in a long: the level is more pixels
+ * across than a short could count in 1/16ths. Speeds are shorts. */
+typedef long fx_t;
+#define FX(px)		((fx_t)(px) * 16)	/* pixels to 1/16 pixels */
+#define PX(v)		((short)((v) >> 4))	/* and back */
+
+/* The map window (kakadu.c): the part of the map in memory */
+#define WIN_W		32	/* columns */
+#define WIN_H		24	/* rows: gen-assets.py's WIN_H too */
 
 /* Palette banks, for 5 bpp sprites (32 colours each) */
 #define PAL_JOHN	2	/* colours 32-63 */
@@ -40,7 +47,7 @@
 #define HB_B		JOHN_H	/* exclusive: the row under his feet */
 
 struct john {
-	short x, y;		/* 1/16 pixel */
+	fx_t x, y;		/* 1/16 pixel */
 	short vx, vy;
 	short on_ground;
 	short climbing;
@@ -86,6 +93,7 @@ void john_start(void);
 
 /* actors.c */
 void actors_start(void);
+void actors_window(short col, short row);	/* the map window moved: col, row its top left */
 short actors_update(short cam_x, short cam_y);	/* move those near the screen, and meet John: 0 if he's out of hearts */
 void actors_shoot(short x, short y, short dir);	/* a shot from x, y, going left (-1) or right (1) */
 void actors_draw(short cam_x, short cam_y);

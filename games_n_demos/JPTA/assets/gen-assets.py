@@ -22,7 +22,9 @@
 #	                text, "A long time ago...", and     crawl
 #	                its picture with the stars
 #	  level.h     where the maps are in flash, the tile palette and the
-#	              collision tables
+#	              collision tables, where John starts, and where the
+#	              enemies and power ups are in flash (the map's 'actors'
+#	              objects)
 #	  john.h      John's frames: flash address, size and palette
 #	              (sprites/john_right_*_sheet.xml)
 #	  kakadu.h    the enemy and power up frames: where they are and their size
@@ -46,6 +48,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tmx2bg
 import it2stream
+import tileclass
 
 FLASH_IMAGE_WORD = 0x80000		# flash word address of the image
 BUNDLE_OFFSET = 65024			# bytes, see game.mk
@@ -88,23 +91,13 @@ bg = tmx2bg.split(w, h, firstgid, layers, tiles)
 #	(the floor at the foot of a ladder is the tile below it).
 #
 
-def gids(*ranges):
-	out = set()
-	for r in ranges:
-		out |= set(range(r[0], r[1] + 1)) if isinstance(r, tuple) else {r}
-	return {g - 1 for g in out}
-
-OPEN = gids(1, 2, 17, 18, 109, 110, 125, 126, 134, 135, 150, 151, 205, 206, 221, 222,
-	       (385, 392), (401, 406), (417, 448))
-LADDERS = gids((291, 298), 303, 304, (307, 314), 319, 320, (397, 400), (413, 416))
-OPEN |= LADDERS
+OPEN, LADDERS = tileclass.OPEN, tileclass.LADDERS
 
 pal = tiles.getpalette()
 def colour(i):
 	return pal[3 * i], pal[3 * i + 1], pal[3 * i + 2]
 def is_open(i):
-	r, g, b = colour(i)
-	return (b > r + 60 and b > g + 60) or r + g + b < 100	# sky, or dark: the cave
+	return tileclass.is_open(colour(i))	# sky, or dark: the cave
 
 tpx = tiles.load()
 tile_mask = []
@@ -705,6 +698,53 @@ for v in kak_data:
 	bundle += bytes((v & 0xff, v >> 8))
 map_offset = len(bundle)
 bundle += bg[0] + bg[1]
+
+# The enemies and power ups: the map's objects, in chunks of the map
+# SPAWN_CHUNK tiles square, row by row of chunks, and in each chunk by
+# column then row. For each chunk, the number of the first in it (and
+# after the last, the number of them all); then them, four words each:
+# type (as actors.c's enum), column, row, and the column a flyer or a
+# bird flies to.
+SPAWN_TYPES = ["flyer", "wombat", "bird", "coin", "heart", "star"]	# A_FLYER = 1 ... (actors.c)
+SPAWN_CHUNK = 16
+SPAWN_CHUNK_MAX = 10		# the most in a chunk: the program reads a row of chunks at a time
+WIN_H = 24			# rows of the map the program has in memory (kakadu.c)
+if h < WIN_H:
+	tmx2bg.fail("the map must be at least %d tiles high, not %d" % (WIN_H, h))
+chunks_w, chunks_h = (w + SPAWN_CHUNK - 1) // SPAWN_CHUNK, (h + SPAWN_CHUNK - 1) // SPAWN_CHUNK
+john_start = None
+spawns = []
+for kind, ox, oy, ow, oh in tmx2bg.load_objects("level1.tmx"):
+	col, row = int(ox) // 16, int(oy) // 16
+	if kind == "john":
+		john_start = (int(ox), int(oy + oh))
+		continue
+	if kind not in SPAWN_TYPES:
+		tmx2bg.fail("level1.tmx: an object of type %r at %d, %d: not one of john, %s"
+			    % (kind, ox, oy, ", ".join(SPAWN_TYPES)))
+	if not (0 <= col < w and 0 <= row < h):
+		tmx2bg.fail("level1.tmx: a %s outside the map, at %d, %d" % (kind, ox, oy))
+	to = col + max(int(ow) // 16, 1) - 1
+	spawns.append(((row // SPAWN_CHUNK) * chunks_w + col // SPAWN_CHUNK, col, row,
+		       SPAWN_TYPES.index(kind) + 1, min(to, w - 1)))
+if john_start is None:
+	tmx2bg.fail("level1.tmx: no object of type 'john', for where he starts")
+spawns.sort()
+spawn_index = []
+for c in range(chunks_w * chunks_h + 1):
+	spawn_index.append(sum(1 for sp in spawns if sp[0] < c) if c < chunks_w * chunks_h else len(spawns))
+for c in range(chunks_w * chunks_h):
+	if spawn_index[c + 1] - spawn_index[c] > SPAWN_CHUNK_MAX:
+		tmx2bg.fail("level1.tmx: %d enemies and power ups in the %d tiles square at column %d, row %d: %d at most"
+			    % (spawn_index[c + 1] - spawn_index[c], SPAWN_CHUNK, c % chunks_w * SPAWN_CHUNK,
+			       c // chunks_w * SPAWN_CHUNK, SPAWN_CHUNK_MAX))
+spawn_index_offset = len(bundle)
+for v in spawn_index:
+	bundle += bytes((v & 0xff, v >> 8))
+spawn_offset = len(bundle)
+for _, col, row, kind, to in spawns:
+	for v in (kind, col, row, to):
+		bundle += bytes((v & 0xff, v >> 8))
 title_bg_offset = len(bundle)
 for v in title_bg_data:
 	bundle += bytes((v & 0xff, v >> 8))
@@ -764,6 +804,17 @@ with open("level.h", "w") as f:
 	f.write("#define LEVEL_FLASH0\t0x%xUL\n" % flash_word(map_offset))
 	f.write("#define LEVEL_FLASH1\t0x%xUL\n" % flash_word(map_offset + w * h))
 	f.write("#define LEVEL_MAP_WORDS\t%d\n\n" % (w * h // 2))
+	f.write("/* Where John starts: the left of his sprite, and his feet (pixels) */\n")
+	f.write("#define JOHN_START_X\t%d\n#define JOHN_START_FEET\t%d\n\n" % john_start)
+	f.write("/* The enemies and power ups (struct spawn, actors.c), N_SPAWNS of them, in\n")
+	f.write(" * flash at SPAWN_FLASH, SPAWN_WORDS words each, in chunks of the map\n")
+	f.write(" * SPAWN_CHUNK tiles square, SPAWN_CHUNKS_W of them across, row by row. At\n")
+	f.write(" * SPAWN_INDEX_FLASH, a word for each chunk: the number of its first (and\n")
+	f.write(" * one more, after the last chunk); at most SPAWN_CHUNK_MAX in a chunk */\n")
+	f.write("#define N_SPAWNS\t%d\n#define SPAWN_WORDS\t4\n" % len(spawns))
+	f.write("#define SPAWN_FLASH\t0x%xUL\n#define SPAWN_INDEX_FLASH\t0x%xUL\n" % (flash_word(spawn_offset), flash_word(spawn_index_offset)))
+	f.write("#define SPAWN_CHUNK\t%d\n#define SPAWN_CHUNKS_W\t%d\n#define SPAWN_CHUNK_MAX\t%d\n\n"
+		% (SPAWN_CHUNK, chunks_w, SPAWN_CHUNK_MAX))
 	f.write("/* 0xRGB, 4 bits a channel */\n")
 	f.write(c_array("tiles_palette", rgb444(tiles, 16)))
 	f.write("\n/* Collision, for tiles 0-511: bit (y * 4 + x) is set where the 4x4 pixel\n")

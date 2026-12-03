@@ -8,8 +8,8 @@
  * Memory (byte addresses):
  *
  *	0x0000 - 0x01ff	the boot loader, then the vectors
- *	0x0200 - 0x1fff	the resident program, and its stack at the top
- *	0x2000 - 0x72ff	the applet: code, data and bss (APPLET_BASE)
+ *	0x0200 - 0x17ff	the resident program, and its stack at the top
+ *	0x1800 - 0x72ff	the applet: code, data and bss (APPLET_BASE)
  *	0x7300 - 0x7fff	the music's buffers (the resident program's)
  *	0x8000 - 0xffff	KAKADU_RAM: the enemies' frames, or the crawl's or
  *			the title's pictures
@@ -29,8 +29,8 @@
 #ifndef APPLET_H
 #define APPLET_H
 
-#define APPLET_BASE		0x2000	/* bytes: must match src/resident.ld and src/applets/applet.ld */
-#define APPLET_SIZE		0x5300
+#define APPLET_BASE		0x1800	/* bytes: must match src/resident.ld and src/applets/applet.ld */
+#define APPLET_SIZE		0x5b00
 #define APPLET_WORDS		(APPLET_SIZE / 2)
 
 #include "applet_flash.h"	/* APPLET_FLASH_OFFSET: bytes into the flash image */

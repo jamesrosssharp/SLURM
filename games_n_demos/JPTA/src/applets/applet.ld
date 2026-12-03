@@ -8,7 +8,7 @@
  */
 
 MEMORY {
-	applet (wx) : ORIGIN = 0x2000, LENGTH = 0x5300
+	applet (wx) : ORIGIN = 0x1800, LENGTH = 0x5b00
 }
 
 SECTIONS

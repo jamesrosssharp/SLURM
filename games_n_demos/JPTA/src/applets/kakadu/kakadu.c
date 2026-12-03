@@ -10,12 +10,16 @@
  * other has the tile. To keep the picture together the two layers always
  * get the same scroll position, written to both in the same vertical blank.
  *
- * The maps (128x32 tiles, 4K bytes each) stay in flash with the rest of
- * the asset bundle. Only a window of 32 columns of each is in memory, where
- * the layers show it from and the collision tests read it, and as the view
- * moves the window is copied again by DMA, further along (see "The map
- * window" below). Enemies and power ups off the screen sleep (actors.c), so
- * nothing needs the map outside the window.
+ * The maps (LEVEL_W x LEVEL_H tiles, a byte each) stay in flash with the
+ * rest of the asset bundle. Only a window of 32 x 24 tiles of each is in
+ * memory, where the layers show it from and the collision tests read it,
+ * and as the view moves the window is copied again by DMA, further along or
+ * up or down (see "The map window" below). Enemies and power ups off the
+ * screen sleep, and those outside the window are taken away until it comes
+ * back to them (actors.c), so nothing needs the map outside the window.
+ *
+ * The level is 16384 pixels across, too far for a position in 1/16 pixels
+ * in a short: positions are longs (fx_t, jpta.h), the rest shorts.
  *
  * Out of hearts, the level ends (APPLET_DIED), and the loader starts it
  * again. It fades in from black each time. Its music goes round the
@@ -52,23 +56,23 @@
 #define WORD_ADDR(p)	((unsigned short)(p) >> 1)
 
 /*
- * The map window: map columns win_col to win_col + WIN_W - 1 of both
- * backgrounds, in one of two buffers. The hardware shows the front one; a
- * new window is copied into the other, which it isn't reading, and the
- * layers move over to it at the next vblank (as John's frames do).
+ * The map window: map columns win_col to win_col + WIN_W - 1 and rows
+ * win_row to win_row + WIN_H - 1 of both backgrounds, in one of two
+ * buffers. The hardware shows the front one; a new window is copied into
+ * the other, which it isn't reading, and the layers move over to it at the
+ * next vblank (as John's frames do).
  *
  * The window is moved only when the screen comes within WIN_EDGE columns
- * of its edge, and then put back around the middle of the screen: copying
- * a window is 64 DMAs (a row of each layer at a time), so it's done every
- * three columns or so of walking rather than every two.
+ * or rows of its edge, and then put back around the middle of the screen:
+ * copying a window is 48 DMAs (a row of each layer at a time), so it's done
+ * every two or three columns or rows rather than every one.
  */
-#define WIN_W		32			/* columns */
 #define WIN_STRIDE	3			/* layer stride code for 32 tiles */
-#define WIN_WORDS	(WIN_W / 2 * LEVEL_H)	/* a window of one background */
-#define WIN_EDGE	3			/* columns kept beyond the screen */
+#define WIN_WORDS	(WIN_W / 2 * WIN_H)	/* a window of one background */
+#define WIN_EDGE	3			/* columns and rows kept beyond the screen */
 
 static unsigned short win_map[2][2][WIN_WORDS];	/* [buffer][background] */
-static short win_col = -WIN_W;			/* none yet */
+static short win_col = -WIN_W, win_row;		/* none yet */
 static short win_front;
 
 static const unsigned long level_flash[2] = { LEVEL_FLASH0, LEVEL_FLASH1 };
@@ -110,10 +114,11 @@ static void set_layer(short layer, const unsigned short* map, unsigned short til
 }
 
 /* Both layers from the one camera position: they never get out of step.
- * x is in the level; the layers count from the window's left edge. */
+ * x, y are in the level; the layers count from the window's top left. */
 static void set_camera(short x, short y)
 {
 	x -= win_col * 16;
+	y -= win_row * 16;
 	set_layer(0, win_map[win_front][0], TILESET0, x, y);
 	set_layer(1, win_map[win_front][1], TILESET1, x, y);
 }
@@ -237,18 +242,18 @@ static short approach(short v, short target)
 static const unsigned char* map0;
 static const unsigned char* map1;
 
-/* Copy the window starting at map column col (even) into the back buffer,
- * and make it the front */
-static void load_window(short col)
+/* Copy the window from map column col (even) and row 'row' into the back
+ * buffer, and make it the front; then the enemies and power ups in it */
+static void load_window(short col, short row)
 {
 	short back = win_front ^ 1;
-	short l, row;
+	short l, r;
 
 	for (l = 0; l < 2; l++)
 	{
-		unsigned long from = level_flash[l] + col / 2;
+		unsigned long from = level_flash[l] + (unsigned long)row * (LEVEL_W / 2) + col / 2;
 		unsigned short to = WORD_ADDR(win_map[back][l]);
-		for (row = 0; row < LEVEL_H; row++)
+		for (r = 0; r < WIN_H; r++)
 		{
 			flash_copy(from, to, WIN_W / 2);
 			from += LEVEL_W / 2;
@@ -257,24 +262,29 @@ static void load_window(short col)
 	}
 	win_front = back;
 	win_col = col;
+	win_row = row;
 	map0 = (const unsigned char*)win_map[back][0];
 	map1 = (const unsigned char*)win_map[back][1];
+	actors_window(col, row);
 }
 
-/* Keep the window around the screen, for the camera at level pixel cam_x */
-static void follow_camera(short cam_x)
+/* Keep the window around the screen, for the camera at level pixel
+ * cam_x, cam_y */
+static void follow_camera(short cam_x, short cam_y)
 {
 	short first = cam_x >> 4;			/* columns on the screen */
 	short last = (cam_x + SCREEN_W - 1) >> 4;
-	short col;
+	short top = cam_y >> 4;				/* and rows */
+	short bottom = (cam_y + SCREEN_H - 1) >> 4;
+	short col = win_col, row = win_row;
 
-	if (first - win_col >= WIN_EDGE && win_col + WIN_W - 1 - last >= WIN_EDGE)
-		return;
-	/* the screen in the middle, on a word (two columns) */
-	col = ((first + last + 1 - WIN_W) / 2) & ~1;
-	col = clamp(col, 0, LEVEL_W - WIN_W);
-	if (col != win_col)
-		load_window(col);
+	/* the screen in the middle, across on a word (two columns) */
+	if (first - win_col < WIN_EDGE || win_col + WIN_W - 1 - last < WIN_EDGE)
+		col = clamp(((first + last + 1 - WIN_W) / 2) & ~1, 0, LEVEL_W - WIN_W);
+	if (top - win_row < WIN_EDGE || win_row + WIN_H - 1 - bottom < WIN_EDGE)
+		row = clamp((top + bottom + 1 - WIN_H) / 2, 0, LEVEL_H - WIN_H);
+	if (col != win_col || row != win_row)
+		load_window(col, row);
 }
 
 #define OUTSIDE		-1	/* tile_at: not in the window */
@@ -283,12 +293,13 @@ static void follow_camera(short cam_x)
 static short tile_at(short px, short py)
 {
 	short c = (px >> 4) - win_col;
+	short r = (py >> 4) - win_row;
 	short cell;
 	unsigned char t;
 
-	if (c < 0 || c >= WIN_W)
+	if (c < 0 || c >= WIN_W || r < 0 || r >= WIN_H)
 		return OUTSIDE;
-	cell = (py >> 4) * WIN_W + c;
+	cell = r * WIN_W + c;
 	t = map0[cell];
 	return t != 0xff ? t : 256 + map1[cell];
 }
@@ -521,11 +532,11 @@ static void update_john(struct john* j, short dx, short dy, short jump, short he
 		j->vy = 0;
 }
 
-/* John starts on the grass at the top left, next to the first ladder */
+/* John starts where the map's 'john' object is (level.h) */
 void john_start(void)
 {
-	john.x = FX(1 * 16);
-	john.y = FX(9 * 16 - JOHN_H);
+	john.x = FX(JOHN_START_X);
+	john.y = FX(JOHN_START_FEET - JOHN_H);
 	john.vx = john.vy = 0;
 	john.on_ground = john.climbing = john.ducking = 0;
 }
@@ -553,10 +564,16 @@ static short animate(short first, short n, short loop)
 	return first + anim_k;
 }
 
-/* The view's left edge: John in the middle, up to the edges of the level */
+/* The view's left edge and top: John in the middle, up to the edges of the
+ * level */
 static short camera_x(void)
 {
 	return clamp(PX(john.x) + JOHN_W / 2 - SCREEN_W / 2, 0, LEVEL_PX_W - SCREEN_W);
+}
+
+static short camera_y(void)
+{
+	return clamp(PX(john.y) + JOHN_H / 2 - SCREEN_H / 2, 0, LEVEL_PX_H - SCREEN_H);
 }
 
 /* The level's colours at level/FADE_FULL of their brightness */
@@ -588,8 +605,8 @@ short applet_main(short player)
 	music_cycle(SONG_KAKADU, SONG_KAKADU_TUNES, 2);
 	flash_copy(KAKADU_FLASH, KAKADU_RAM, KAKADU_WORDS);
 	john_start();
-	follow_camera(camera_x());	/* the first window, before John moves */
 	actors_start();
+	follow_camera(camera_x(), camera_y());	/* the first window, before John moves */
 
 	while (1)
 	{
@@ -612,8 +629,8 @@ short applet_main(short player)
 		x = PX(john.x);
 		y = PX(john.y);
 		cam_x = camera_x();
-		cam_y = clamp(y + JOHN_H / 2 - SCREEN_H / 2, 0, LEVEL_PX_H - SCREEN_H);
-		follow_camera(cam_x);
+		cam_y = camera_y();
+		follow_camera(cam_x, cam_y);
 
 		if (reload)
 			reload--;
