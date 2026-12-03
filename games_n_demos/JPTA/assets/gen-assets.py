@@ -11,7 +11,7 @@
 #	                John's frames at 5 bpp              left in flash, loaded
 #	                                                    by DMA when needed
 #	                the enemies, power ups and digits   loaded by DMA at the
-#	                from KakaduEnemies.png at 5 bpp     start to KAKADU_RAM
+#	                (sprites/kakadu_sheet.xml), 5 bpp   start to KAKADU_RAM
 #	                the two background maps (see        loaded by DMA, 32
 #	                tmx2bg.py), one byte a tile         columns at a time,
 #	                                                    as the view moves
@@ -35,7 +35,7 @@
 #
 #	The bottom 64 rows of the second tile set (tiles 448-511) are left free
 #	for John: the program copies the frame on show there by DMA. The
-#	KakaduEnemies.png frames go in the top half of the program's memory
+#	enemy and power up frames go in the top half of the program's memory
 #	(words 0x4000-0x7fff), which the program doesn't use.
 #
 
@@ -216,81 +216,70 @@ for f in john_frames:
 	john_data += pack5(f)
 
 #
-#	Enemies and power ups: frames cut from KakaduEnemies.png, which has
-#	them packed close together, some touching. Most frames are the biggest
-#	shape in a rectangle (plus shapes wholly inside it); where neighbours
-#	touch, the whole rectangle. They are packed again, three pixels to a
-#	word, into a sheet 64 words (192 pixels) wide like the original, the
-#	sprites' 256 nibble stride.
+#	Enemies and power ups: from the sprite sheet sprites/kakadu_sheet.xml
+#	(made with tools/spriter, in its colours and 5 bpp palette). Each
+#	frame is cropped to what's drawn, and kept with where that is from its
+#	animation's anchor: the middle of its box (the box round all its
+#	frames), the middle of the box's bottom (its feet) or its top left
+#	corner. So the frames line up.
+#	Enemies are mirrored here for facing left, as the hardware can't flip.
+#	They are packed, three pixels to a word, into a sheet 64 words (192
+#	pixels) wide, the sprites' 256 nibble stride.
 #
 
 KAKADU_RAM = 0x4000		# word address
 KAKADU_ROWS = 256		# the most that fits, to 0x7fff
+KAKADU_SHEET = "sprites/kakadu_sheet.xml"
 
-kak = Image.open("KakaduEnemies.png")
-assert kak.mode == "P"
-kpx = kak.load()
+ksh = load_sheet(KAKADU_SHEET)
 
-def kshapes(x0, y0, w, h):
-	seen, out = set(), []
-	for y in range(y0, y0 + h):
-		for x in range(x0, x0 + w):
-			if kpx[x, y] == 0 or (x, y) in seen:
-				continue
-			g, todo = set(), [(x, y)]
-			seen.add((x, y))
-			while todo:
-				a, b = todo.pop()
-				g.add((a, b))
-				for dx in (-1, 0, 1):
-					for dy in (-1, 0, 1):
-						q = (a + dx, b + dy)
-						if (x0 <= q[0] < x0 + w and y0 <= q[1] < y0 + h and q not in seen
-						    and kpx[q] != 0):
-							seen.add(q)
-							todo.append(q)
-			out.append(g)
-	return out
+# (name in kakadu.h, sprite, animation, which frames (None: all), mirrored too, anchor)
+KANIMS = [
+	("FLYER", "wombat", "walk right", (0, 1), 1, "mid"),	# radioactive wombats
+	("WOMBAT", "wombat", "walk right", (2, 3), 1, "feet"),
+	("BIRD", "cockatoo", "walk right", None, 1, "mid"),
+	("COIN", "coin", "walk right", None, 0, "mid"),
+	("PUFF", "coin", "die right", None, 0, "mid"),		# anything beaten or picked up
+	("HEART", "health-up", "walk right", None, 0, "mid"),
+	("HEART_GONE", "health-up", "die right", None, 0, "mid"),
+	("STAR", "star", "walk right", None, 0, "mid"),
+	("SHOT", "bullet2", "walk right", None, 0, "mid"),
+	("HIT", "bullet2", "die right", None, 0, "mid"),
+	("HUD_HEART", "health-up", "walk right", (0,), 0, "corner"),
+	("DIGIT", "numbers", "walk right", None, 0, "corner"),
+	# not "poo": it isn't in the game yet, and there isn't room for it
+]
 
-def kcut(x0, y0, w, h, plain):
-	if plain:
-		keep = {(x, y) for y in range(y0, y0 + h) for x in range(x0, x0 + w) if kpx[x, y]}
-	else:
-		gs = kshapes(x0, y0, w, h)
-		big = max(gs, key=len)
-		keep = set(big)
-		for g in gs:
-			if g is not big and all(x0 < x < x0 + w - 1 and y0 < y < y0 + h - 1 for x, y in g):
-				keep |= g
-	bx = min(x for x, _ in keep)
-	by = min(y for _, y in keep)
-	f = [[0] * (max(x for x, _ in keep) - bx + 1) for _ in range(max(y for _, y in keep) - by + 1)]
-	for x, y in keep:
-		f[y - by][x - bx] = kpx[x, y]
-	return f
+def kanim(sprite, anim, which):
+	ps = sheet_placements(ksh, sprite, anim)
+	if which is not None:
+		if max(which) >= len(ps):
+			tmx2bg.fail("%s: %s, %s has %d frames, not %d" % (KAKADU_SHEET, sprite, anim, len(ps), max(which) + 1))
+		ps = [ps[i] for i in which]
+	l = min(p.ox for p in ps)
+	t = min(p.oy for p in ps)
+	bw = max(p.ox + p.w for p in ps) - l
+	bh = max(p.oy + p.h for p in ps) - t
+	out = []
+	for p in ps:
+		idx = ksh.indexed(p)
+		rows = [list(idx[y * p.w:(y + 1) * p.w]) for y in range(p.h)]
+		out.append((rows, p.ox - l, p.oy - t))
+	return out, bw, bh
 
-DIGIT_X = [0, 12, 21, 32, 44, 59, 71, 83, 95, 108]
-COIN_X = [0, 17, 29, 33, 46, 63, 75]
-HEART_X = [0, 16, 34, 50, 64, 76]
-KFRAMES = [
-	# name, rectangle (x, y, w, h), whole rectangle (for frames touching their neighbours)
-	("FLYER_R0", (0, 0, 57, 51), 0), ("FLYER_R1", (57, 2, 56, 48), 0),	# radioactive wombats
-	("FLYER_L0", (1, 146, 56, 47), 0), ("FLYER_L1", (57, 143, 57, 50), 0),
-	("WOMBAT_R", (113, 0, 55, 34), 0), ("WOMBAT_L", (113, 142, 53, 36), 0),
-	("BIRD_R_GLIDE", (0, 103, 36, 31), 0), ("BIRD_R_UP", (36, 103, 33, 41), 0),
-	("BIRD_R_CURL", (69, 103, 31, 40), 0), ("BIRD_L_CURL", (102, 103, 31, 40), 0),
-	("BIRD_L_UP", (132, 103, 34, 41), 0), ("BIRD_L_GLIDE", (144, 63, 37, 31), 0),
-] + [("COIN%d" % i, (COIN_X[i], 208, COIN_X[i + 1] - COIN_X[i], 16), 1) for i in range(6)] \
-  + [("HEART%d" % i, (HEART_X[i], 193, HEART_X[i + 1] - HEART_X[i], 15), 1) for i in range(5)] + [
-	("STAR0", (166, 99, 25, 19), 0), ("STAR1", (166, 119, 15, 21), 0),
-	("STAR2", (180, 119, 10, 20), 0), ("STAR3", (166, 139, 15, 21), 0),
-	("PUFF0", (93, 207, 20, 21), 0), ("PUFF1", (113, 208, 19, 22), 0),
-	("PUFF2", (132, 209, 19, 16), 0), ("PUFF3", (151, 209, 19, 12), 0),
-	("SHOT0", (108, 229, 9, 9), 1), ("SHOT1", (117, 229, 11, 11), 1), ("SHOT2", (128, 228, 12, 11), 1),
-] + [("DIGIT%d" % i, (DIGIT_X[i], 225, DIGIT_X[i + 1] - DIGIT_X[i], 14), 1) for i in range(9)] \
-  + [("DIGIT9", (0, 240, 11, 14), 1)]
-
-kframes = [(name, kcut(*r, plain)) for name, r, plain in KFRAMES]
+# name -> x, y from the anchor
+kframes, kanims, kxy = [], [], {}
+for name, sprite, anim, which, mirror, anchor in KANIMS:
+	frames, bw, bh = kanim(sprite, anim, which)
+	ax, ay = {"mid": (bw // 2, bh // 2), "feet": (bw // 2, bh), "corner": (0, 0)}[anchor]
+	sides = [("_R", frames)]
+	if mirror:
+		sides.append(("_L", [([r[::-1] for r in f], bw - x - len(f[0]), y) for f, x, y in frames]))
+	for side, fs in sides if mirror else [("", frames)]:
+		kanims.append((name + side, len(kframes), len(fs), bw, bh))
+		for i, (f, x, y) in enumerate(fs):
+			kframes.append(("%s%s%d" % (name, side, i), f))
+			kxy[kframes[-1][0]] = (x - ax, y - ay)
 
 # Shelf packing, tallest first, each frame starting on a word (3 pixels)
 SHEET_W = 192
@@ -317,6 +306,16 @@ kak_data = []
 for row in ksheet:
 	for x in range(0, SHEET_W, 3):
 		kak_data.append(row[x] | row[x + 1] << 5 | row[x + 2] << 10)
+
+# The frames' table (struct kframe, kakadu.h) goes after them: copied with
+# them, so it takes none of the program's memory, which is full (its stack
+# grows down into its data)
+ktable = KAKADU_RAM + len(kak_data)
+for name, f in kframes:
+	x0, y0 = kplace[name]
+	kak_data += [KAKADU_RAM + y0 * 64 + x0 // 3, len(f[0]), len(f)] + [v & 0xffff for v in kxy[name]]
+if KAKADU_RAM + len(kak_data) > 0x8000:
+	tmx2bg.fail("the enemy frames and their table reach 0x%04x, past 0x7fff" % (KAKADU_RAM + len(kak_data)))
 
 #
 #	The title screen, from the sprite sheet sprites/title_sheet.xml (made
@@ -781,25 +780,34 @@ with open("john.h", "w") as f:
 	f.write(c_array("john_bright_palette", bright))
 
 with open("kakadu.h", "w") as f:
-	f.write("/* kakadu.h: generated from KakaduEnemies.png by gen-assets.py, do not edit */\n\n")
+	f.write("/* kakadu.h: generated from %s by gen-assets.py, do not edit */\n\n" % KAKADU_SHEET)
 	f.write("/* The frames, at 5 bpp in rows 64 words apart: copy KAKADU_WORDS words\n")
 	f.write(" * from flash at KAKADU_FLASH to KAKADU_RAM (word addresses) */\n")
 	f.write("#define KAKADU_FLASH\t0x%xUL\n" % flash_word(kak_offset))
 	f.write("#define KAKADU_RAM\t0x%04x\n" % KAKADU_RAM)
 	f.write("#define KAKADU_WORDS\t%d\n\n" % len(kak_data))
 	f.write("struct kframe {\n\tunsigned short addr;\t/* word address of the top left corner */\n")
-	f.write("\tshort w, h;\t\t/* pixels */\n};\n\n")
-	f.write("enum {\n")
-	for name, _ in kframes:
-		f.write("\tK_%s,\n" % name)
-	f.write("\tK_FRAMES\n};\n\n")
-	f.write("static const struct kframe kframes[K_FRAMES] = {\n")
+	f.write("\tshort w, h;\t\t/* pixels */\n")
+	f.write("\tshort x, y;\t\t/* the top left corner from the animation's anchor */\n};\n\n")
+	f.write("/* Frames: each animation's first (_R facing right, _L the same mirrored),\n")
+	f.write(" * how many, and the size of the box round them. The anchor is the middle\n")
+	f.write(" * of the box, but the middle of its bottom for WOMBAT (its feet) and its\n")
+	f.write(" * top left corner for HUD_HEART and DIGIT */\n")
+	for name, first, n, bw, bh in kanims:
+		f.write("#define K_%s\t%d\n#define K_%s_FRAMES\t%d\n" % (name, first, name, n))
+		f.write("#define K_%s_W\t%d\n#define K_%s_H\t%d\n" % (name, bw, name, bh))
+	f.write("#define K_FRAMES\t%d\n\n" % len(kframes))
+	f.write("/* The frames' table, K_FRAMES of them, comes in KAKADU_RAM with the frames\n")
+	f.write(" * (it is in none of the program's memory):\n")
 	for name, fr in kframes:
 		x0, y0 = kplace[name]
-		f.write("\t{ 0x%04x, %2d, %2d },\t/* %s */\n" % (KAKADU_RAM + y0 * 64 + x0 // 3, len(fr[0]), len(fr), name))
-	f.write("};\n\n")
+		f.write(" *\t{ 0x%04x, %2d, %2d, %3d, %3d }\t%s\n"
+			% ((KAKADU_RAM + y0 * 64 + x0 // 3, len(fr[0]), len(fr)) + kxy[name] + (name,)))
+	f.write(" */\n")
+	f.write("#define KAKADU_TABLE\t0x%04x\t/* word address */\n" % ktable)
+	f.write("#define kframes\t((const struct kframe*)(KAKADU_TABLE * 2))\n\n")
 	f.write("/* 0xRGB, 4 bits a channel; colour 0 is see-through */\n")
-	f.write(c_array("kakadu_palette", rgb444(kak, 32)))
+	f.write(c_array("kakadu_palette", rgb444_list(ksh.palette)))
 
 with open("title.h", "w") as f:
 	f.write("/* title.h: generated from sprites/title_sheet.xml by gen-assets.py, do not edit */\n\n")

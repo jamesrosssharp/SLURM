@@ -66,7 +66,7 @@ short solid(short x0, short y0, short x1, short y1);
 void flash_copy(unsigned long from, unsigned short to, unsigned short words);	/* word addresses; waits */
 void sprites_begin(void);	/* then draw the frame's sprites, bottom one first */
 void sprite_raw(unsigned short addr, short x, short y, short w, short h, short pal);	/* 5 bpp, at screen x, y */
-void sprite_frame(short f, short x, short y, short pal);	/* a kakadu.h frame, at screen x, y */
+void sprite_frame(short f, short x, short y, short pal);	/* a kakadu.h frame, its anchor at screen x, y */
 void sprite_raw4(unsigned short addr, short x, short y, short w, short h, short pal);	/* 4 bpp, on the screen */
 void frame_end(void);		/* show them at the next vertical blank */
 void john_start(void);

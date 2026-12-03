@@ -254,12 +254,16 @@ void sprite_raw4(unsigned short addr, short x, short y, short w, short h, short 
 	n_sprites++;
 }
 
-/* A kakadu.h frame: wider ones are drawn as more than one sprite */
+/* A kakadu.h frame, its animation's anchor at x, y: wider ones are drawn
+ * as more than one sprite */
 void sprite_frame(short f, short x, short y, short pal)
 {
 	const struct kframe* k = &kframes[f];
 	unsigned short addr = k->addr;
 	short w = k->w;
+
+	x += k->x;
+	y += k->y;
 
 	while (w > 0)
 	{

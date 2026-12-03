@@ -1,0 +1,338 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<sprite version="1" name="bullet2">
+  <palette colours="256" source="FRUIT.PCX">
+    000043 0000aa 00aa00 00aaaa aa0000 aa00aa aa5500 aaaaaa 555555 5555ff 55ff55 55ffff ff5555 ff55ff ffff55 ffffff
+    efefef dfdfdf d3d3d3 c3c3c3 b7b7b7 ababab 9b9b9b 8f8f8f 7f7f7f 737373 676767 575757 4b4b4b 3b3b3b 2f2f2f 232323
+    ff0000 ef0000 e30000 d70000 cb0000 bf0000 b30000 a70000 9b0000 8b0000 7f0000 730000 670000 5b0000 4f0000 400000
+    ffdada ffbaba ff9f9f ff7f7f ff5f5f ff4040 ff2020 ff0000 fca85c fc9840 fc8820 fc7800 e46c00 cc6000 b45400 9c4c00
+    fcfcd8 fcfcb8 fcfc9c fcfc7c fcf85c fcf440 fcf420 fcf400 e4d800 ccc400 b4ac00 9c9c00 848400 706c00 585400 404000
+    d0fc5c c4fc40 b4fc20 a0fc00 90e400 80cc00 74b400 609c00 d8fcd8 bcfcb8 9cfc9c 80fc7c 60fc5c 40fc40 20fc20 00fc00
+    00ff00 00ef00 00e300 00d700 07cb00 07bf00 07b300 07a700 079b00 078b00 077f00 077300 076700 075b00 074f00 044000
+    daffff b8fcfc 9cfcfc 7cfcf8 5cfcfc 40fcfc 20fcfc 00fcfc 00e4e4 00cccc 00b4b4 009c9c 008484 007070 005858 004040
+    5cbcfc 40b0fc 20a8fc 009cfc 008ce4 007ccc 006cb4 005c9c dadaff babfff 9f9fff 7f80ff 5f60ff 4040ff 2025ff 0005ff
+    0000ff 0000ef 0000e3 0000d7 0000cb 0000bf 0000b3 0000a7 00009b 00008b 00007f 000073 000067 00005b 00004f 000040
+    f0daff e5baff da9fff d07fff ca5fff bf40ff b520ff aa00ff 9a00e5 8000cf 7500b5 60009f 500085 450070 35005a 2a0040
+    ffdaff ffbaff ff9fff ff7fff ff5fff ff40ff ff20ff ff00ff e000e5 ca00cf b500b5 9f009f 850085 6f0070 5a005a 400040
+    ffeadf ffe0d0 ffdac5 ffd5bf ffcfb0 ffc5a5 ffbf9f ffba90 ffb080 ffa570 ff9f60 f0955f ea8f5a df8a55 d08050 ca7f4f
+    bf7a4a b57045 aa6a40 a0653f 9f603a 905f35 8a5a30 80502f 754f2a 6f4a25 5f4020 553f1f 4a3a1a 40301a 3a2f15 2a200f
+    000000 000000 000000 000000 000000 000000 000000 000000 c72b2b c74f2b c7772b c79f2b c7c72b 9fc72b 77c72b 4fc72b
+    2bc733 2bc75f 2bc78b 2bc7b7 2babc7 2b7fc7 2b53c7 2f2bc7 5b2bc7 872bc7 b32bc7 c72baf c72b83 c72b57 c72b2b ffffff
+  </palette>
+  <editor zoom="6" grid="1" onion="0" gun="1" move="0" fg="1" bg="0" tool="pencil" anim="0" frame="0" />
+  <animation index="0" name="walk right" frames="4" loop="1" loop-start="0" loop-end="3">
+    <frame index="0" width="9" height="11" x-inc="5" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        000000000000000000
+        000000000000000000
+        00000000001f1f0000
+        000000001f32311f00
+        0000001f3730ffff1f
+        0000001f3333ff321f
+        000000001f32371f00
+        00000000001f1f0000
+        000000000000000000
+        000000000000000000
+        000000000000000000
+      </frame>
+    <frame index="1" width="9" height="11" x-inc="5" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        000000000000000000
+        000000000000000000
+        00000000001f1f0000
+        000000001fff321f00
+        0000001f31ffff371f
+        0000001f323033321f
+        000000001f37331f00
+        00000000001f1f0000
+        000000000000000000
+        000000000000000000
+        000000000000000000
+      </frame>
+    <frame index="2" width="9" height="11" x-inc="5" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        000000000000000000
+        000000000000000000
+        00000000001f1f0000
+        000000001f37321f00
+        0000001f32ff33331f
+        0000001fffff30371f
+        000000001f31321f00
+        00000000001f1f0000
+        000000000000000000
+        000000000000000000
+        000000000000000000
+      </frame>
+    <frame index="3" width="9" height="11" x-inc="5" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        000000000000000000
+        000000000000000000
+        00000000001f1f0000
+        000000001f33371f00
+        0000001f323330321f
+        0000001f37ffff311f
+        000000001f32ff1f00
+        00000000001f1f0000
+        000000000000000000
+        000000000000000000
+        000000000000000000
+      </frame>
+  </animation>
+  <animation index="1" name="jump right" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+  <animation index="2" name="duck right" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+  <animation index="3" name="shoot right" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+  <animation index="4" name="hurt right" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+  <animation index="5" name="die right" frames="6" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="10" height="11" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        00000000000000000000
+        0000001f1f1f00000000
+        00001f3721241f000000
+        001f32323234221f0000
+        1f34ffffff3234221f00
+        1f31ffffffff32341f00
+        1f30ffffffff31371f00
+        001fffffff30321f0000
+        00001f3032331f000000
+        0000001f1f1f00000000
+        00000000000000000000
+      </frame>
+    <frame index="1" width="10" height="11" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        000000001f1f00000000
+        00001f1f33331f1f0000
+        001f3330313133331f00
+        1f33303333303133331f
+        1f30371f1f37ff30331f
+        1f331f00001f3730331f
+        1f351f00001f3730331f
+        1f371f00001f3730331f
+        001f1f001f3730331f00
+        0000001f33331f1f0000
+        000000001f1f00000000
+      </frame>
+    <frame index="2" width="10" height="11" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        000000002f2f00000000
+        00002f2f33332f2f0000
+        002f3430ffff30332f00
+        2f342f2f2f2f3430332f
+        002f000000002f30322f
+        0000000000002fff322f
+        0000000000002fff322f
+        0000000000002fff322f
+        000000002f2f32332f00
+        0000002f34332f2f0000
+        000000002f2f00000000
+      </frame>
+    <frame index="3" width="10" height="11" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        0000002f2f2f00000000
+        00002f3635ff2f2f0000
+        002f2f2f2f2f34ff2f00
+        0000000000002f33ff2f
+        000000000000002fff2f
+        000000000000002fff2f
+        000000000000002f322f
+        000000000000002f2f00
+        0000000000002f332f00
+        00000000002f352f0000
+        0000000000002f000000
+      </frame>
+    <frame index="4" width="10" height="11" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        00000000000000000000
+        00000000002f2f2f0000
+        00000000002f35ff2f00
+        0000000000002f34ff2f
+        000000000000002f312f
+        000000000000002f332f
+        000000000000002f352f
+        000000000000002f2f00
+        00000000000000000000
+        00000000000000000000
+        00000000000000000000
+      </frame>
+    <frame index="5" width="10" height="11" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        00000000000000000000
+        00000000000000000000
+        00000000000000002f00
+        000000000000002f312f
+        000000000000002f342f
+        00000000000000002f00
+        00000000000000000000
+        00000000000000000000
+        00000000000000000000
+        00000000000000000000
+        00000000000000000000
+      </frame>
+  </animation>
+  <animation index="6" name="wake right" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+  <animation index="7" name="turn right" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+  <animation index="8" name="still right" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+  <animation index="9" name="spec1 right" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+  <animation index="10" name="walk left" frames="4" loop="1" loop-start="0" loop-end="0">
+    <frame index="0" width="10" height="11" x-inc="-5" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        00000000000000000000
+        00000000000000000000
+        0000001f1f0000000000
+        00001f31321f00000000
+        001fffff30371f000000
+        001f32ff33331f000000
+        00001f37321f00000000
+        0000001f1f0000000000
+        00000000000000000000
+        00000000000000000000
+        00000000000000000000
+      </frame>
+    <frame index="1" width="10" height="11" x-inc="-5" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        00000000000000000000
+        00000000000000000000
+        0000001f1f0000000000
+        00001f32ff1f00000000
+        001f37ffff311f000000
+        001f323330321f000000
+        00001f33371f00000000
+        0000001f1f0000000000
+        00000000000000000000
+        00000000000000000000
+        00000000000000000000
+      </frame>
+    <frame index="2" width="10" height="11" x-inc="-5" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        00000000000000000000
+        00000000000000000000
+        0000001f1f0000000000
+        00001f32371f00000000
+        001f3333ff321f000000
+        001f3730ffff1f000000
+        00001f32311f00000000
+        0000001f1f0000000000
+        00000000000000000000
+        00000000000000000000
+        00000000000000000000
+      </frame>
+    <frame index="3" width="10" height="11" x-inc="-5" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        00000000000000000000
+        00000000000000000000
+        0000001f1f0000000000
+        00001f37331f00000000
+        001f323033321f000000
+        001f31ffff371f000000
+        00001fff321f00000000
+        0000001f1f0000000000
+        00000000000000000000
+        00000000000000000000
+        00000000000000000000
+      </frame>
+  </animation>
+  <animation index="11" name="jump left" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+  <animation index="12" name="duck left" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+  <animation index="13" name="shoot left" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+  <animation index="14" name="hurt left" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+  <animation index="15" name="die left" frames="6" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="10" height="11" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        00000000000000000000
+        000000001f1f1f000000
+        0000001f2421371f0000
+        00001f22343232321f00
+        001f223432ffffff341f
+        001f3432ffffffff311f
+        001f3731ffffffff301f
+        00001f3230ffffff1f00
+        0000001f3332301f0000
+        000000001f1f1f000000
+        00000000000000000000
+      </frame>
+    <frame index="1" width="10" height="11" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        000000001f1f00000000
+        00001f1f33331f1f0000
+        001f3333313130331f00
+        1f33333130333330331f
+        1f3330ff371f1f37301f
+        1f3330371f00001f331f
+        1f3330371f00001f351f
+        1f3330371f00001f371f
+        001f3330371f001f1f00
+        00001f1f33331f000000
+        000000001f1f00000000
+      </frame>
+    <frame index="2" width="10" height="11" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        000000002f2f00000000
+        00002f2f33332f2f0000
+        002f3330ffff30342f00
+        2f3330342f2f2f2f342f
+        2f32302f000000002f00
+        2f32ff2f000000000000
+        2f32ff2f000000000000
+        2f32ff2f000000000000
+        002f33322f2f00000000
+        00002f2f33342f000000
+        000000002f2f00000000
+      </frame>
+    <frame index="3" width="10" height="11" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        000000002f2f2f000000
+        00002f2fff35362f0000
+        002fff342f2f2f2f2f00
+        2fff332f000000000000
+        2fff2f00000000000000
+        2fff2f00000000000000
+        2f322f00000000000000
+        002f2f00000000000000
+        002f332f000000000000
+        00002f352f0000000000
+        0000002f000000000000
+      </frame>
+    <frame index="4" width="10" height="11" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        00000000000000000000
+        00002f2f2f0000000000
+        002fff352f0000000000
+        2fff342f000000000000
+        2f312f00000000000000
+        2f332f00000000000000
+        2f352f00000000000000
+        002f2f00000000000000
+        00000000000000000000
+        00000000000000000000
+        00000000000000000000
+      </frame>
+    <frame index="5" width="10" height="11" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones">
+        00000000000000000000
+        00000000000000000000
+        002f0000000000000000
+        2f312f00000000000000
+        2f342f00000000000000
+        002f0000000000000000
+        00000000000000000000
+        00000000000000000000
+        00000000000000000000
+        00000000000000000000
+        00000000000000000000
+      </frame>
+  </animation>
+  <animation index="16" name="wake left" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+  <animation index="17" name="turn left" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+  <animation index="18" name="still left" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+  <animation index="19" name="spec1 left" frames="1" loop="0" loop-start="0" loop-end="0">
+    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+  </animation>
+</sprite>

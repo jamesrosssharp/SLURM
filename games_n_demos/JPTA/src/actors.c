@@ -1,5 +1,5 @@
 /*
- * actors.c: the enemies and power ups from KakaduEnemies.png, the score
+ * actors.c: the enemies and power ups (sprites/kakadu_sheet.xml), the score
  * and John's hearts.
  *
  *   wombats    walk along a floor, turning at walls and edges
@@ -108,6 +108,8 @@ static const struct box boxes[] = {
 #define MAX_SHOTS	3
 #define STAR_TIME	600
 #define HURT_TIME	90
+#define PUFF_TIME	(K_PUFF_FRAMES * 4)	/* frames a puff shows */
+#define HIT_TIME	(K_HIT_FRAMES * 2)	/* and a shot hitting something */
 
 static short abs16(short v)
 {
@@ -457,14 +459,14 @@ void actors_update(short cam_x, short cam_y)
 			fly_bird(a);
 			break;
 		case A_PUFF:
-			if (a->t >= 20)
+			if (a->t >= PUFF_TIME)
 				a->type = A_NONE;
 			continue;
 		case A_SHOT:
 			move_shot(a);
 			continue;
 		case A_HIT:
-			if (a->t >= 8)
+			if (a->t >= HIT_TIME)
 				a->type = A_NONE;
 			continue;
 		}
@@ -483,16 +485,6 @@ void actors_update(short cam_x, short cam_y)
  * Drawing
  */
 
-static const unsigned char coin_frames[6] = { K_COIN0, K_COIN1, K_COIN2, K_COIN3, K_COIN4, K_COIN5 };
-static const unsigned char heart_frames[8] = { K_HEART0, K_HEART1, K_HEART2, K_HEART1,
-					       K_HEART0, K_HEART0, K_HEART0, K_HEART0 };
-static const unsigned char star_frames[4] = { K_STAR0, K_STAR1, K_STAR2, K_STAR3 };
-static const unsigned char bird_frames[2][4] = {
-	{ K_BIRD_L_GLIDE, K_BIRD_L_UP, K_BIRD_L_GLIDE, K_BIRD_L_CURL },
-	{ K_BIRD_R_GLIDE, K_BIRD_R_UP, K_BIRD_R_GLIDE, K_BIRD_R_CURL },
-};
-static const unsigned char puff_frames[4] = { K_PUFF0, K_PUFF1, K_PUFF2, K_PUFF3 };
-
 static short frame_of(const struct actor* a)
 {
 	short right = a->dir > 0;
@@ -500,25 +492,23 @@ static short frame_of(const struct actor* a)
 	switch (a->type)
 	{
 	case A_FLYER:
-		if ((a->t >> 3) & 1)
-			return right ? K_FLYER_R1 : K_FLYER_L1;
-		return right ? K_FLYER_R0 : K_FLYER_L0;
+		return (right ? K_FLYER_R : K_FLYER_L) + (a->t >> 3) % K_FLYER_R_FRAMES;
 	case A_SHOT:
-		return K_SHOT0;
+		return K_SHOT + (a->t >> 1) % K_SHOT_FRAMES;
 	case A_HIT:
-		return a->t < 4 ? K_SHOT1 : K_SHOT2;
+		return K_HIT + (a->t >> 1);
 	case A_WOMBAT:
-		return right ? K_WOMBAT_R : K_WOMBAT_L;
+		return (right ? K_WOMBAT_R : K_WOMBAT_L) + (a->t >> 4) % K_WOMBAT_R_FRAMES;
 	case A_BIRD:
-		return bird_frames[right][(a->t / 6) & 3];
+		return (right ? K_BIRD_R : K_BIRD_L) + (a->t / 6) % K_BIRD_R_FRAMES;
 	case A_COIN:
-		return coin_frames[(a->t / 5) % 6];
+		return K_COIN + (a->t / 4) % K_COIN_FRAMES;
 	case A_HEART:
-		return heart_frames[(a->t / 6) & 7];
+		return K_HEART + (a->t / 6) % K_HEART_FRAMES;
 	case A_STAR:
-		return star_frames[(a->t / 6) & 3];
+		return K_STAR + (a->t / 6) % K_STAR_FRAMES;
 	default:
-		return puff_frames[(a->t / 5) & 3];
+		return K_PUFF + (a->t >> 2);
 	}
 }
 
@@ -536,15 +526,9 @@ void actors_draw(short cam_x, short cam_y)
 			continue;
 		f = frame_of(a);
 		k = &kframes[f];
-		x = PX(a->x) - cam_x - k->w / 2;
+		x = PX(a->x) - cam_x;		/* the anchor: wombats' feet */
 		y = PX(a->y) - cam_y;
-		if (a->type == A_WOMBAT)
-			y -= k->h;		/* standing on its feet */
-		else
-			y -= k->h / 2;
-		if (a->type == A_WOMBAT && (a->t & 16))
-			y--;			/* a waddle */
-		if (x + k->w <= -24 || x >= SCREEN_W || y + k->h <= 0 || y >= SCREEN_H)
+		if (x + k->x + k->w <= -24 || x + k->x >= SCREEN_W || y + k->y + k->h <= 0 || y + k->y >= SCREEN_H)
 			continue;
 		sprite_frame(f, x, y, PAL_KAKADU);
 	}
@@ -557,12 +541,12 @@ void hud_draw(void)
 	unsigned short s = score;
 
 	for (i = 0; i < health; i++)
-		sprite_frame(K_HEART0, 6 + i * 18, 6, PAL_KAKADU);
-	x = SCREEN_W - 6 - 12;
+		sprite_frame(K_HUD_HEART, 6 + i * (K_HUD_HEART_W + 1), 6, PAL_KAKADU);
+	x = SCREEN_W - 6 - K_DIGIT_W;
 	for (i = 0; i < 5; i++)
 	{
-		sprite_frame(K_DIGIT0 + s % 10, x, 6, PAL_KAKADU);
+		sprite_frame(K_DIGIT + s % 10, x, 6, PAL_KAKADU);
 		s /= 10;
-		x -= 12;
+		x -= K_DIGIT_W;
 	}
 }

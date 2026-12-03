@@ -1,0 +1,117 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<spritesheet name="sheet" bpp="5" width="192" dither="1" crop="1" palette="auto" grid="9x8">
+ <sprite id="1" file="wombat.xml" name="wombat" palette="own" />
+ <sprite id="2" file="poo.xml" name="poo" palette="own" />
+ <sprite id="3" file="cockatoo.xml" name="cockatoo" palette="own" />
+ <sprite id="4" file="coin.xml" name="coin" palette="own" />
+ <sprite id="5" file="numbers.xml" name="numbers" palette="own" />
+ <sprite id="6" file="health-up.xml" name="health-up" palette="own" />
+ <sprite id="7" file="star.xml" name="star" palette="own" />
+ <sprite id="8" file="bullet2.xml" name="bullet2" palette="own" />
+ <frame sprite="1" anim="0" frame="0" x="0" y="0" w="56" h="50" ox="0" oy="0" name="walk right" />
+ <frame sprite="1" anim="0" frame="1" x="63" y="0" w="54" h="46" ox="1" oy="3" name="walk right" />
+ <frame sprite="1" anim="0" frame="2" x="63" y="48" w="52" h="33" ox="2" oy="15" name="walk right" />
+ <frame sprite="1" anim="0" frame="3" x="117" y="40" w="54" h="35" ox="1" oy="14" name="walk right" />
+ <frame sprite="2" anim="0" frame="0" x="36" y="80" w="9" h="8" ox="18" oy="19" name="walk right" />
+ <frame sprite="2" anim="0" frame="1" x="99" y="184" w="17" h="10" ox="19" oy="19" name="walk right" />
+ <frame sprite="2" anim="0" frame="2" x="45" y="80" w="9" h="8" ox="19" oy="19" name="walk right" />
+ <frame sprite="2" anim="0" frame="3" x="54" y="80" w="9" h="8" ox="16" oy="19" name="walk right" />
+ <frame sprite="2" anim="5" frame="0" x="0" y="144" w="30" h="14" ox="6" oy="15" name="die right" />
+ <frame sprite="2" anim="5" frame="1" x="153" y="104" w="38" h="19" ox="2" oy="10" name="die right" />
+ <frame sprite="2" anim="5" frame="2" x="90" y="112" w="40" h="23" ox="1" oy="6" name="die right" />
+ <frame sprite="2" anim="5" frame="3" x="45" y="88" w="42" h="26" ox="0" oy="3" name="die right" />
+ <frame sprite="2" anim="5" frame="4" x="0" y="88" w="42" h="27" ox="0" oy="2" name="die right" />
+ <frame sprite="2" anim="5" frame="5" x="36" y="56" w="23" h="23" ox="8" oy="1" name="die right" />
+ <frame sprite="2" anim="5" frame="6" x="108" y="136" w="19" h="15" ox="10" oy="1" name="die right" />
+ <frame sprite="2" anim="5" frame="7" x="117" y="184" w="13" h="10" ox="13" oy="1" name="die right" />
+ <frame sprite="3" anim="0" frame="0" x="0" y="56" w="35" h="29" ox="0" oy="10" name="walk right" />
+ <frame sprite="3" anim="0" frame="1" x="117" y="0" w="33" h="39" ox="3" oy="0" name="walk right" />
+ <frame sprite="3" anim="0" frame="2" x="117" y="80" w="35" h="29" ox="0" oy="10" name="walk right" />
+ <frame sprite="4" anim="0" frame="0" x="135" y="112" w="17" h="17" ox="0" oy="0" name="walk right" />
+ <frame sprite="4" anim="0" frame="1" x="72" y="120" w="11" h="17" ox="3" oy="0" name="walk right" />
+ <frame sprite="4" anim="0" frame="3" x="153" y="128" w="11" h="17" ox="3" oy="0" name="walk right" />
+ <frame sprite="4" anim="0" frame="4" x="0" y="120" w="17" h="17" ox="0" oy="0" name="walk right" />
+ <frame sprite="4" anim="0" frame="5" x="171" y="128" w="11" h="17" ox="3" oy="0" name="walk right" />
+ <frame sprite="4" anim="0" frame="7" x="90" y="136" w="11" h="17" ox="3" oy="0" name="walk right" />
+ <frame sprite="4" anim="5" frame="0" x="18" y="120" w="17" h="17" ox="0" oy="0" name="die right" />
+ <frame sprite="4" anim="5" frame="1" x="36" y="120" w="17" h="17" ox="0" oy="0" name="die right" />
+ <frame sprite="4" anim="5" frame="2" x="54" y="120" w="17" h="17" ox="0" oy="0" name="die right" />
+ <frame sprite="4" anim="5" frame="3" x="63" y="176" w="16" h="11" ox="1" oy="0" name="die right" />
+ <frame sprite="4" anim="5" frame="4" x="162" y="184" w="11" h="7" ox="6" oy="0" name="die right" />
+ <frame sprite="5" anim="0" frame="0" x="180" y="88" w="12" h="14" ox="1" oy="0" name="walk right" />
+ <frame sprite="5" anim="0" frame="1" x="171" y="64" w="9" h="14" ox="2" oy="0" name="walk right" />
+ <frame sprite="5" anim="0" frame="2" x="0" y="160" w="10" h="14" ox="3" oy="0" name="walk right" />
+ <frame sprite="5" anim="0" frame="3" x="18" y="160" w="10" h="14" ox="3" oy="0" name="walk right" />
+ <frame sprite="5" anim="0" frame="4" x="72" y="144" w="13" h="14" ox="0" oy="0" name="walk right" />
+ <frame sprite="5" anim="0" frame="5" x="36" y="160" w="10" h="14" ox="3" oy="0" name="walk right" />
+ <frame sprite="5" anim="0" frame="6" x="108" y="152" w="11" h="14" ox="2" oy="0" name="walk right" />
+ <frame sprite="5" anim="0" frame="7" x="126" y="152" w="11" h="14" ox="2" oy="0" name="walk right" />
+ <frame sprite="5" anim="0" frame="8" x="144" y="152" w="11" h="14" ox="2" oy="0" name="walk right" />
+ <frame sprite="5" anim="0" frame="9" x="162" y="152" w="11" h="14" ox="2" oy="0" name="walk right" />
+ <frame sprite="6" anim="0" frame="0" x="0" y="176" w="13" h="13" ox="3" oy="9" name="walk right" />
+ <frame sprite="6" anim="0" frame="1" x="54" y="160" w="17" h="13" ox="1" oy="10" name="walk right" />
+ <frame sprite="6" anim="0" frame="2" x="36" y="176" w="19" h="11" ox="0" oy="12" name="walk right" />
+ <frame sprite="6" anim="0" frame="3" x="144" y="168" w="15" h="13" ox="2" oy="7" name="walk right" />
+ <frame sprite="6" anim="0" frame="4" x="162" y="168" w="15" h="13" ox="2" oy="3" name="walk right" />
+ <frame sprite="6" anim="0" frame="5" x="36" y="144" w="15" h="14" ox="2" oy="1" name="walk right" />
+ <frame sprite="6" anim="0" frame="6" x="135" y="136" w="17" h="14" ox="1" oy="0" name="walk right" />
+ <frame sprite="6" anim="0" frame="7" x="54" y="144" w="15" h="14" ox="2" oy="2" name="walk right" />
+ <frame sprite="6" anim="0" frame="8" x="18" y="176" w="13" h="13" ox="3" oy="6" name="walk right" />
+ <frame sprite="6" anim="0" frame="9" x="180" y="152" w="11" h="14" ox="4" oy="8" name="walk right" />
+ <frame sprite="6" anim="5" frame="0" x="72" y="160" w="17" h="13" ox="1" oy="10" name="die right" />
+ <frame sprite="6" anim="5" frame="1" x="90" y="160" w="17" h="13" ox="1" oy="10" name="die right" />
+ <frame sprite="6" anim="5" frame="2" x="108" y="168" w="17" h="13" ox="1" oy="10" name="die right" />
+ <frame sprite="6" anim="5" frame="3" x="126" y="168" w="17" h="13" ox="1" oy="10" name="die right" />
+ <frame sprite="6" anim="5" frame="4" x="144" y="184" w="17" h="7" ox="1" oy="12" name="die right" />
+ <frame sprite="7" anim="0" frame="0" x="153" y="80" w="23" h="20" ox="0" oy="0" name="walk right" />
+ <frame sprite="7" anim="0" frame="1" x="171" y="40" w="13" h="20" ox="5" oy="0" name="walk right" />
+ <frame sprite="7" anim="0" frame="2" x="180" y="64" w="7" h="20" ox="8" oy="0" name="walk right" />
+ <frame sprite="7" anim="0" frame="3" x="90" y="88" w="13" h="20" ox="5" oy="0" name="walk right" />
+ <frame sprite="8" anim="0" frame="0" x="99" y="176" w="6" h="6" ox="3" oy="2" name="walk right" />
+ <frame sprite="8" anim="0" frame="2" x="180" y="184" w="6" h="6" ox="3" oy="2" name="walk right" />
+ <frame sprite="8" anim="0" frame="3" x="0" y="192" w="6" h="6" ox="3" oy="2" name="walk right" />
+ <frame sprite="8" anim="5" frame="0" x="135" y="184" w="9" h="9" ox="0" oy="1" name="die right" />
+ <frame sprite="8" anim="5" frame="1" x="180" y="168" w="10" h="11" ox="0" oy="0" name="die right" />
+ <frame sprite="8" anim="5" frame="2" x="81" y="176" w="10" h="11" ox="0" oy="0" name="die right" />
+ <frame sprite="8" anim="5" frame="3" x="108" y="88" w="9" h="11" ox="1" oy="0" name="die right" />
+ <frame sprite="8" anim="5" frame="4" x="108" y="104" w="5" h="7" ox="5" oy="1" name="die right" />
+ <frame sprite="8" anim="0" frame="1" x="9" y="192" w="6" h="6" ox="3" oy="2" name="walk right" />
+ <frame sprite="3" anim="0" frame="3" x="153" y="0" w="29" h="38" ox="0" oy="17" name="walk right" />
+ <frame sprite="4" anim="0" frame="2" x="189" y="0" w="3" h="17" ox="7" oy="0" name="walk right" />
+ <frame sprite="8" anim="5" frame="5" x="189" y="48" w="3" h="4" ox="7" oy="2" name="die right" />
+ <frame sprite="4" anim="0" frame="6" x="189" y="24" w="3" h="17" ox="7" oy="0" name="walk right" />
+ <palette colours="32">
+  <colour index="0" rgb="#000000" word="0x000" />
+  <colour index="1" rgb="#000000" word="0x000" />
+  <colour index="2" rgb="#222211" word="0x221" />
+  <colour index="3" rgb="#443311" word="0x431" />
+  <colour index="4" rgb="#333344" word="0x334" />
+  <colour index="5" rgb="#bb0000" word="0xb00" />
+  <colour index="6" rgb="#006600" word="0x060" />
+  <colour index="7" rgb="#8800cc" word="0x80c" />
+  <colour index="8" rgb="#ee0000" word="0xe00" />
+  <colour index="9" rgb="#664422" word="0x642" />
+  <colour index="10" rgb="#555555" word="0x555" />
+  <colour index="11" rgb="#885522" word="0x852" />
+  <colour index="12" rgb="#995522" word="0x952" />
+  <colour index="13" rgb="#ff2222" word="0xf22" />
+  <colour index="14" rgb="#00bb00" word="0x0b0" />
+  <colour index="15" rgb="#cc5500" word="0xc50" />
+  <colour index="16" rgb="#aa6644" word="0xa64" />
+  <colour index="17" rgb="#777777" word="0x777" />
+  <colour index="18" rgb="#bb7744" word="0xb74" />
+  <colour index="19" rgb="#999900" word="0x990" />
+  <colour index="20" rgb="#cc55ff" word="0xc5f" />
+  <colour index="21" rgb="#ff6666" word="0xf66" />
+  <colour index="22" rgb="#00ff00" word="0x0f0" />
+  <colour index="23" rgb="#999999" word="0x999" />
+  <colour index="24" rgb="#ff8822" word="0xf82" />
+  <colour index="25" rgb="#ee9955" word="0xe95" />
+  <colour index="26" rgb="#55ff55" word="0x5f5" />
+  <colour index="27" rgb="#bbbbbb" word="0xbbb" />
+  <colour index="28" rgb="#ffbb77" word="0xfb7" />
+  <colour index="29" rgb="#88ff77" word="0x8f7" />
+  <colour index="30" rgb="#ffdddd" word="0xfdd" />
+  <colour index="31" rgb="#eeeeee" word="0xeee" />
+ </palette>
+</spritesheet>
