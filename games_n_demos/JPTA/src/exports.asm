@@ -25,6 +25,7 @@
 	.extern load_sprite_a
 	.extern flash_copy
 	.extern vsync
+	.extern last_score
 	.extern music_start
 	.extern music_stop
 	.extern music_fade
@@ -50,8 +51,9 @@ exports:
 	dw load_sprite_h
 	dw load_sprite_a
 
-	// loader.c: the flag the vsync interrupt sets
+	// loader.c: the flag the vsync interrupt sets, and the last game's score
 	dw vsync
+	dw last_score
 
 	// music.c (music.h): the music, and flash reads
 	dw music_start

@@ -21,8 +21,8 @@
  * The level is 16384 pixels across, too far for a position in 1/16 pixels
  * in a short: positions are longs (fx_t, jpta.h), the rest shorts.
  *
- * Out of hearts, the level ends (APPLET_DIED), and the loader starts it
- * again. It fades in from black each time. Its music goes round the
+ * Out of hearts, the level ends (APPLET_DIED), leaving its score in
+ * last_score, and the loader shows the game over screen, then the title. It fades in from black each time. Its music goes round the
  * tunes of JPTE_1.IT, each twice then faded out, on through that. All the level's
  * flash reads go through flash_copy() (music.h), between the music's.
  *
@@ -52,7 +52,8 @@
 #define ACCEL		4
 #define STEP_PX		5	/* pixels walked per frame of the walk cycle */
 #define DUCK_STEP_PX	4	/* and waddled, ducked, per frame of that */
-#define ANIM_TICK	3	/* frames per tick of John's animations (john_ticks) */
+#define ANIM_TICK	3	/* frames per tick of the player's animations (its ticks) */
+#define HURT_SHOW	30	/* frames of the hurt animation (and its last frame), from being hurt */
 #define CLIMB_STEP_PX	6	/* pixels climbed per frame of climbing */
 
 #define WORD_ADDR(p)	((unsigned short)(p) >> 1)
@@ -126,9 +127,46 @@ static void set_camera(short x, short y)
 }
 
 /*
- * John's sprite. The frame on show is in one of two slots in SPRITE_RAM; a
- * new frame is copied into the other slot, which the hardware isn't
- * reading, and the sprite moves over to it at the next vblank.
+ * The player: John, or Pete (john.h, chosen on the title screen). They
+ * move the same, in the same box (jpta.h), and look different: Pete is
+ * taller, drawn with his feet where John's are. Pete has no frames of
+ * standing still or of climbing (John's back): his first step stands in
+ * for the one, his walk for the other. Their hurt animations play when
+ * they're hurt, looping as their sprite files say.
+ */
+struct look {
+	unsigned long flash;		/* frames in flash, facing right then left */
+	short h, frame_words;
+	short walk, walk_n, still, still_n, jump, jump_n;	/* animations: first frame, how many */
+	short duck, duck_n, climb, climb_n, hurt, hurt_n, hurt_loop;	/* hurt: loops back to this */
+	short left;			/* add to face left */
+	const unsigned short* ticks;
+	const unsigned short* palette;
+	const unsigned short* bright;	/* with a star */
+};
+
+static const struct look looks[2] = {
+	[PLAYER_JOHN] = {
+		JOHN_FLASH, JOHN_H, JOHN_FRAME_WORDS,
+		JOHN_WALK, JOHN_WALK_FRAMES, JOHN_STILL, JOHN_STILL_FRAMES, JOHN_JUMP, JOHN_JUMP_FRAMES,
+		JOHN_DUCK, JOHN_DUCK_FRAMES, JOHN_CLIMB, JOHN_CLIMB_FRAMES, JOHN_HURT, JOHN_HURT_FRAMES, JOHN_HURT_LOOP,
+		JOHN_LEFT, john_ticks, john_palette, john_bright_palette,
+	},
+	[PLAYER_PETE] = {
+		PETE_FLASH, PETE_H, PETE_FRAME_WORDS,
+		PETE_WALK, PETE_WALK_FRAMES, PETE_WALK, 1, PETE_JUMP, PETE_JUMP_FRAMES,
+		PETE_DUCK, PETE_DUCK_FRAMES, PETE_WALK, PETE_WALK_FRAMES, PETE_HURT, PETE_HURT_FRAMES, PETE_HURT_LOOP,
+		PETE_LEFT, pete_ticks, pete_palette, pete_bright_palette,
+	},
+};
+
+static const struct look* me = &looks[PLAYER_JOHN];
+
+/*
+ * The player's sprite. The frame on show is in one of two slots in
+ * SPRITE_RAM; a new frame is copied into the other slot, which the
+ * hardware isn't reading, and the sprite moves over to it at the next
+ * vblank.
  */
 
 #define SLOT_WORDS	16		/* slots side by side in the 64 word rows */
@@ -139,11 +177,11 @@ static short pending;				/* slot for the next vblank */
 
 static void load_frame(short slot, short frame)
 {
-	unsigned long from = JOHN_FLASH + (unsigned long)frame * JOHN_FRAME_WORDS;
+	unsigned long from = me->flash + (unsigned long)frame * me->frame_words;
 	unsigned short to = SPRITE_RAM + slot * SLOT_WORDS;
 	short row;
 
-	for (row = 0; row < JOHN_H; row++)
+	for (row = 0; row < me->h; row++)
 	{
 		flash_copy(from, to, JOHN_WORDS);
 		from += JOHN_WORDS;
@@ -556,7 +594,7 @@ static short animate(short first, short n, short loop)
 		anim = first;
 		anim_k = anim_time = 0;
 	}
-	else if (++anim_time >= john_ticks[first + anim_k] * ANIM_TICK)
+	else if (++anim_time >= me->ticks[first + anim_k] * ANIM_TICK)
 	{
 		anim_time = 0;
 		if (++anim_k >= n)
@@ -584,8 +622,8 @@ static void level_palettes(short level)
 	 * shows there: make it the same colour */
 	__out(0x5d22, colour_dim(tiles_palette[0], level));
 	load_palette_dim(tiles_palette, 0, 16, level);
-	load_palette_dim(john_palette, PAL_JOHN * 16, 32, level);
-	load_palette_dim(john_bright_palette, PAL_JOHN_BRIGHT * 16, 32, level);
+	load_palette_dim(me->palette, PAL_JOHN * 16, 32, level);
+	load_palette_dim(me->bright, PAL_JOHN_BRIGHT * 16, 32, level);
 	load_palette_dim(kakadu_palette, PAL_KAKADU * 16, 32, level);
 }
 
@@ -598,7 +636,7 @@ short applet_main(short player)
 	short reload = 0;
 	short fade = 0;			/* frames into the fade in */
 
-	(void)player;			/* John is the only one in the level so far */
+	me = &looks[player];
 
 	level_palettes(0);		/* black, to fade in from */
 	/* the tiles: the intro screen's are where they go */
@@ -616,6 +654,7 @@ short applet_main(short player)
 	{
 		unsigned short keys;
 		short dx = 0, dy = 0, x, y, cam_x, cam_y, frame;
+		short hurting;
 
 		keys = __in(0x1001);
 		if (keys & KEY_LEFT)
@@ -649,6 +688,7 @@ short applet_main(short player)
 		if (!actors_update(cam_x, cam_y))
 		{
 			/* out of hearts */
+			last_score = score;	/* for the game over screen */
 			blank();
 			return APPLET_DIED;
 		}
@@ -660,15 +700,18 @@ short applet_main(short player)
 
 		/* walking and climbing keep pace with how far he goes; the rest
 		 * play by time */
-		if (john.climbing)
+		hurting = me->hurt_n && hurt > HURT_TIME - HURT_SHOW;
+		if (hurting)
+			frame = animate(me->hurt, me->hurt_n, me->hurt_loop);	/* round, as the sprite file says */
+		else if (john.climbing)
 		{
 			climbed += abs16(john.vy);
 			while (climbed >= FX(CLIMB_STEP_PX))
 			{
 				climbed -= FX(CLIMB_STEP_PX);
-				climb = (climb + 1) % JOHN_CLIMB_FRAMES;
+				climb = (climb + 1) % me->climb_n;
 			}
-			frame = JOHN_CLIMB + climb;	/* still while he holds on */
+			frame = me->climb + climb;	/* still while he holds on */
 			anim = -1;
 		}
 		else if (john.ducking && john.vx)
@@ -680,7 +723,7 @@ short applet_main(short player)
 				walked -= FX(DUCK_STEP_PX);
 				walk ^= 1;
 			}
-			frame = JOHN_DUCK + JOHN_DUCK_FRAMES - 2 + (walk & 1);
+			frame = me->duck + me->duck_n - 2 + (walk & 1);
 			anim = -1;
 		}
 		else if (john.on_ground && john.vx)
@@ -689,32 +732,33 @@ short applet_main(short player)
 			while (walked >= FX(STEP_PX))
 			{
 				walked -= FX(STEP_PX);
-				walk = (walk + 1) % JOHN_WALK_FRAMES;
+				walk = (walk + 1) % me->walk_n;
 			}
-			frame = JOHN_WALK + walk;
+			frame = me->walk + walk;
 			anim = -1;
 		}
 		else
 		{
 			walked = 0;
 			if (john.ducking)	/* down, and still: the second frame */
-				frame = animate(JOHN_DUCK, JOHN_DUCK_FRAMES - 1, JOHN_DUCK_FRAMES - 2);
+				frame = animate(me->duck, me->duck_n - 1, me->duck_n - 2);
 			else if (!john.on_ground)	/* jumping or falling */
-				frame = animate(JOHN_JUMP, JOHN_JUMP_FRAMES, JOHN_JUMP_FRAMES - 1);
+				frame = animate(me->jump, me->jump_n, me->jump_n - 1);
 			else
-				frame = animate(JOHN_STILL, JOHN_STILL_FRAMES, 0);
+				frame = animate(me->still, me->still_n, 0);
 		}
 		if (facing_left)
-			frame += JOHN_LEFT;
+			frame += me->left;
 		show_frame(frame);
 
 		set_camera(cam_x, cam_y);
 
 		sprites_begin();
 		actors_draw(cam_x, cam_y);
-		/* blinking after he's hurt; flashing with a star */
-		if (!(hurt & 4))
-			sprite_raw(SPRITE_RAM + pending * SLOT_WORDS, x - cam_x, y - cam_y, JOHN_W, JOHN_H,
+		/* blinking after he's hurt (but not while it shows); flashing with a
+		 * star. A taller player's feet where John's are */
+		if (!(hurt & 4) || hurting)
+			sprite_raw(SPRITE_RAM + pending * SLOT_WORDS, x - cam_x, y - cam_y - (me->h - JOHN_H), JOHN_W, me->h,
 				   star && (star > 120 || (star & 8)) && (star & 4) ? PAL_JOHN_BRIGHT : PAL_JOHN);
 		hud_draw();
 

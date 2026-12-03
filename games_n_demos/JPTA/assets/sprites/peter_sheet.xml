@@ -1,0 +1,55 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<spritesheet name="sheet" bpp="5" width="192" dither="0" crop="1" palette="auto" grid="16x16">
+ <sprite id="1" file="peter.spr" name="peter" palette="FRUIT.PCX" />
+ <frame sprite="1" anim="0" frame="0" x="159" y="0" w="28" h="52" ox="3" oy="0" name="walk right" />
+ <frame sprite="1" anim="0" frame="1" x="0" y="64" w="28" h="52" ox="4" oy="0" name="walk right" />
+ <frame sprite="1" anim="0" frame="2" x="0" y="0" w="29" h="52" ox="3" oy="0" name="walk right" />
+ <frame sprite="1" anim="0" frame="3" x="30" y="64" w="28" h="52" ox="4" oy="0" name="walk right" />
+ <frame sprite="1" anim="0" frame="4" x="63" y="64" w="28" h="52" ox="3" oy="0" name="walk right" />
+ <frame sprite="1" anim="0" frame="5" x="96" y="64" w="28" h="52" ox="2" oy="0" name="walk right" />
+ <frame sprite="1" anim="0" frame="6" x="30" y="0" w="29" h="52" ox="0" oy="0" name="walk right" />
+ <frame sprite="1" anim="0" frame="7" x="63" y="0" w="29" h="52" ox="1" oy="0" name="walk right" />
+ <frame sprite="1" anim="1" frame="1" x="96" y="0" w="29" h="52" ox="0" oy="0" name="jump right" />
+ <frame sprite="1" anim="1" frame="2" x="126" y="0" w="29" h="52" ox="0" oy="0" name="jump right" />
+ <frame sprite="1" anim="1" frame="3" x="159" y="64" w="29" h="48" ox="0" oy="0" name="jump right" />
+ <frame sprite="1" anim="2" frame="0" x="0" y="128" w="28" h="47" ox="2" oy="5" name="duck right" />
+ <frame sprite="1" anim="2" frame="1" x="63" y="128" w="31" h="42" ox="0" oy="10" name="duck right" />
+ <frame sprite="1" anim="4" frame="0" x="126" y="64" w="27" h="50" ox="3" oy="0" name="hurt right" />
+ <frame sprite="1" anim="4" frame="1" x="159" y="112" w="27" h="48" ox="2" oy="0" name="hurt right" />
+ <frame sprite="1" anim="4" frame="2" x="30" y="128" w="30" h="45" ox="0" oy="0" name="hurt right" />
+ <frame sprite="1" anim="2" frame="2" x="96" y="128" w="31" h="41" ox="0" oy="11" name="duck right" />
+ <palette colours="32">
+  <colour index="0" rgb="#000000" word="0x000" />
+  <colour index="1" rgb="#000000" word="0x000" />
+  <colour index="2" rgb="#000055" word="0x005" />
+  <colour index="3" rgb="#000077" word="0x007" />
+  <colour index="4" rgb="#000088" word="0x008" />
+  <colour index="5" rgb="#0000bb" word="0x00b" />
+  <colour index="6" rgb="#0000dd" word="0x00d" />
+  <colour index="7" rgb="#222222" word="0x222" />
+  <colour index="8" rgb="#1111ff" word="0x11f" />
+  <colour index="9" rgb="#333333" word="0x333" />
+  <colour index="10" rgb="#664422" word="0x642" />
+  <colour index="11" rgb="#555555" word="0x555" />
+  <colour index="12" rgb="#ff1111" word="0xf11" />
+  <colour index="13" rgb="#4444ff" word="0x44f" />
+  <colour index="14" rgb="#885533" word="0x853" />
+  <colour index="15" rgb="#996633" word="0x963" />
+  <colour index="16" rgb="#777777" word="0x777" />
+  <colour index="17" rgb="#6677ff" word="0x67f" />
+  <colour index="18" rgb="#bb7744" word="0xb74" />
+  <colour index="19" rgb="#cc7755" word="0xc75" />
+  <colour index="20" rgb="#cc8855" word="0xc85" />
+  <colour index="21" rgb="#999999" word="0x999" />
+  <colour index="22" rgb="#dd8855" word="0xd85" />
+  <colour index="23" rgb="#9999ff" word="0x99f" />
+  <colour index="24" rgb="#ee9966" word="0xe96" />
+  <colour index="25" rgb="#bbbbbb" word="0xbbb" />
+  <colour index="26" rgb="#ffaa88" word="0xfa8" />
+  <colour index="27" rgb="#ffbb88" word="0xfb8" />
+  <colour index="28" rgb="#ccccdd" word="0xccd" />
+  <colour index="29" rgb="#ffccaa" word="0xfca" />
+  <colour index="30" rgb="#ffddcc" word="0xfdc" />
+  <colour index="31" rgb="#ffeeee" word="0xfee" />
+ </palette>
+</spritesheet>

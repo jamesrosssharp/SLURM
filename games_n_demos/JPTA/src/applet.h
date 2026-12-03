@@ -44,11 +44,12 @@
 #define APPLET_TITLE		1
 #define APPLET_KAKADU		2
 #define APPLET_RANGER		3	/* the Kakadu level's intro screen */
+#define APPLET_GAMEOVER		4
 
 /* What an applet's main returns */
 #define APPLET_SKIPPED		0x0001	/* crawl: A or B cut it short */
 #define APPLET_PETE		0x0002	/* title: the one player chose Pete (or else John) */
-#define APPLET_DIED		0x0004	/* a level: John is out of hearts */
+#define APPLET_DIED		0x0004	/* a level: out of hearts (its score in last_score) */
 
 /* The argument a level is given: who the one player is */
 #define PLAYER_JOHN		0

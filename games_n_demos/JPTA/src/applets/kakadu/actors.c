@@ -98,7 +98,6 @@ static const struct box boxes[] = {
 #define SHOT_LIFE	45	/* frames */
 #define MAX_SHOTS	3
 #define STAR_TIME	600
-#define HURT_TIME	90
 #define PUFF_TIME	(K_PUFF_FRAMES * 4)	/* frames a puff shows */
 #define HIT_TIME	(K_HIT_FRAMES * 2)	/* and a shot hitting something */
 #define BLAST_TIME	(K_BLAST_FRAMES * 4)	/* and a mushroom cloud */

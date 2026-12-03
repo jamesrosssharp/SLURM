@@ -2,7 +2,8 @@
  * loader.c: the resident program's main (applet.h). It sets the screen
  * up, then loads and runs the applets in turn: the opening crawl, then the
  * title screen, then the Kakadu level's intro screen and the level as the
- * player chose, started again each time John is out of hearts.
+ * player chose; when he is out of hearts, the game over screen, and back
+ * to the title screen.
  *
  * Loading reads flash with flash_copy() (music.c), which shares it with
  * the music player, so the music carries on through it: the crawl starts
@@ -23,6 +24,10 @@ extern void load_sprite_x(short sprite, short x);
 /* Set by the interrupt handlers */
 volatile short vsync;
 volatile short flash_complete;
+
+/* The score at the end of the last game: the level leaves it for the game
+ * over screen */
+unsigned short last_score;
 
 #define SPI_FLASH_ADDR_LO	0x4000
 #define SPI_FLASH_ADDR_HI	0x4001
@@ -72,8 +77,8 @@ int main(void)
 		flags = run(APPLET_TITLE, 0);
 		player = flags & APPLET_PETE ? PLAYER_PETE : PLAYER_JOHN;
 		run(APPLET_RANGER, player);
-		while (run(APPLET_KAKADU, player) & APPLET_DIED)
-			;
+		run(APPLET_KAKADU, player);	/* until he's out of hearts */
+		run(APPLET_GAMEOVER, 0);
 	}
 	return 0;
 }

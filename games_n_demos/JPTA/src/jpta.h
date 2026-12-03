@@ -59,6 +59,7 @@ extern struct john john;
 extern unsigned short score;
 extern short health;		/* hearts left */
 extern short hurt;		/* frames left of not being hurt again (he blinks) */
+#define HURT_TIME	90		/* from being hurt */
 extern short star;		/* frames left of the star: enemies can't hurt him */
 
 #define MAX_HEALTH	3
@@ -85,6 +86,13 @@ void sprites_off(void);		/* none, from the next vertical blank */
 #define FADE_FULL	16	/* the brightest level of a fade */
 void load_palette_dim(const unsigned short* pal, short first, short n, short level);
 unsigned short colour_dim(unsigned short rgb, short level);	/* 0xRGB at level/FADE_FULL */
+/* screen.c: a picture for the whole screen, on both background layers */
+void picture_on(const unsigned char* map0, const unsigned char* map1);	/* from the next vertical blank */
+void picture_off(void);
+void picture_colours(const unsigned short* pal0, const unsigned short* pal1, short level);
+
+/* The resident program's (loader.c): the score at the end of the last game */
+extern unsigned short last_score;
 
 /* kakadu.c */
 short solid(short x0, short y0, short x1, short y1);

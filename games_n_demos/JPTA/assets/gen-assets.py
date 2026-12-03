@@ -8,7 +8,7 @@
 #	                tiles 0-255 at 4 bpp (32K bytes)    copied by the boot
 #	                tiles 256-511 at 4 bpp (32K bytes)  loader to memory words
 #	                                                    0x8000 and 0xc000
-#	                John's frames at 5 bpp              left in flash, loaded
+#	                John's and Pete's frames, 5 bpp     left in flash, loaded
 #	                                                    by DMA when needed
 #	                the enemies, power ups and digits   loaded by DMA at the
 #	                (sprites/kakadu_sheet.xml), 5 bpp   start to KAKADU_RAM
@@ -25,8 +25,8 @@
 #	              collision tables, where John starts, and where the
 #	              enemies and power ups are in flash (the map's 'actors'
 #	              objects)
-#	  john.h      John's frames: flash address, size and palette
-#	              (sprites/john_right_*_sheet.xml)
+#	  john.h      the players' frames: flash address, size and palette
+#	              (sprites/john_right_*_sheet.xml, sprites/peter_sheet.xml)
 #	  kakadu.h    the enemy and power up frames: where they are and their size
 #	  title.h     the title screen's sprites (sprites/title_sheet.xml): where they are
 #	              and their palettes
@@ -36,6 +36,7 @@
 #	              where its tables, text and picture are
 #	  ranger.h    the Kakadu level's intro screen (ranger.png, with words
 #	              over it): its tiles, maps and palettes
+#	  gameover.h  the game over screen (gameover.png), the same
 #
 #	The bottom 64 rows of the second tile set (tiles 448-511) are left free
 #	for John: the program copies the frame on show there by DMA. The
@@ -166,37 +167,27 @@ def whole_frame(sh, p):
 #	frames mirrored here.
 #
 
-JOHN_SHEETS = ["sprites/john_right_walk_still_sheet.xml", "sprites/john_right_jump_duck_turn_sheet.xml"]
-JOHN_W = 33			# pixels; 11 words at 5 bpp (3 pixels a word)
-JOHN_H = 43
+JOHN_W = 33			# pixels; 11 words at 5 bpp (3 pixels a word): Pete's too
+JOHN_H = 43			# John's frames; Pete's are taller (PLAYERS)
 JOHN_WORDS = JOHN_W // 3
 
-jsheets = [load_sheet(path) for path in JOHN_SHEETS]
-john_rgb = list(jsheets[0].palette)
-for sh in jsheets[1:]:
-	sh.palette = list(john_rgb)
-
-def john_frames_of(sh, anim):
-	ps = sheet_placements(sh, "john", anim)
+def player_frames_of(sh, sprite, anim, h):
+	"""The frames of an animation, their ticks, and the frame it loops back
+	to after the last, as the sprite file says (or the last: it stays)"""
+	ps = sheet_placements(sh, sprite, anim)
+	a = ps[0].src.sprite.anims[spritesheet.sf.ANIM_NAMES.index(anim)]
+	loop = a.loop_start if a.loop_on else len(ps) - 1
+	if a.loop_on and a.loop_end != ps[-1].frame:
+		tmx2bg.fail("%s: %s, %s loops to frame %d, but the sheet's frames end at %d"
+			    % (sh.path, sprite, anim, a.loop_end, ps[-1].frame))
+	loop = min(max(loop - ps[0].frame, 0), len(ps) - 1)	# counting the sheet's frames
 	out = []
 	for p in ps:
-		if p.f.w > JOHN_W or p.f.h != JOHN_H:
-			tmx2bg.fail("%s: john, %s frame %d is %dx%d: it should be at most %d wide and %d high"
-				    % (sh.path, anim, p.frame, p.f.w, p.f.h, JOHN_W, JOHN_H))
+		if p.f.w > JOHN_W or p.f.h != h:
+			tmx2bg.fail("%s: %s, %s frame %d is %dx%d: it should be at most %d wide and %d high"
+				    % (sh.path, sprite, anim, p.frame, p.f.w, p.f.h, JOHN_W, h))
 		out.append([row + [0] * (JOHN_W - len(row)) for row in whole_frame(sh, p)])
-	return out, [max(1, p.f.ticks) for p in ps]
-
-# (name in john.h, sheet, animation): in this order in flash
-JOHN_ANIMS = [("WALK", 0, "walk right"), ("STILL", 0, "still right"), ("JUMP", 1, "jump right"),
-	      ("DUCK", 1, "duck right"), ("CLIMB", 1, "turn right")]
-right, john_ticks, john_anims = [], [], []
-for name, si, anim in JOHN_ANIMS:
-	frames, ticks = john_frames_of(jsheets[si], anim)
-	john_anims.append((name, len(right), len(frames)))
-	right += frames
-	john_ticks += ticks
-left = [[r[::-1] for r in f] for f in right]
-john_frames = right + left
+	return out, [max(1, p.f.ticks) for p in ps], loop
 
 def pack5(f):
 	"""5 bpp, three pixels a word in bits 4:0, 9:5, 14:10, leftmost first."""
@@ -206,9 +197,38 @@ def pack5(f):
 			out.append(row[x] | row[x + 1] << 5 | row[x + 2] << 10)
 	return out
 
-john_data = []
-for f in john_frames:
-	john_data += pack5(f)
+# The players. For each: its name in john.h, its sprite's name, its sheets
+# (all drawn in the first's palette), its frames' height, and its
+# animations (name in john.h, sheet, animation), in this order in flash.
+# John climbs with his back to us ("turn right"); Pete has no frames of
+# that, nor of standing still, and kakadu.c uses his walk frames for those.
+# The hurt animation plays when they're hurt.
+PLAYERS = [
+	("JOHN", "john", ["sprites/john_right_walk_still_sheet.xml", "sprites/john_right_jump_duck_turn_sheet.xml"], JOHN_H,
+	 [("WALK", 0, "walk right"), ("STILL", 0, "still right"), ("JUMP", 1, "jump right"),
+	  ("DUCK", 1, "duck right"), ("CLIMB", 1, "turn right"), ("HURT", 0, "hurt right")]),
+	("PETE", "peter", ["sprites/peter_sheet.xml"], 52,
+	 [("WALK", 0, "walk right"), ("JUMP", 0, "jump right"), ("DUCK", 0, "duck right"), ("HURT", 0, "hurt right")]),
+]
+players = []			# (name, sheets, height, rgb, anims, frames facing right, all frames, ticks, data)
+for name, sprite, paths, ph, anims in PLAYERS:
+	if ph > 64:
+		tmx2bg.fail("%s's frames are %d high: SPRITE_RAM's slots are 64" % (sprite, ph))
+	shs = [load_sheet(path) for path in paths]
+	rgb = list(shs[0].palette)
+	for sh in shs[1:]:
+		sh.palette = list(rgb)
+	right, ticks, made = [], [], []
+	for aname, si, anim in anims:
+		frames, t, loop = player_frames_of(shs[si], sprite, anim, ph)
+		made.append((aname, len(right), len(frames), loop))
+		right += frames
+		ticks += t
+	pframes = right + [[r[::-1] for r in f] for f in right]	# facing left: mirrored
+	data = []
+	for fr in pframes:
+		data += pack5(fr)
+	players.append((name, paths, ph, rgb, made, right, pframes, ticks, data))
 
 #
 #	Enemies and power ups: from the sprite sheet sprites/kakadu_sheet.xml
@@ -688,50 +708,62 @@ if CRAWL_TEXT_ROWS * Z_UNIT + crawl_zt[0] + 2000 > 32767:
 	tmx2bg.fail("the crawl is too long for the program to count its rows in a short: shorten it")
 crawl_data = crawl_zt + crawl_tab + nib_table + crawl_index
 #
-#	The Kakadu level's intro screen (src/applets/ranger): ranger.png
-#	(paint-ranger.py), with RANGER_WORDS over it, drawn as the two
+#	Pictures for the whole screen: the Kakadu level's intro screen
+#	(src/applets/ranger: ranger.png, painted by paint-ranger.py) and the
+#	game over screen (src/applets/gameover: gameover.png, by
+#	paint-gameover.py), each with words written over it, drawn as the two
 #	background layers. A layer has 16 colours (0 see-through) and 256
 #	tiles, so each tile of the picture goes on the layer whose colours
-#	suit it best (the sky on one, the ground on the other, mostly), each
-#	layer's colours being the best 15 for its tiles; the picture is
-#	dithered to them, and tiles the same are kept once.
+#	suit it best (the top on one, the bottom on the other, mostly), each
+#	layer's colours being the best 15 for its tiles, with some it always
+#	has; the picture is dithered to them, and tiles the same are kept once.
 #
 
 import numpy as np
 
-# (text, y, scale, colour): each line in the middle across
-RANGER_WORDS = [
-	("LEVEL 1:", 8, 2, (255, 221, 85)),
-	("RANGER URANIUM MINE", 28, 2, (255, 221, 85)),
-	("LIBERATE RADIOACTIVE WOMBATS", 212, 1, (255, 255, 255)),
-	("FROM UNFAIR SALES TAXES", 224, 1, (255, 255, 255)),
+YELLOW = (255, 221, 85)
+GLOW = (136, 255, 85)
+
+# For each: its name, its picture, the words over it (text, y, scale,
+# colour: in the middle across, or from x if a fifth), the colours each
+# layer keeps, and the rows of tiles on layer 0 to start with
+SCREENS = [
+	dict(name="ranger", png="ranger.png", rows0=9,
+	     words=[("LEVEL 1:", 8, 2, YELLOW),
+		    ("RANGER URANIUM MINE", 28, 2, YELLOW),
+		    ("LIBERATE RADIOACTIVE WOMBATS", 212, 1, (255, 255, 255)),
+		    ("FROM UNFAIR SALES TAXES", 224, 1, (255, 255, 255))],
+	     keep=[[(0, 0, 0), YELLOW, GLOW],
+		   [(0, 0, 0), (255, 255, 255), GLOW, (187, 255, 119)]]),
+	# The score goes in five tiles on layer 1, on black: the program puts
+	# digit tiles there (GAMEOVER_DIGIT0 is '0', and on to '9')
+	dict(name="gameover", png="gameover.png", rows0=8,
+	     words=[("GAME OVER", 24, 4, (255, 85, 51)),
+		    ("SCORE", 192, 2, YELLOW, 64)],
+	     keep=[[(0, 0, 0), (255, 85, 51), GLOW],
+		   [(0, 0, 0), YELLOW, GLOW, (187, 255, 119)]],
+	     score=(10, 12)),		# the score's first tile: column, row
 ]
 
-def ranger_picture():
-	pic = Image.open("ranger.png").convert("RGB")
+def screen_picture(sc):
+	pic = Image.open(sc["png"]).convert("RGB")
 	if pic.size != (320, 240):
-		tmx2bg.fail("ranger.png is %dx%d, not 320x240" % pic.size)
+		tmx2bg.fail("%s is %dx%d, not 320x240" % ((sc["png"],) + pic.size))
 	px = pic.load()
-	for text, y0, k, colour in RANGER_WORDS:
-		x0 = (320 - len(text) * 8 * k) // 2
+	for w in sc["words"]:
+		text, y0, k, colour = w[:4]
+		x0 = w[4] if len(w) > 4 else (320 - len(text) * 8 * k) // 2
 		for shadow, c in ((k, (0, 0, 0)), (0, colour)):
 			for i, ch in enumerate(text):
 				g = glyph(ch)
 				for y in range(8 * k):
 					for x in range(8 * k):
-						if g[y // k][x // k]:
+						if g[y // k][x // k] and x0 + i * 8 * k + x + shadow < 320 and y0 + y + shadow < 240:
 							px[x0 + i * 8 * k + x + shadow, y0 + y + shadow] = c
 	return np.asarray(pic, dtype=np.int32)
 
 def to444(c):
 	return tuple(min(15, (v + 8) // 17) * 17 for v in c)
-
-# Colours each layer keeps whatever its tiles: the words' and their
-# shadow, and on the ground the radioactive glow
-RANGER_KEEP = [
-	[(0, 0, 0), (255, 221, 85), (136, 255, 85)],
-	[(0, 0, 0), (255, 255, 255), (136, 255, 85), (187, 255, 119)],
-]
 
 def best_colours(pixels, n, keep):
 	"""n colours for the pixels (an array of rgb), as 4 bit a channel, with
@@ -742,24 +774,24 @@ def best_colours(pixels, n, keep):
 	cols = sorted({to444(pal[i:i + 3]) for i in range(0, len(pal), 3)} | {to444(c) for c in keep})
 	return cols + [cols[-1]] * (n - len(cols))
 
-RANGER_SKY_ROWS = 9		# rows of tiles on layer 0 to start with, from the top
-
 BAYER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16.0 - 0.5
 
-def ranger_tiles():
-	pic = ranger_picture()
+def screen_tiles(sc):
+	"""each layer's tiles (16x16 colour numbers), maps (32x16) and colours"""
+	pic = screen_picture(sc)
 	cells = [(cx, cy) for cy in range(15) for cx in range(20)]
 	tile = {c: pic[c[1] * 16:c[1] * 16 + 16, c[0] * 16:c[0] * 16 + 16].reshape(-1, 3) for c in cells}
-	side = {c: 0 if c[1] < RANGER_SKY_ROWS else 1 for c in cells}	# to start with
+	score = [(sc["score"][0] + i, sc["score"][1]) for i in range(5)] if "score" in sc else []
+	side = {c: 0 if c[1] < sc["rows0"] else 1 for c in cells}	# to start with
 	for it in range(6):
 		pals = []
 		for l in (0, 1):
 			mine = [tile[c] for c in cells if side[c] == l]
-			pals.append(np.array(best_colours(np.concatenate(mine), 15, RANGER_KEEP[l])))
+			pals.append(np.array(best_colours(np.concatenate(mine), 15, sc["keep"][l])))
 		def err(c, l):
 			dd = ((tile[c][:, None, :] - pals[l][None, :, :]) ** 2).sum(axis=2)
 			return dd.min(axis=1).sum()
-		side = {c: min((0, 1), key=lambda l: err(c, l)) for c in cells}
+		side = {c: 1 if c in score else min((0, 1), key=lambda l: err(c, l)) for c in cells}
 	out = [[], []]			# each layer's tiles, 256 indices each
 	seen = [{}, {}]
 	maps = [[0xff] * (32 * 16) for _ in (0, 1)]
@@ -773,12 +805,24 @@ def ranger_tiles():
 			seen[l][idx] = len(out[l])
 			out[l].append(idx)
 		maps[l][cy * 32 + cx] = seen[l][idx]
+	digit0 = None
+	if score:
+		# '0' to '9', twice the font's size, yellow on black, on layer 1
+		cols = [tuple(c) for c in pals[1]]
+		black, ink = cols.index(to444((0, 0, 0))) + 1, cols.index(to444(YELLOW)) + 1
+		digit0 = len(out[1])
+		for d in "0123456789":
+			g = glyph(d)
+			out[1].append(tuple(ink if g[y // 2][x // 2] else black for y in range(16) for x in range(16)))
+		for c in score:
+			maps[1][c[1] * 32 + c[0]] = digit0
 	for l in (0, 1):
 		if len(out[l]) > 255:
-			tmx2bg.fail("ranger.png: %d different tiles on layer %d, more than 255" % (len(out[l]), l))
-	return out, maps, [[0] + [((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4) for r, g, b in p] for p in pals]
+			tmx2bg.fail("%s: %d different tiles on layer %d, more than 255" % (sc["png"], len(out[l]), l))
+	pal444 = [[0] + [((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4) for r, g, b in p] for p in pals]
+	return out, maps, pal444, digit0
 
-def ranger_pack(tiles):
+def screen_pack(tiles):
 	"""tiles as a tile set: 16 tiles a row of 256 pixels, 4 pixels a word"""
 	rows = (len(tiles) + 15) // 16 * 16
 	img = Image.new("P", (256, max(rows, 16)))
@@ -788,16 +832,19 @@ def ranger_pack(tiles):
 			ip[(t % 16) * 16 + i % 16, (t // 16) * 16 + i // 16] = int(v)
 	return tmx2bg.pack4(img, 0)[:rows * 64 * 2]
 
-ranger_tiles_l, ranger_maps, ranger_pals = ranger_tiles()
+for sc in SCREENS:
+	sc["tiles"], sc["maps"], sc["pals"], sc["digit0"] = screen_tiles(sc)
 
 #
 #	Bundle and headers
 #
 
 bundle = tmx2bg.pack4(tiles, 0) + tmx2bg.pack4(tiles, 256)
-john_offset = len(bundle)
-for v in john_data:
-	bundle += bytes((v & 0xff, v >> 8))
+player_offsets = []
+for pl in players:
+	player_offsets.append(len(bundle))
+	for v in pl[8]:
+		bundle += bytes((v & 0xff, v >> 8))
 kak_offset = len(bundle)
 for v in kak_data:
 	bundle += bytes((v & 0xff, v >> 8))
@@ -856,10 +903,11 @@ for v in title_bg_data:
 title_art_offset = len(bundle)
 for v in title_art_data:
 	bundle += bytes((v & 0xff, v >> 8))
-ranger_offsets = []
-for t in ranger_tiles_l:
-	ranger_offsets.append((len(bundle), ranger_pack(t)))
-	bundle += ranger_offsets[-1][1]
+for sc in SCREENS:
+	sc["offsets"] = []
+	for t in sc["tiles"]:
+		sc["offsets"].append((len(bundle), screen_pack(t)))
+		bundle += sc["offsets"][-1][1]
 crawl_offsets = []
 for block in (crawl_data, intro_data, fb_init, crawl_text):
 	crawl_offsets.append(len(bundle))
@@ -938,36 +986,47 @@ with open("level.h", "w") as f:
 	f.write(" * left hand tile of each ladder is the even one */\n")
 	f.write(c_array("tile_ladder", ladder_bits))
 
+def bright_of(pal):
+	"""colours half way to white: for flashing while he has a star"""
+	out = []
+	for c in pal:
+		ch = [(c >> k) & 15 for k in (8, 4, 0)]
+		ch = [v + (15 - v + 1) // 2 for v in ch]
+		out.append(ch[0] << 8 | ch[1] << 4 | ch[2])
+	return out
+
 with open("john.h", "w") as f:
-	f.write("/* john.h: generated from %s by gen-assets.py, do not edit */\n\n" % " and ".join(JOHN_SHEETS))
-	f.write("/* Frames of JOHN_W x JOHN_H pixels at 5 bpp, JOHN_WORDS words a row,\n")
-	f.write(" * one after another in flash from JOHN_FLASH (a word address) */\n")
-	f.write("#define JOHN_FLASH\t0x%xUL\n" % flash_word(john_offset))
-	f.write("#define JOHN_W\t\t%d\n" % JOHN_W)
-	f.write("#define JOHN_H\t\t%d\n" % JOHN_H)
-	f.write("#define JOHN_WORDS\t%d\n" % JOHN_WORDS)
-	f.write("#define JOHN_FRAME_WORDS\t%d\n\n" % (JOHN_WORDS * JOHN_H))
-	f.write("/* Frames: each animation's, facing right (the first frame, and how many),\n")
-	f.write(" * then the same mirrored, facing left. CLIMB is his back, on a ladder */\n")
-	for name, first, n in john_anims:
-		f.write("#define JOHN_%s\t%d\n#define JOHN_%s_FRAMES\t%d\n" % (name, first, name, n))
-	f.write("#define JOHN_LEFT\t%d\t/* add to face left */\n" % len(right))
-	f.write("#define JOHN_FRAMES\t%d\n\n" % len(john_frames))
-	f.write("/* How long each frame facing right shows, in the sprite's ticks */\n")
-	f.write(c_array("john_ticks", john_ticks))
-	f.write("\n")
+	f.write("/* john.h: the players, John and Pete, generated from %s by gen-assets.py,\n * do not edit */\n\n"
+		% ", ".join(p for pl in players for p in pl[1]))
+	f.write("/* Frames JOHN_W pixels wide at 5 bpp, JOHN_WORDS words a row */\n")
+	f.write("#define JOHN_W\t\t%d\n#define JOHN_WORDS\t%d\n\n" % (JOHN_W, JOHN_WORDS))
 	f.write("/* Video memory for frames on show (tiles 448-511 of the tile set): rows\n")
 	f.write(" * 64 words apart, the sprite's 256 nibble stride */\n")
 	f.write("#define SPRITE_RAM\t0x%04x\n\n" % SPRITE_RAM)
-	f.write("/* 0xRGB, 4 bits a channel; colour 0 is see-through */\n")
-	f.write(c_array("john_palette", rgb444_list(john_rgb)))
-	f.write("\n/* The same, half way to white: for flashing while he has a star */\n")
-	bright = []
-	for c in rgb444_list(john_rgb):
-		ch = [(c >> k) & 15 for k in (8, 4, 0)]
-		ch = [v + (15 - v + 1) // 2 for v in ch]
-		bright.append(ch[0] << 8 | ch[1] << 4 | ch[2])
-	f.write(c_array("john_bright_palette", bright))
+	for (name, paths, ph, rgb, made, right, pframes, ticks, data), off in zip(players, player_offsets):
+		lo = name.lower()
+		f.write("/* %s: frames %s_H high, %s_FRAME_WORDS words each, one after another in\n" % (name.title(), name, name))
+		f.write(" * flash from %s_FLASH (a word address). Each animation's frames facing\n" % name)
+		f.write(" * right (the first, and how many), then the same mirrored, facing left */\n")
+		f.write("#define %s_FLASH\t0x%xUL\n#define %s_H\t\t%d\n#define %s_FRAME_WORDS\t%d\n"
+			% (name, flash_word(off), name, ph, name, JOHN_WORDS * ph))
+		have = [a[0] for a in made]
+		for aname, first, n, loop in made:
+			f.write("#define %s_%s\t%d\n#define %s_%s_FRAMES\t%d\n#define %s_%s_LOOP\t%d\t/* after the last: this one */\n"
+				% (name, aname, first, name, aname, n, name, aname, loop))
+		for aname in ("WALK", "STILL", "JUMP", "DUCK", "CLIMB", "HURT"):
+			if aname not in have:
+				f.write("#define %s_%s\t0\n#define %s_%s_FRAMES\t0\t/* none */\n#define %s_%s_LOOP\t0\n"
+					% (name, aname, name, aname, name, aname))
+		f.write("#define %s_LEFT\t%d\t/* add to face left */\n" % (name, len(right)))
+		f.write("#define %s_FRAMES\t%d\n\n" % (name, len(pframes)))
+		f.write("/* How long each frame facing right shows, in the sprite's ticks */\n")
+		f.write(c_array("%s_ticks" % lo, ticks))
+		f.write("\n/* 0xRGB, 4 bits a channel; colour 0 is see-through. And the same half\n")
+		f.write(" * way to white, for flashing while he has a star */\n")
+		f.write(c_array("%s_palette" % lo, rgb444_list(rgb)))
+		f.write(c_array("%s_bright_palette" % lo, bright_of(rgb444_list(rgb))))
+		f.write("\n")
 
 with open("kakadu.h", "w") as f:
 	f.write("/* kakadu.h: generated from %s by gen-assets.py, do not edit */\n\n" % KAKADU_SHEET)
@@ -1086,24 +1145,31 @@ CRAWL_DATA = CRAWL_DIRTY - len(crawl_data)
 if CRAWL_DATA < KAKADU_RAM:
 	tmx2bg.fail("the crawl's tables and text reach 0x%04x, below KAKADU_RAM" % CRAWL_DATA)
 
-with open("ranger.h", "w") as f:
-	f.write("/* ranger.h: the Kakadu level's intro screen, generated from ranger.png by\n")
-	f.write(" * gen-assets.py, do not edit */\n\n#ifndef RANGER_H\n#define RANGER_H\n\n")
-	f.write("/* Layer l's tiles: copy RANGER_TILESl_WORDS words from RANGER_TILESl_FLASH\n")
-	f.write(" * to its tile set (TILESET0, TILESET1) */\n")
-	for l in (0, 1):
-		off, data = ranger_offsets[l]
-		f.write("#define RANGER_TILES%d_FLASH\t0x%xUL\n#define RANGER_TILES%d_WORDS\t%d\n"
-			% (l, flash_word(off), l, len(data) // 2))
-	f.write("\n/* The colours of each layer: 0xRGB, 0 see-through */\n")
-	for l in (0, 1):
-		f.write(c_array("ranger_palette%d" % l, ranger_pals[l]))
-	f.write("\n/* The maps: 32 tiles a row (20 on the screen), 16 rows; 0xff: the other\n")
-	f.write(" * layer's. On a word: the layers take word addresses */\n")
-	for l in (0, 1):
-		f.write(c_array("ranger_map%d" % l, ranger_maps[l], 32, "unsigned char")
-			.replace("] = {", "] __attribute__((aligned(2))) = {"))
-	f.write("\n#endif\n")
+for sc in SCREENS:
+	NAME, name = sc["name"].upper(), sc["name"]
+	with open(name + ".h", "w") as f:
+		f.write("/* %s.h: a picture for the whole screen, generated from %s by\n" % (name, sc["png"]))
+		f.write(" * gen-assets.py, do not edit */\n\n#ifndef %s_H\n#define %s_H\n\n" % (NAME, NAME))
+		f.write("/* Layer l's tiles: copy %s_TILESl_WORDS words from %s_TILESl_FLASH\n" % (NAME, NAME))
+		f.write(" * to its tile set (TILESET0, TILESET1) */\n")
+		for l in (0, 1):
+			off, data = sc["offsets"][l]
+			f.write("#define %s_TILES%d_FLASH\t0x%xUL\n#define %s_TILES%d_WORDS\t%d\n"
+				% (NAME, l, flash_word(off), NAME, l, len(data) // 2))
+		if sc["digit0"] is not None:
+			f.write("\n/* The score: five tiles of layer 1's map from column %s_SCORE_X, row\n" % NAME)
+			f.write(" * %s_SCORE_Y; the tiles of the digits from %s_DIGIT0 ('0') */\n" % (NAME, NAME))
+			f.write("#define %s_SCORE_X\t%d\n#define %s_SCORE_Y\t%d\n#define %s_DIGIT0\t%d\n"
+				% (NAME, sc["score"][0], NAME, sc["score"][1], NAME, sc["digit0"]))
+		f.write("\n/* The colours of each layer: 0xRGB, 0 see-through */\n")
+		for l in (0, 1):
+			f.write(c_array("%s_palette%d" % (name, l), sc["pals"][l]))
+		f.write("\n/* The maps: 32 tiles a row (20 on the screen), 16 rows; 0xff: the other\n")
+		f.write(" * layer's. On a word: the layers take word addresses */\n")
+		for l in (0, 1):
+			f.write(c_array("%s_map%d" % (name, l), sc["maps"][l], 32, "unsigned char")
+				.replace("] = {", "] __attribute__((aligned(2))) = {"))
+		f.write("\n#endif\n")
 
 with open("crawl.h", "w") as f:
 	f.write("/* crawl.h: the opening crawl, generated by gen-assets.py, do not edit */\n\n")

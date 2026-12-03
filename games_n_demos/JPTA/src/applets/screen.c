@@ -137,3 +137,47 @@ unsigned short colour_dim(unsigned short rgb, short level)
 
 	return (r * level / FADE_FULL) << 8 | (g * level / FADE_FULL) << 4 | (b * level / FADE_FULL);
 }
+
+/*
+ * A picture for the whole screen (gen-assets.py's SCREENS): both
+ * background layers, each its own tiles (at TILESET0, TILESET1), map
+ * (32 tiles a row, on a word) and colours (0-15, 16-31). The layers at the
+ * top left of their maps, as kakadu.c's set_layer() does it: the map
+ * started a row and a word early, X and Y to match.
+ */
+
+#define BG_LEFT		24	/* screen (0, 0) in background raster coordinates */
+#define BG_TOP		16
+
+void picture_on(const unsigned char* map0, const unsigned char* map1)
+{
+	const unsigned char* map[2] = { map0, map1 };
+	short l;
+
+	frame_wait();
+	for (l = 0; l < 2; l++)
+	{
+		unsigned short r = 0x5d00 + l * 5;
+
+		__out(r, 1 | (l << 4) | (3 << 8));	/* on, colours 16 * l, 32 tiles a row */
+		__out(r + 1, 32 + 16 - BG_LEFT);
+		__out(r + 2, 16 - BG_TOP);
+		__out(r + 3, ((unsigned short)map[l] >> 1) - 16 - 1);
+		__out(r + 4, l ? 0xc000 : 0x8000);
+	}
+	sprites_show();
+}
+
+void picture_off(void)
+{
+	frame_wait();
+	__out(0x5d00, 0);
+	__out(0x5d05, 0);
+}
+
+void picture_colours(const unsigned short* pal0, const unsigned short* pal1, short level)
+{
+	__out(0x5d22, 0);	/* behind: black (no tile leaves it showing) */
+	load_palette_dim(pal0, 0, 16, level);
+	load_palette_dim(pal1, 16, 16, level);
+}
