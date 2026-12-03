@@ -235,7 +235,7 @@ ksh = load_sheet(KAKADU_SHEET)
 
 # (name in kakadu.h, sprite, animation, which frames (None: all), mirrored too, anchor)
 KANIMS = [
-	("FLYER", "wombat", "walk right", (0, 1), 1, "mid"),	# radioactive wombats
+	("FLYER", "wombat", "walk right", None, 1, "mid"),	# radioactive wombats
 	("WOMBAT", "wombat", "walk right", (2, 3), 1, "feet"),
 	("BIRD", "cockatoo", "walk right", None, 1, "mid"),
 	("COIN", "coin", "walk right", None, 0, "mid"),
@@ -283,7 +283,8 @@ for name, sprite, anim, which, mirror, anchor in KANIMS:
 
 # Skyline packing: each frame goes where its top is highest, starting on a
 # word (3 pixels). Of a few orders to place them in, the one that takes
-# fewest rows.
+# fewest rows. Frames the same as one before (the radioactive wombat's last
+# two are the walking wombat's) share its pixels.
 SHEET_W = 192
 SHEET_COLS = SHEET_W // 3
 
@@ -296,7 +297,11 @@ def skyline(order):
 		sky[c:c + ww] = [y + fh] * ww
 	return max(sky), place
 
-krows, kplace = min(skyline(sorted(kframes, key=key)) for key in (
+kfirst = {}			# pixels -> the first frame with them
+for name, f in kframes:
+	kfirst.setdefault(tuple(map(tuple, f)), name)
+kunique = [(name, f) for name, f in kframes if kfirst[tuple(map(tuple, f))] == name]
+krows, kplace = min(skyline(sorted(kunique, key=key)) for key in (
 	lambda nf: (-len(nf[1]), -len(nf[1][0])),		# tallest
 	lambda nf: (-len(nf[1][0]), -len(nf[1])),		# widest
 	lambda nf: -len(nf[1]) * len(nf[1][0]),			# biggest
@@ -304,8 +309,10 @@ krows, kplace = min(skyline(sorted(kframes, key=key)) for key in (
 ))
 if krows > KAKADU_ROWS:
 	tmx2bg.fail("the enemy frames need %d rows, more than %d" % (krows, KAKADU_ROWS))
-ksheet = [[0] * SHEET_W for _ in range(krows)]
 for name, f in kframes:
+	kplace[name] = kplace[kfirst[tuple(map(tuple, f))]]
+ksheet = [[0] * SHEET_W for _ in range(krows)]
+for name, f in kunique:
 	x0, y0 = kplace[name]
 	for y, row in enumerate(f):
 		ksheet[y0 + y][x0:x0 + len(row)] = row
