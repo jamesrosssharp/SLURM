@@ -1,0 +1,122 @@
+/*
+ * screen.c: sprites, and waiting for the vertical blank, linked into each
+ * applet (jpta.h).
+ *
+ * Each frame's sprites are listed in a copy of the sprite registers,
+ * written to the hardware at the next vblank. Later ones are drawn on top.
+ */
+
+#include <game_io.h>
+#include "jpta.h"
+
+extern void load_sprite_x(short sprite, short x);
+extern void load_sprite_y(short sprite, short y);
+extern void load_sprite_h(short sprite, short h);
+extern void load_sprite_a(short sprite, short a);
+
+extern volatile short vsync;	/* set by the vsync interrupt (top.asm) */
+
+#define SPRITE_LEFT	24	/* screen (0, 0) in sprite coordinates */
+#define SPRITE_TOP	16
+
+#define MAX_SPRITES	64
+
+static unsigned short shadow_x[MAX_SPRITES], shadow_y[MAX_SPRITES];
+static unsigned short shadow_h[MAX_SPRITES], shadow_a[MAX_SPRITES];
+static short n_sprites;		/* in the frame being built */
+static short n_shown;		/* enabled in the hardware */
+
+/* The width field counts 4 per 3 pixels at 5 bpp (the last pixel's count) */
+#define WIDTH_5BPP(px)	(((px) - 1) / 3 * 4 + ((px) - 1) % 3)
+
+/* A w x h picture at word address addr, at screen x, y, clipped */
+void sprite_raw(unsigned short addr, short x, short y, short w, short h, short pal)
+{
+	if (n_sprites == MAX_SPRITES || x >= SCREEN_W || y >= SCREEN_H)
+		return;
+	/* off the left of the raster: drop whole words (3 pixels) */
+	if (x < -SPRITE_LEFT)
+	{
+		short words = (-SPRITE_LEFT - x + 2) / 3;
+		addr += words;
+		x += words * 3;
+		w -= words * 3;
+	}
+	/* and off the top, whole rows */
+	if (y < -SPRITE_TOP)
+	{
+		short rows = -SPRITE_TOP - y;
+		addr += rows * SPRITE_ROW;
+		y += rows;
+		h -= rows;
+	}
+	if (y + h > SCREEN_H)
+		h = SCREEN_H - y;
+	if (w <= 0 || h <= 0)
+		return;
+	x += SPRITE_LEFT;
+	y += SPRITE_TOP;
+	shadow_x[n_sprites] = (x & 0x3ff) | (1 << 10) | (pal << 11) | (1 << 15);
+	shadow_y[n_sprites] = (y & 0x3ff) | (WIDTH_5BPP(w) << 10);
+	shadow_h[n_sprites] = ((y + h - 1) & 0x3ff) | (1 << 15);
+	shadow_a[n_sprites] = addr;
+	n_sprites++;
+}
+
+/* A 4 bpp w x h picture (w up to 64) at word address addr, at screen x, y:
+ * not clipped, so all on the screen */
+void sprite_raw4(unsigned short addr, short x, short y, short w, short h, short pal)
+{
+	if (n_sprites == MAX_SPRITES)
+		return;
+	x += SPRITE_LEFT;
+	y += SPRITE_TOP;
+	shadow_x[n_sprites] = (x & 0x3ff) | (1 << 10) | (pal << 11) | (1 << 15);
+	shadow_y[n_sprites] = (y & 0x3ff) | ((w - 1) << 10);
+	shadow_h[n_sprites] = (y + h - 1) & 0x3ff;
+	shadow_a[n_sprites] = addr;
+	n_sprites++;
+}
+
+/* The sprites for the next frame are drawn after this */
+void sprites_begin(void)
+{
+	n_sprites = 0;
+}
+
+void frame_wait(void)
+{
+	while (!vsync)
+		__sleep();
+	vsync = 0;
+}
+
+void sprites_show(void)
+{
+	short i;
+
+	for (i = 0; i < n_sprites; i++)
+	{
+		load_sprite_x(i, shadow_x[i]);
+		load_sprite_y(i, shadow_y[i]);
+		load_sprite_h(i, shadow_h[i]);
+		load_sprite_a(i, shadow_a[i]);
+	}
+	for (; i < n_shown; i++)
+		load_sprite_x(i, 0);
+	n_shown = n_sprites;
+}
+
+void frame_end(void)
+{
+	frame_wait();
+	sprites_show();
+}
+
+/* No sprites shown, from the next vblank: before an applet ends, so that
+ * none show what the next one loads over */
+void sprites_off(void)
+{
+	sprites_begin();
+	frame_end();
+}

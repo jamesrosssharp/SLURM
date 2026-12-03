@@ -1,0 +1,62 @@
+/*
+ * applet.h: JPTA is a small resident program (src/: the loader, the music
+ * player, the interrupt handlers and flash DMA) and applets (src/applets/:
+ * the opening crawl, the title screen, the Kakadu level), loaded one at a
+ * time into the same memory as they are needed. The music plays on while
+ * the next applet is loaded, as only the applet's memory is written.
+ *
+ * Memory (byte addresses):
+ *
+ *	0x0000 - 0x01ff	the boot loader, then the vectors
+ *	0x0200 - 0x1fff	the resident program, and its stack at the top
+ *	0x2000 - 0x7fff	the applet: code, data and bss (APPLET_BASE)
+ *	0x8000 - 0xffff	KAKADU_RAM: the music's buffers, and the enemies'
+ *			frames, the crawl's or the title's pictures
+ *
+ * An applet starts with a header (src/applets/header.asm): the address of
+ * its applet_main(). The loader calls that with an argument, and it returns
+ * flags (APPLET_*) saying how it ended. An applet calls the resident
+ * program's routines (src/exports.asm) as if they were linked in with it.
+ *
+ * In flash, each applet's image (code, data and its bss as zeros) is in a
+ * slot of its own, APPLET_SLOT bytes, from APPLET_FLASH_OFFSET into the
+ * flash image: the first whole slot after the asset bundle (the Makefile
+ * works it out, into build/applet_flash.h). The loader copies the whole
+ * of the applet's memory from there, so its bss starts zeroed.
+ */
+
+#ifndef APPLET_H
+#define APPLET_H
+
+#define APPLET_BASE		0x2000	/* bytes: must match src/resident.ld and src/applets/applet.ld */
+#define APPLET_SIZE		0x6000
+#define APPLET_WORDS		(APPLET_SIZE / 2)
+
+#include "applet_flash.h"	/* APPLET_FLASH_OFFSET: bytes into the flash image */
+
+#define APPLET_SLOT		0x8000UL	/* must match the Makefile */
+#define FLASH_IMAGE_WORD	0x80000UL	/* the flash word address of the image */
+#define APPLET_FLASH(n)		(FLASH_IMAGE_WORD + (APPLET_FLASH_OFFSET + (n) * APPLET_SLOT) / 2)
+
+/* The applets, in their order in flash (APPLETS in the Makefile) */
+#define APPLET_CRAWL		0
+#define APPLET_TITLE		1
+#define APPLET_KAKADU		2
+
+/* What an applet's main returns */
+#define APPLET_SKIPPED		0x0001	/* crawl: A or B cut it short */
+#define APPLET_PETE		0x0002	/* title: the one player chose Pete (or else John) */
+#define APPLET_DIED		0x0004	/* a level: John is out of hearts */
+
+/* The argument a level is given: who the one player is */
+#define PLAYER_JOHN		0
+#define PLAYER_PETE		1
+
+#ifndef __ASM__
+typedef short (*applet_main_t)(short arg);
+
+/* Every applet's entry point */
+short applet_main(short arg);
+#endif
+
+#endif

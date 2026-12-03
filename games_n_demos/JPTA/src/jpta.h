@@ -1,6 +1,8 @@
 /*
- * jpta.h: what main.c (John, the screen) and actors.c (enemies and power
- * ups) share.
+ * jpta.h: what the applets (applet.h) share: the screen (screen.c, in each
+ * applet), flash DMA (the resident program's), and in the Kakadu level,
+ * what kakadu.c (John, the map) and actors.c (enemies and power ups)
+ * share.
  */
 
 #ifndef JPTA_H
@@ -61,28 +63,28 @@ extern short star;		/* frames left of the star: enemies can't hurt him */
 #define KEY_A		16
 #define KEY_B		32
 
-/* main.c */
-short solid(short x0, short y0, short x1, short y1);
+/* The resident program's (loader.c) */
 void flash_copy(unsigned long from, unsigned short to, unsigned short words);	/* word addresses; waits */
+void load_palette(const short* palette, int offset, int len);
+
+/* screen.c: all sprites' rows are SPRITE_ROW words apart */
+#define SPRITE_ROW	64
 void sprites_begin(void);	/* then draw the frame's sprites, bottom one first */
 void sprite_raw(unsigned short addr, short x, short y, short w, short h, short pal);	/* 5 bpp, at screen x, y */
-void sprite_frame(short f, short x, short y, short pal);	/* a kakadu.h frame, its anchor at screen x, y */
 void sprite_raw4(unsigned short addr, short x, short y, short w, short h, short pal);	/* 4 bpp, on the screen */
 void frame_end(void);		/* show them at the next vertical blank */
+void frame_wait(void);		/* or: wait for the vertical blank, */
+void sprites_show(void);	/* then show them */
+void sprites_off(void);		/* none, from the next vertical blank */
+
+/* kakadu.c */
+short solid(short x0, short y0, short x1, short y1);
+void sprite_frame(short f, short x, short y, short pal);	/* a kakadu.h frame, its anchor at screen x, y */
 void john_start(void);
-
-/* crawl.c */
-void crawl(void);		/* the opening crawl, until it ends or A or B is pressed */
-
-/* title.c */
-void title_screen(void);	/* until A or B is pressed */
-extern short player;		/* who the one player chose to be there */
-#define PLAYER_JOHN	0
-#define PLAYER_PETE	1
 
 /* actors.c */
 void actors_start(void);
-void actors_update(short cam_x, short cam_y);	/* move those near the screen, and meet John */
+short actors_update(short cam_x, short cam_y);	/* move those near the screen, and meet John: 0 if he's out of hearts */
 void actors_shoot(short x, short y, short dir);	/* a shot from x, y, going left (-1) or right (1) */
 void actors_draw(short cam_x, short cam_y);
 void hud_draw(void);

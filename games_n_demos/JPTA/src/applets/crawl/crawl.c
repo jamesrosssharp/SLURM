@@ -1,8 +1,8 @@
 /*
- * The opening crawl. "A long time ago in a galaxy far, far away...." in
+ * The opening crawl (an applet, applet.h). "A long time ago in a galaxy far, far away...." in
  * blue on black fades in and out; then, over the stars, with the music
  * starting, the story crawls up the screen and away towards the horizon,
- * fading as it goes. A or B skips to the title screen.
+ * fading as it goes. A or B skips to the title screen (APPLET_SKIPPED).
  *
  * The text lies on a plane tilted away from the viewer: a screen row shows
  * it smaller the higher up it is, and further along it. There is nothing
@@ -29,11 +29,12 @@
  * crowded with them.
  *
  * All of it is in KAKADU_RAM, with the music's buffers at its bottom. The
- * music (INTRO.IT) starts with the crawl and plays on into the title
- * screen.
+ * music (INTRO.IT) starts with the crawl and plays on, while the title
+ * screen loads, into it.
  */
 
 #include <game_io.h>
+#include "applet.h"
 #include "jpta.h"
 #include "crawl.h"
 #include "music.h"
@@ -240,9 +241,9 @@ static void intro_frame(void)
 	frame_end();
 }
 
-void crawl(void)
+short applet_main(short arg)
 {
-	short i, t;
+	short i, t, flags = 0;
 	short scroll, end;
 
 	__out(0x5d22, 0);			/* black */
@@ -272,7 +273,10 @@ void crawl(void)
 		__out(PALETTE + COL(INTRO_COLOUR), dim(INTRO_BLUE, level));
 		intro_frame();
 		if (skip_pressed())
+		{
+			flags = APPLET_SKIPPED;
 			goto done;
+		}
 	}
 
 	/* The crawl: the picture empty again, and the row buffer (the
@@ -302,11 +306,14 @@ void crawl(void)
 		if (scroll < end)
 			draw_crawl(scroll);
 		if (skip_pressed())
+		{
+			flags = APPLET_SKIPPED;
 			break;
+		}
 	}
 
 done:
 	/* off the screen: the title loads its own pictures over this */
-	sprites_begin();
-	frame_end();
+	sprites_off();
+	return flags;
 }

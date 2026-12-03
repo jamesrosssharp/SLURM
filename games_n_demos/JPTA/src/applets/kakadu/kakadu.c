@@ -1,5 +1,5 @@
 /*
- * JPTA: John walks around level 1; the view follows him. Left and right
+ * The Kakadu level (an applet, applet.h): John walks around level 1; the view follows him. Left and right
  * walk, up and down climb ladders, B jumps (higher the longer it's held),
  * A fires his 10% GST ray, and off a ledge he falls. The enemies and power ups are in actors.c.
  *
@@ -17,8 +17,8 @@
  * window" below). Enemies and power ups off the screen sleep (actors.c), so
  * nothing needs the map outside the window.
  *
- * It starts with the opening crawl (crawl.c), then the title screen
- * (title.c).
+ * Out of hearts, the level ends (APPLET_DIED), and the loader starts it
+ * again.
  *
  * Video memory (word addresses): tiles 0-255 at 0x8000 and tiles 256-511
  * at 0xc000, copied there from the asset bundle by the boot loader. That
@@ -29,23 +29,12 @@
  */
 
 #include <game_io.h>
+#include "applet.h"
 #include "jpta.h"
 #include "kakadu.h"
 
-extern void load_palette(const short* palette, int offset, int len);
-extern void load_sprite_x(short sprite, short x);
-extern void load_sprite_y(short sprite, short y);
-extern void load_sprite_h(short sprite, short h);
-extern void load_sprite_a(short sprite, short a);
-
-/* Set by the interrupt handlers in top.asm */
-volatile short vsync;
-volatile short flash_complete;
-
 #define BG_LEFT		24	/* screen (0, 0) in background raster coordinates */
 #define BG_TOP		16
-#define SPRITE_LEFT	24	/* screen (0, 0) in sprite coordinates */
-#define SPRITE_TOP	16
 
 #define SHOT_GAP	12	/* frames between shots */
 
@@ -57,29 +46,6 @@ volatile short flash_complete;
 #define CLIMB_STEP_PX	6	/* pixels climbed per frame of climbing */
 
 #define WORD_ADDR(p)	((unsigned short)(p) >> 1)
-
-/*
- * Flash DMA
- */
-
-#define SPI_FLASH_ADDR_LO	0x4000
-#define SPI_FLASH_ADDR_HI	0x4001
-#define SPI_FLASH_CMD		0x4002
-#define SPI_FLASH_DMA_ADDR	0x4005
-#define SPI_FLASH_DMA_COUNT	0x4006
-
-/* Copy words from flash (word address) to memory (word address), and wait */
-void flash_copy(unsigned long from, unsigned short to, unsigned short words)
-{
-	flash_complete = 0;
-	__out(SPI_FLASH_ADDR_LO, (unsigned short)from);
-	__out(SPI_FLASH_ADDR_HI, (unsigned short)(from >> 16));
-	__out(SPI_FLASH_DMA_ADDR, to);
-	__out(SPI_FLASH_DMA_COUNT, words - 1);
-	__out(SPI_FLASH_CMD, 1);
-	while (!flash_complete)
-		__sleep();
-}
 
 /*
  * The map window: map columns win_col to win_col + WIN_W - 1 of both
@@ -155,7 +121,6 @@ static void set_camera(short x, short y)
  */
 
 #define SLOT_WORDS	16		/* slots side by side in the 64 word rows */
-#define SPRITE_ROW	64		/* words from one row of a slot to the next */
 
 static short slot_frame[2] = { -1, -1 };	/* frame in each slot */
 static short shown;				/* slot the hardware is showing */
@@ -188,71 +153,7 @@ static void show_frame(short frame)
 	}
 }
 
-/*
- * Sprites: each frame's are listed in a copy of the sprite registers,
- * written to the hardware at the next vblank. Later ones are drawn on top.
- * All are 5 bpp, in rows 64 words (256 nibbles) apart.
- */
-
-#define MAX_SPRITES	64
-#define MAX_PART_W	48	/* pixels: the most the width field can count at 5 bpp */
-
-static unsigned short shadow_x[MAX_SPRITES], shadow_y[MAX_SPRITES];
-static unsigned short shadow_h[MAX_SPRITES], shadow_a[MAX_SPRITES];
-static short n_sprites;		/* in the frame being built */
-static short n_shown;		/* enabled in the hardware */
-
-/* The width field counts 4 per 3 pixels at 5 bpp (the last pixel's count) */
-#define WIDTH_5BPP(px)	(((px) - 1) / 3 * 4 + ((px) - 1) % 3)
-
-/* A w x h picture at word address addr, at screen x, y, clipped */
-void sprite_raw(unsigned short addr, short x, short y, short w, short h, short pal)
-{
-	if (n_sprites == MAX_SPRITES || x >= SCREEN_W || y >= SCREEN_H)
-		return;
-	/* off the left of the raster: drop whole words (3 pixels) */
-	if (x < -SPRITE_LEFT)
-	{
-		short words = (-SPRITE_LEFT - x + 2) / 3;
-		addr += words;
-		x += words * 3;
-		w -= words * 3;
-	}
-	/* and off the top, whole rows */
-	if (y < -SPRITE_TOP)
-	{
-		short rows = -SPRITE_TOP - y;
-		addr += rows * SPRITE_ROW;
-		y += rows;
-		h -= rows;
-	}
-	if (y + h > SCREEN_H)
-		h = SCREEN_H - y;
-	if (w <= 0 || h <= 0)
-		return;
-	x += SPRITE_LEFT;
-	y += SPRITE_TOP;
-	shadow_x[n_sprites] = (x & 0x3ff) | (1 << 10) | (pal << 11) | (1 << 15);
-	shadow_y[n_sprites] = (y & 0x3ff) | (WIDTH_5BPP(w) << 10);
-	shadow_h[n_sprites] = ((y + h - 1) & 0x3ff) | (1 << 15);
-	shadow_a[n_sprites] = addr;
-	n_sprites++;
-}
-
-/* A 4 bpp w x h picture (w up to 64) at word address addr, at screen x, y:
- * not clipped, so all on the screen */
-void sprite_raw4(unsigned short addr, short x, short y, short w, short h, short pal)
-{
-	if (n_sprites == MAX_SPRITES)
-		return;
-	x += SPRITE_LEFT;
-	y += SPRITE_TOP;
-	shadow_x[n_sprites] = (x & 0x3ff) | (1 << 10) | (pal << 11) | (1 << 15);
-	shadow_y[n_sprites] = (y & 0x3ff) | ((w - 1) << 10);
-	shadow_h[n_sprites] = (y + h - 1) & 0x3ff;
-	shadow_a[n_sprites] = addr;
-	n_sprites++;
-}
+#define MAX_PART_W	48	/* pixels: the most a 5 bpp sprite can be */
 
 /* A kakadu.h frame, its animation's anchor at x, y: wider ones are drawn
  * as more than one sprite */
@@ -274,39 +175,30 @@ void sprite_frame(short f, short x, short y, short pal)
 	}
 }
 
-/* At the start of vblank: the layers and the sprites together */
-static void vblank(void)
+/* Show the frame at the next vertical blank: the layers and the sprites
+ * together */
+static void show(void)
 {
 	short l, i;
+
+	frame_wait();
 	for (l = 0; l < 2; l++)
 		for (i = 0; i < 5; i++)
 			__out(0x5d00 + l * 5 + i, layer_reg[l][i]);
-	for (i = 0; i < n_sprites; i++)
-	{
-		load_sprite_x(i, shadow_x[i]);
-		load_sprite_y(i, shadow_y[i]);
-		load_sprite_h(i, shadow_h[i]);
-		load_sprite_a(i, shadow_a[i]);
-	}
-	for (; i < n_shown; i++)
-		load_sprite_x(i, 0);
-	n_shown = n_sprites;
+	sprites_show();
 	shown = pending;
 }
 
-/* The sprites for the next frame are drawn after this */
-void sprites_begin(void)
+/* Nothing on the screen from the next vertical blank: before the level
+ * ends, as the next applet loads over the maps the layers show */
+static void blank(void)
 {
-	n_sprites = 0;
-}
+	short l;
 
-/* Wait for the vertical blank and show the frame */
-void frame_end(void)
-{
-	while (!vsync)
-		__sleep();
-	vsync = 0;
-	vblank();
+	for (l = 0; l < 2; l++)
+		layer_reg[l][0] = 0;
+	sprites_begin();
+	show();
 }
 
 /*
@@ -663,28 +555,15 @@ static short camera_x(void)
 	return clamp(PX(john.x) + JOHN_W / 2 - SCREEN_W / 2, 0, LEVEL_PX_W - SCREEN_W);
 }
 
-int main(void)
+short applet_main(short player)
 {
 	short facing_left = 0;
 	short walk = 0, walked = 0;
 	short climbed = 0, climb = 0;		/* the same for climbing */
 	unsigned short prev_keys = 0;
 	short reload = 0;
-	short i;
 
-	__out(0x5f02, 1);		/* 320x240 */
-	__out(0x5d20, 0);		/* no copper */
-	__out(0x5d21, 0);		/* no mirror */
-
-	for (i = 0; i < 256; i++)
-		load_sprite_x(i, 0);
-
-	/* vsync and flash DMA interrupts */
-	__out(0x7000, 0x2 | 0x8);
-	global_interrupt_enable();
-
-	crawl();
-	title_screen();
+	(void)player;			/* John is the only one in the level so far */
 
 	/* Colour 0 is see-through in both layers, so the screen background
 	 * shows there: make it the same colour */
@@ -733,7 +612,12 @@ int main(void)
 			reload = SHOT_GAP;
 		}
 		prev_keys = keys;
-		actors_update(cam_x, cam_y);
+		if (!actors_update(cam_x, cam_y))
+		{
+			/* out of hearts */
+			blank();
+			return APPLET_DIED;
+		}
 
 		if (dx < 0)
 			facing_left = 1;
@@ -788,7 +672,6 @@ int main(void)
 				   star && (star > 120 || (star & 8)) && (star & 4) ? PAL_JOHN_BRIGHT : PAL_JOHN);
 		hud_draw();
 
-		frame_end();
+		show();
 	}
-	return 0;
 }

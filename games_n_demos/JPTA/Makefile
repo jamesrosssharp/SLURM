@@ -1,16 +1,148 @@
-NAME = jpta
+# JPTA: a resident program (src/) and the applets it loads (src/applets/),
+# see src/applet.h.
+#
+#   build/jpta.bin           the flash image: the resident program at 0 (the
+#                            boot loader copies it to 0x200), the asset
+#                            bundle at 65024 bytes, then an applet a slot
+#                            (APPLET_SLOT bytes) from the first slot after it
+#   build/jpta.elf           the resident program
+#   build/exports.ld         what it gives the applets (src/exports.asm)
+#   build/<applet>/<applet>.elf, .bin
+#
+# Each applet is the sources in its folder, with screen.c and header.asm
+# (src/applets) and the clang runtime routines it uses.
 
-BUNDLE     = assets/bundle.bin
-EXTRA_DEPS = assets/level.h assets/john.h assets/kakadu.h assets/title.h assets/song.h assets/crawl.h
+GAMES_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))..
+include $(GAMES_DIR)/../common/clang.mk
 
-include ../game.mk
+NAME      = jpta
+BUILD_DIR = build
+TARGET    = $(BUILD_DIR)/$(NAME).bin
+BUNDLE    = assets/bundle.bin
+ASSET_H   = assets/level.h assets/john.h assets/kakadu.h assets/title.h assets/song.h assets/crawl.h
 
-# Small rather than fast: the program's memory is nearly full (and its stack
-# grows down into what's left), and the crawl's drawing is in crawl.asm
-build/crawl.o: CFLAGS += -Os
-build/actors.o: CFLAGS += -Os
+# In the order of their slots: APPLET_CRAWL, ... in src/applet.h
+APPLETS = crawl title kakadu
+
+# Must match src/applet.h
+BUNDLE_OFFSET = 65024
+APPLET_SLOT   = 32768
+APPLET_SIZE   = 24576
+
+CFLAGS += -I$(GAMES_DIR)/../include -I$(GAMES_DIR)/include -Isrc -Iassets -I$(BUILD_DIR)
+
+APPLET_FLASH_H = $(BUILD_DIR)/applet_flash.h
+HEADERS = $(wildcard src/*.h) $(APPLET_FLASH_H)
+
+# Small rather than fast where speed doesn't matter (the crawl's drawing is
+# in crawl.asm)
+SMALL = crawl/crawl.o kakadu/actors.o
+
+all: $(TARGET)
+
+# Where the applets go in flash: the first whole slot after the bundle
+$(APPLET_FLASH_H): $(BUNDLE)
+	mkdir -p $(BUILD_DIR)
+	size=$$(stat -c %s $(BUNDLE)); \
+	echo "#define APPLET_FLASH_OFFSET $$((($(BUNDLE_OFFSET) + size + $(APPLET_SLOT) - 1) / $(APPLET_SLOT) * $(APPLET_SLOT)))UL" > $@
+
+#
+# The resident program
+#
+
+RES_C   = $(wildcard src/*.c)
+RES_ASM = $(wildcard src/*.asm)
+RES_OBJ = $(patsubst src/%.c,$(BUILD_DIR)/%.o,$(RES_C)) \
+          $(patsubst src/%.asm,$(BUILD_DIR)/%.asmo,$(RES_ASM))
+RES_ELF = $(BUILD_DIR)/$(NAME).elf
+RES_BIN = $(BUILD_DIR)/$(NAME)_app.bin
+EXPORTS = $(BUILD_DIR)/exports.ld
+
+$(BUILD_DIR)/%.o: src/%.c $(HEADERS) $(ASSET_H)
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD_DIR)/%.asmo: src/%.asm
+	mkdir -p $(dir $@)
+	$(AS) -o $@ $< > $@.log || { cat $@.log; exit 1; }
+
+# top.asm first: its vectors go at 0x200
+$(RES_ELF): $(RES_OBJ) src/resident.ld
+	$(LD) -s src/resident.ld -o $@ $(BUILD_DIR)/top.asmo $(filter-out $(BUILD_DIR)/top.asmo,$(RES_OBJ)) \
+		$(CLANG_RT_OBJS) > $(BUILD_DIR)/link.log || { cat $(BUILD_DIR)/link.log; exit 1; }
+
+$(RES_BIN): $(RES_ELF)
+	$(OBJCOPY) $< $@
+
+$(EXPORTS): src/exports.asm $(RES_ELF) tools/exports.py
+	python3 tools/exports.py src/exports.asm $(RES_ELF) $@
+
+#
+# The applets
+#
+
+APPLET_COMMON = $(BUILD_DIR)/applets/header.asmo $(BUILD_DIR)/applets/screen.o
+
+$(BUILD_DIR)/applets/%.o: src/applets/%.c $(HEADERS) $(ASSET_H)
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(if $(filter $*.o,$(SMALL)),-Os) -c -o $@ $<
+
+$(BUILD_DIR)/applets/%.asmo: src/applets/%.asm src/applet.h
+	mkdir -p $(dir $@)
+	$(AS) -o $@ $< > $@.log || { cat $@.log; exit 1; }
+
+$(BUILD_DIR)/applets/%.ld: $(EXPORTS) src/applets/applet.ld
+	mkdir -p $(dir $@)
+	cat $^ > $@
+
+# An applet's objects: its folder's sources
+applet_obj = $(patsubst src/applets/%.c,$(BUILD_DIR)/applets/%.o,$(wildcard src/applets/$(1)/*.c)) \
+             $(patsubst src/applets/%.asm,$(BUILD_DIR)/applets/%.asmo,$(wildcard src/applets/$(1)/*.asm))
+
+define applet_rules
+$(BUILD_DIR)/applets/$(1).elf: $(APPLET_COMMON) $(call applet_obj,$(1)) $(BUILD_DIR)/applets/$(1).ld
+	$$(LD) -s $(BUILD_DIR)/applets/$(1).ld -o $$@ $(APPLET_COMMON) $(call applet_obj,$(1)) \
+		$$(CLANG_RT_OBJS) > $(BUILD_DIR)/applets/$(1).log || { cat $(BUILD_DIR)/applets/$(1).log; exit 1; }
+
+$(BUILD_DIR)/applets/$(1).bin: $(BUILD_DIR)/applets/$(1).elf
+	$$(OBJCOPY) $$< $$@
+endef
+
+$(foreach a,$(APPLETS),$(eval $(call applet_rules,$(a))))
+
+APPLET_BINS = $(foreach a,$(APPLETS),$(BUILD_DIR)/applets/$(a).bin)
+
+#
+# The flash image
+#
+
+# The image ends with the last applet: an applet's image has its bss in it,
+# as zeros, and the loader copies the rest of its memory from past the end
+# of the image, which nothing reads.
+$(TARGET): $(RES_BIN) $(BUNDLE) $(APPLET_BINS) $(APPLET_FLASH_H)
+	@for a in $(APPLET_BINS); do \
+		if [ $$(stat -c %s $$a) -gt $(APPLET_SIZE) ]; then echo "$$a is more than $(APPLET_SIZE) bytes"; exit 1; fi; done
+	dd if=/dev/zero of=$@ bs=1M count=3 status=none
+	dd if=$(RES_BIN) of=$@ conv=notrunc status=none
+	dd if=$(BUNDLE) of=$@ bs=$(BUNDLE_OFFSET) seek=1 conv=notrunc status=none
+	first=$$(sed -n 's/.*APPLET_FLASH_OFFSET \([0-9]*\)UL/\1/p' $(APPLET_FLASH_H)); \
+	n=0; for a in $(APPLET_BINS); do \
+		dd if=$$a of=$@ bs=$(APPLET_SLOT) seek=$$((first / $(APPLET_SLOT) + n)) conv=notrunc status=none; \
+		n=$$((n + 1)); done; \
+	truncate -s $$((first + (n - 1) * $(APPLET_SLOT) + $$(stat -c %s $(lastword $(APPLET_BINS))))) $@
+	@grep "ram offset" $(BUILD_DIR)/link.log
+	@for a in $(APPLETS); do echo "$$a: $$(grep 'applet offset' $(BUILD_DIR)/applets/$$a.log)"; done
 
 ASSETS_SRC = assets/level1.tmx assets/tiles1.tsx assets/tiles1.png assets/sprites/john_right_walk_still_sheet.xml assets/sprites/john_right_jump_duck_turn_sheet.xml assets/sprites/john.xml assets/sprites/kakadu_sheet.xml assets/sprites/wombat.xml assets/sprites/poo.xml assets/sprites/cockatoo.xml assets/sprites/coin.xml assets/sprites/numbers.xml assets/sprites/health-up.xml assets/sprites/star.xml assets/sprites/bullet2.xml assets/sprites/title_sheet.xml assets/sprites/chain.xml assets/sprites/JohnBoxer.xml assets/sprites/PeteBoxer.xml assets/sprites/title.spr assets/sprites/FRUIT.PCX assets/INTRO.IT assets/Font.png
 
-assets/bundle.bin assets/level.h assets/john.h assets/kakadu.h assets/title.h assets/song.h assets/crawl.h: $(ASSETS_SRC) assets/gen-assets.py assets/tmx2bg.py assets/it2stream.py ../../tools/spriter/sheet.py ../../tools/spriter/sprfile.py
+$(BUNDLE) $(ASSET_H): $(ASSETS_SRC) assets/gen-assets.py assets/tmx2bg.py assets/it2stream.py ../../tools/spriter/sheet.py ../../tools/spriter/sprfile.py
 	cd assets; python3 gen-assets.py
+
+clean:
+	rm -rf $(BUILD_DIR)
+
+dump: $(RES_ELF)
+	$(OBJDUMP) $(RES_ELF)
+
+.PHONY: all clean dump
+.DELETE_ON_ERROR:

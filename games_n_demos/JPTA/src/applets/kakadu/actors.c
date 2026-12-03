@@ -13,8 +13,8 @@
  *              by touching them
  *
  * John beats an enemy by landing on it (and bounces off), or with his 10%
- * GST ray; otherwise it costs him a heart. With none left the level starts
- * again.
+ * GST ray; otherwise it costs him a heart. With none left the level ends
+ * (kakadu.c), and the loader starts it again.
  *
  * Only the part of the map around the screen is in memory (main.c), so the
  * enemies and power ups off the screen sleep: they stay where they are
@@ -463,7 +463,7 @@ static void place(struct actor* a)
 	a->placed = 1;
 }
 
-void actors_update(short cam_x, short cam_y)
+short actors_update(short cam_x, short cam_y)
 {
 	short i;
 
@@ -524,12 +524,7 @@ void actors_update(short cam_x, short cam_y)
 		if (a->type != A_NONE)
 			meet_john(a);
 	}
-	if (health <= 0)
-	{
-		/* out of hearts: start again */
-		actors_start();
-		john_start();
-	}
+	return health > 0;
 }
 
 /*

@@ -1,5 +1,5 @@
 /*
- * The title screen: the GST shield tiled over the background and swaying
+ * The title screen (an applet, applet.h): the GST shield tiled over the background and swaying
  * about on a sine wave in x and y (as the SlurmDemo intro's background
  * does), and a chain turning up each side. The chains fly in, the
  * left one from the left and the right one from the right, then the title art falls slowly in from above and comes
@@ -8,7 +8,8 @@
  * game: the one chosen is in full colour, bobbing on his toes, the other
  * darker and still, and his name over his head, under "CHOOSE PLAYER".
  * A or B starts the game as him (pressed before the title
- * is down, it skips to the end of that).
+ * is down, it skips to the end of that): the screen ends, with
+ * APPLET_PETE if it's Pete.
  *
  * All are 5 bpp sprites (assets/title.h). They use memory the game fills
  * later: the shield, the chain and the boxers go where the enemies will (KAKADU_RAM),
@@ -16,15 +17,14 @@
  * all put away before the game starts.
  *
  * The music, INTRO.IT, plays throughout (music.c), on from the opening
- * crawl, and stops for the game.
+ * crawl, and the loader stops it for the game.
  */
 
 #include <game_io.h>
+#include "applet.h"
 #include "jpta.h"
 #include "title.h"
 #include "music.h"
-
-extern void load_palette(const short* palette, int offset, int len);
 
 #define PART_W		48	/* the widest a 5 bpp sprite can be */
 
@@ -53,8 +53,6 @@ extern void load_palette(const short* palette, int offset, int len);
 #define CHOOSE_ABOVE	44		/* "CHOOSE PLAYER": rows above the boxers' tops */
 #define NAME_ABOVE	14		/* the chosen one's name */
 #define BOB_STEP	6		/* the chosen one's bob, along the sine table */
-
-short player = PLAYER_JOHN;
 
 /* sin(i * 2 pi / 256) * 64, the SlurmDemo intro's */
 static const signed char sine[256] = {
@@ -121,8 +119,9 @@ static void draw_wide(unsigned short addr, short x, short y, short w, short h, s
 	}
 }
 
-void title_screen(void)
+short applet_main(short arg)
 {
+	short player = PLAYER_JOHN;
 	unsigned short prev_keys = __in(0x1001);	/* a key held from before doesn't count */
 	short clock = 0;	/* frames since the start, up to INTRO_END */
 	short t = 0;
@@ -196,9 +195,7 @@ void title_screen(void)
 		frame_end();
 	}
 
-	music_stop();
-
 	/* off the screen before the game copies its own over them */
-	sprites_begin();
-	frame_end();
+	sprites_off();
+	return player == PLAYER_PETE ? APPLET_PETE : 0;
 }

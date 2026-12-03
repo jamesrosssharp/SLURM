@@ -42,7 +42,7 @@
 
 #define WORD_ADDR(p)	((unsigned short)(p) >> 1)
 
-void flash_copy(unsigned long from, unsigned short to, unsigned short words);	/* main.c */
+void flash_copy(unsigned long from, unsigned short to, unsigned short words);	/* loader.c */
 
 /* music.asm mixes these: see the offsets there */
 struct mix_chan {
