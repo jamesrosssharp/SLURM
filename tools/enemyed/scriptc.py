@@ -33,24 +33,44 @@ def _header_define(name):
 	return int(m.group(1), 0)
 
 
+SIZES = {"int16_t": 2, "uint16_t": 2, "int32_t": 4, "uint32_t": 4}
+
+
 def _header_fields():
-	"""struct enemyed's fields, from the header: [(name, signed)], arrays
-	as name[0], name[1], ..."""
+	"""struct enemyed's fields, from the header: [(name, signed, offset,
+	size)], arrays as name[0], name[1], ... (each field is at an offset
+	that's a multiple of its size, as clang lays it out for slurm16)."""
 	body = re.search(r"struct enemyed \{(.*?)\};", open(HEADER).read(), re.S).group(1)
 	body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
 	out = []
-	for typ, names in re.findall(r"\b(u?int16_t)\s+([^;]+);", body):
+	off = 0
+	for typ, names in re.findall(r"\b(u?int(?:16|32)_t)\s+([^;]+);", body):
+		size = SIZES[typ]
 		for n in names.split(","):
 			n = n.strip()
 			m = re.match(r"(\w+)\[(\d+)\]$", n)
 			names_ = ["%s[%d]" % (m.group(1), i) for i in range(int(m.group(2)))] if m else [n]
-			out += [(x, typ == "int16_t") for x in names_]
+			for x in names_:
+				off = (off + size - 1) // size * size
+				out.append((x, not typ.startswith("u"), off, size))
+				off += size
 	return out
 
 
 FIELDS = _header_fields()
+FIELD = {f[0]: f for f in FIELDS}
 STRUCT_SIZE = _header_define("ENEMYED_SIZE")
-assert 2 * len(FIELDS) == STRUCT_SIZE, "enemyed.h: the fields don't add up to ENEMYED_SIZE"
+assert FIELDS[-1][2] + FIELDS[-1][3] == STRUCT_SIZE, "enemyed.h: the fields don't add up to ENEMYED_SIZE"
+
+
+def field_at(offset):
+	"""The field at a byte offset in the struct, or None."""
+	for f in FIELDS:
+		if f[2] <= offset < f[2] + f[3]:
+			return f
+	return None
+
+
 STRUCT_VADDR = _header_define("ENEMYED_VADDR")
 TRACE_PORT = _header_define("ENEMYED_TRACE_PORT")
 MAX_RAM = 0xfffe - 2 - STRUCT_VADDR		# RAM ends below ENEMYVM_RETURN

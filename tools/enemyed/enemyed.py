@@ -376,7 +376,7 @@ class EnemyEd:
 		tv.column("#0", width=130, stretch=False)
 		tv.column("value", width=70, anchor="e", stretch=False)
 		tv.column("about", width=260)
-		for name, _ in scriptc.FIELDS:
+		for name, *_ in scriptc.FIELDS:
 			tv.insert("", "end", iid=name, text=name, values=("", ""))
 		tv.pack(side="top", fill="both", expand=True)
 		tv.bind("<Double-1>", self._poke_field)
@@ -956,11 +956,11 @@ class EnemyEd:
 	def _update_fields(self):
 		tv = self.fields_view
 		if not self.vm:
-			for name, _ in scriptc.FIELDS:
+			for name, *_ in scriptc.FIELDS:
 				tv.item(name, values=("", ""))
 			self.stats.configure(text="")
 			return
-		for name, _ in scriptc.FIELDS:
+		for name, *_ in scriptc.FIELDS:
 			v = self._get(name)
 			tv.item(name, values=(v, self._about(name, v)))
 		p = self.program

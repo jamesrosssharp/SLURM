@@ -69,13 +69,13 @@
 /* state: the script's own, but this one has the game take the enemy away */
 #define ENEMYED_GONE		(-1)
 
-#define ENEMYED_FX(px)		((int16_t)((px) * 16))	/* pixels to 1/16 pixels */
-#define ENEMYED_PX(v)		((int16_t)(v) >> 4)
+#define ENEMYED_FX(px)		((int32_t)((px) * 16))	/* pixels to 1/16 pixels */
+#define ENEMYED_PX(v)		((int32_t)(v) >> 4)
 
 struct enemyed {
 	/* where it is and how it's going: the script moves it */
-	int16_t x;		/* the middle of the sprite, 1/16 pixels */
-	int16_t y;		/* the bottom of the sprite (its feet) */
+	int32_t x;		/* the middle of the sprite, 1/16 pixels */
+	int32_t y;		/* the bottom of the sprite (its feet) */
 	int16_t vx, vy;		/* 1/16 pixels a frame */
 
 	/* the script's */
@@ -87,15 +87,15 @@ struct enemyed {
 	int16_t frame;		/* the frame of anim that's showing */
 	uint16_t flags;		/* ENEMYED_ON_GROUND, ... */
 	uint16_t ticks;		/* loops since setup (0 in the first) */
-	int16_t player_x;	/* the player's middle, 1/16 pixels */
-	int16_t player_y;
+	int32_t player_x;	/* the player's middle, 1/16 pixels */
+	int32_t player_y;
 	int16_t w, h;		/* the size of the frame, pixels */
 
 	/* the script's, as it likes */
 	int16_t vars[8];
 };
 
-#define ENEMYED_SIZE		44		/* sizeof(struct enemyed) */
+#define ENEMYED_SIZE		52		/* sizeof(struct enemyed) */
 #define ENEMYED_VADDR		0x8000		/* where it is in the virtual slurm16 */
 #define ENEMYED_TRACE_PORT	0x6000		/* enemyed_trace() writes here */
 

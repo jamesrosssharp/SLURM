@@ -25,7 +25,6 @@ F_GROUND, F_WLEFT, F_WRIGHT, F_CEIL, F_HIT, F_END = 1, 2, 4, 8, 16, 32
 FLAG_NAMES = [(F_GROUND, "ON_GROUND"), (F_WLEFT, "WALL_LEFT"), (F_WRIGHT, "WALL_RIGHT"),
 	      (F_CEIL, "CEILING"), (F_HIT, "HIT"), (F_END, "ANIM_END")]
 GONE = -1
-FIELD_INDEX = {name: i for i, (name, _) in enumerate(scriptc.FIELDS)}
 VADDR = scriptc.STRUCT_VADDR
 
 
@@ -128,12 +127,19 @@ class Actor:
 
 	# the struct
 	def get(self, name):
-		i = FIELD_INDEX[name]
-		v = self.vm.word(VADDR + 2 * i)
-		return s16(v) if scriptc.FIELDS[i][1] else v
+		_, signed, off, size = scriptc.FIELD[name]
+		v = self.vm.word(VADDR + off)
+		if size == 4:
+			v |= self.vm.word(VADDR + off + 2) << 16
+		bits = 8 * size
+		return v - (1 << bits) if signed and v >> (bits - 1) else v
 
 	def put(self, name, v):
-		self.vm.set_word(VADDR + 2 * FIELD_INDEX[name], int(v) & 0xffff)
+		_, _, off, size = scriptc.FIELD[name]
+		v = int(v)
+		self.vm.set_word(VADDR + off, v & 0xffff)
+		if size == 4:
+			self.vm.set_word(VADDR + off + 2, (v >> 16) & 0xffff)
 
 	# the sprite
 	def frame(self, anim=None, i=None):
@@ -246,7 +252,7 @@ class Actor:
 	def where(self, addr):
 		p = self.program
 		if VADDR <= addr < VADDR + scriptc.STRUCT_SIZE:
-			return "s->%s" % scriptc.FIELDS[(addr - VADDR) // 2][0]
+			return "s->%s" % scriptc.field_at(addr - VADDR)[0]
 		if addr >= VADDR + scriptc.STRUCT_SIZE + p.bss_size:
 			return "the stack" if addr < VADDR + p.ram_size else "nowhere"
 		s = p.symbol_at(addr)

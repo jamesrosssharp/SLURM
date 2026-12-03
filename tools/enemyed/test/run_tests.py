@@ -49,9 +49,17 @@ def run_pyvm(prog):
 
 	vm = slurmvm.VM(prog.image, prog.ram_size, out=port)
 	B = scriptc.STRUCT_VADDR
-	F = lambda name: B + 2 * FIELDS.index(name)
-	get = lambda n: s16(vm.word(F(n)))
-	put = lambda n, v: vm.set_word(F(n), v & 0xffff)
+
+	def get(n):
+		_, signed, off, size = scriptc.FIELD[n]
+		v = vm.word(B + off) | (vm.word(B + off + 2) << 16 if size == 4 else 0)
+		return v - (1 << 8 * size) if signed and v >> (8 * size - 1) else v
+
+	def put(n, v):
+		_, _, off, size = scriptc.FIELD[n]
+		vm.set_word(B + off, v & 0xffff)
+		if size == 4:
+			vm.set_word(B + off + 2, (v >> 16) & 0xffff)
 
 	def dump(what, n):
 		out.append("%s %d: %s" % (what, n, " ".join(str(s16(vm.word(B + 2 * i))) for i in range(scriptc.STRUCT_SIZE // 2))))
@@ -85,8 +93,6 @@ def run_pyvm(prog):
 			break
 	return "\n".join(out) + "\n"
 
-
-FIELDS = [name for name, _ in scriptc.FIELDS]
 
 
 def sh(cmd, **kw):

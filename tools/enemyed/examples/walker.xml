@@ -37,20 +37,21 @@ void loop(struct enemyed* s, uint16_t gravity)
 }
 ]]></loop>
   </source>
-  <program arch="slurm16" struct="0x8000" struct-size="44" ram="108" bss="0" stack="64" setup="0x005a" loop="0x0004" code-end="104">
-    <image words="52">
-      005a 0004 1001 c410 2021 3522 3c20 1002
-      4104 2021 3524 3c20 1002 410a c424 3c20
-      1003 4100 3028 1002 4e0e 1fff 3028 d424
-      1001 3510 3c10 1004 4000 1fff 301f d418
-      c410 2112 d410 3922 352a d42a c416 2115
-      d416 c422 2121 d422 0100 3011 d41c 3018
-      d414 3010 d41a 0100
+  <program arch="slurm16" struct="0x8000" struct-size="52" ram="116" bss="0" stack="64" setup="0x006c" loop="0x0004" code-end="124">
+    <image words="62">
+      006c 0004 1001 c414 2021 3522 3c20 1002
+      4104 2021 3524 3c20 1002 410a c428 3c20
+      1003 4100 3028 1002 4e0e 1fff 3028 d428
+      1001 3510 3c10 1004 4000 1fff 301f d41c
+      c410 2032 3932 c462 2112 2263 d410 d462
+      c41a 2115 2021 3922 c454 c466 2151 2262
+      d454 d466 d41a 353a d43e 0100 3011 1001
+      d410 3018 d418 3010 d41e 0100
     </image>
     <symbols>
       <symbol name="enemyed_header" addr="0x0000"/>
       <symbol name="loop" addr="0x0004"/>
-      <symbol name="setup" addr="0x005a"/>
+      <symbol name="setup" addr="0x006c"/>
     </symbols>
   </program>
 </enemy>
