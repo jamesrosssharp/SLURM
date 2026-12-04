@@ -54,7 +54,8 @@ def terrain(img, t):
 
 def solid_mask(img, t):
 	"""Collision: tile t as a 4x4 grid of 4x4 pixel blocks, bit (by * 4 + bx)
-	set where at least half the block's pixels are solid. Sky and the cave
+	set where at least half the block's pixels are solid (unless the tile
+	set says otherwise: mask_overrides()). Sky and the cave
 	background are open, and so are the trees and bushes, which are only
 	decoration, and the ladders (the floor at the foot of a ladder is the
 	tile below it). Tiles past the end of the image are open."""
@@ -73,3 +74,15 @@ def solid_mask(img, t):
 			if n >= 8:
 				mask |= 1 << (by * 4 + bx)
 	return mask
+
+def mask_overrides(tsx):
+	"""Tiles whose solid blocks are set by hand (in tools/maped): each one's
+	int property "solid_mask" in the tile set (the .tsx), which is used in
+	place of solid_mask()'s. tile -> mask"""
+	import xml.etree.ElementTree as ET
+	out = {}
+	for t in ET.parse(tsx).getroot().findall("tile"):
+		for p in t.iter("property"):
+			if p.get("name") == "solid_mask":
+				out[int(t.get("id"))] = int(p.get("value", p.text or "0"), 0) & 0xffff
+	return out

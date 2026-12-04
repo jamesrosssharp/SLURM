@@ -108,11 +108,13 @@ bg = tmx2bg.split(w, h, firstgid, layers, tiles)
 
 #
 #	Collision: each tile is a 4x4 grid of 4x4 pixel blocks, solid where
-#	at least half the pixels are (tileclass.solid_mask).
+#	at least half the pixels are (tileclass.solid_mask), or as the tile set
+#	says, for tiles with a "solid_mask" (set in tools/maped).
 #
 
 LADDERS = tileclass.LADDERS
-tile_mask = [tileclass.solid_mask(tiles, t) for t in range(512)]
+mask_overrides = tileclass.mask_overrides(tsx)
+tile_mask = [mask_overrides.get(t, tileclass.solid_mask(tiles, t)) for t in range(512)]
 ladder_bits = [0] * 32
 for t in LADDERS:
 	ladder_bits[t // 16] |= 1 << (t % 16)

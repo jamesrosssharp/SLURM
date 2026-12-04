@@ -400,9 +400,10 @@ SPIKE_HEADROOM = 5	# rows of cave over a spike
 SPIKE_GAP = (12, 8)	# columns, rows: at least this far from another spike
 CHUNK, CHUNK_MAX = 16, 10	# gen-assets.py: the most objects in a 16 tiles square
 
-def place_spikes(ter, tile, img, objects, rnd):
+def place_spikes(ter, tile, img, overrides, objects, rnd):
 	"""Spikes for a level of terrain ter[y][x] and tiles tile[y][x], and its
-	objects: added to objects. A spike stands in two cells, on floor that
+	objects: added to objects (overrides: tileclass.mask_overrides()). A
+	spike stands in two cells, on floor that
 	is level right across them (in the collision blocks, 4 pixels square),
 	from half way down them to the bottom of the cells under them (the
 	game drops it from half way down), with 16 pixels clear over it."""
@@ -410,7 +411,7 @@ def place_spikes(ter, tile, img, objects, rnd):
 	def mask(x, y):
 		t = tile[y][x]
 		if t not in masks:
-			masks[t] = tileclass.solid_mask(img, t)
+			masks[t] = overrides.get(t, tileclass.solid_mask(img, t))
 		return masks[t]
 	def ladder(x, y):
 		return 0 <= y < H and 0 <= x < W and tile[y][x] in tileclass.LADDERS
@@ -480,7 +481,7 @@ def add_spikes(path, seed):
 	tile = [[g[y * w + x] - firstgid for x in range(w)] for y in range(h)]
 	ter = [[kind(t) for t in row] for row in tile]
 	objects = [o for o in tmx2bg.load_objects(path) if o[0] != "spike"]
-	n = place_spikes(ter, tile, img, objects, random.Random(seed + 1))
+	n = place_spikes(ter, tile, img, tileclass.mask_overrides(tsx), objects, random.Random(seed + 1))
 	# the objects as they were, less any spikes, then the new spikes
 	text = open(path).read()
 	text = re.sub(r' *<object [^>]*type="spike"[^>]*/>\n', "", text)
@@ -571,7 +572,8 @@ def main():
 	lv.objects.insert(0, ("john", x * 16, (lv.surface[x] - 3) * 16, 32, 48))	# his feet on the ground
 
 	out, misses = tile_level(lv, ex)
-	place_spikes(lv.ter, out, img, lv.objects, random.Random(args.seed + 1))
+	place_spikes(lv.ter, out, img, tileclass.mask_overrides(os.path.join(here, "tiles1.tsx")),
+		     lv.objects, random.Random(args.seed + 1))
 	write_tmx(os.path.join(here, args.o), out, lv.objects)
 	kinds = {}
 	for o in lv.objects:
