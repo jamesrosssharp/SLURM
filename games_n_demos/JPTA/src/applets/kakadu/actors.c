@@ -1,20 +1,35 @@
 /*
- * actors.c: the enemies and power ups (sprites/kakadu_sheet.xml), the score
+ * actors.c: the enemies, the power ups (sprites/kakadu_sheet.xml), the score
  * and John's hearts.
  *
- *   wombats    walk along a floor, turning at walls and edges
- *   radioactive wombats
- *              fly back and forth, and after John when he's near; over
- *              him, they drop poo, which lands as a mushroom cloud
- *   cockatoos  fly back and forth, bobbing
+ * The enemies are the XMLs in assets/enemies, made with tools/enemyed: a sprite
+ * and two C functions, setup() and loop(), compiled for slurm16 and run
+ * here in a virtual slurm16 (common/enemyvm, include/enemyvm.h), each enemy
+ * with its own RAM (struct enemyed, then its statics and stack). Each frame
+ * this does for each one what include/enemyed.h says: sets its inputs, runs
+ * its loop(), stops it at the level's solids, animates it, takes it away
+ * when its state is ENEMYED_GONE and fires its bullet (another enemy) when
+ * it's ENEMYED_SHOOT. They are:
+ *
+ *   wombats    walk along, turning at walls; drop poo when John is below
+ *   poo        falls, and lands as a mushroom cloud
+ *   cockatoos  fly back and forth, and at John when he's near
+ *
+ * Touching one costs John a heart. He hits one (ENEMYED_HIT, in its next
+ * loop) by landing on it (and bounces off), with his 10% GST ray, or by
+ * touching it while he has a star; what it does then is up to its script.
+ * One that goes (ENEMYED_GONE) in the loop it was hit in is beaten: 100
+ * points, 200 with a star.
+ *
+ * The power ups:
+ *
  *   coins      10 points
  *   hearts     a heart back (50 points if he has them all)
  *   stars      ten seconds when enemies can't hurt him and he beats them
  *              by touching them
  *
- * John beats an enemy by landing on it (and bounces off), or with his 10%
- * GST ray; otherwise it costs him a heart. With none left the level ends
- * (kakadu.c), and the loader starts it again.
+ * With no hearts left the level ends (kakadu.c), and the loader starts it
+ * again.
  *
  * Where they are is in the map (its 'actors' objects), and in flash
  * (gen-assets.py, level.h), in chunks of the map. Only the part of the map
@@ -22,13 +37,16 @@
  * read from flash and come (actors_window()), and those that have gone
  * out of it go, to come back to where they started when it comes back to
  * them. Those beaten or picked up are taken, a bit each, and don't come
- * back. Off the screen they sleep, and those that stand on a floor are
- * put there when they first come near it.
+ * back. Off the screen they sleep; power ups are put on the floor under
+ * them when they first come near it.
  */
 
 #include "jpta.h"
 #include "kakadu.h"
 #include "music.h"
+#include "enemyed.h"
+#include "enemyvm.h"
+#include "enemies.h"
 
 struct john john;
 unsigned short score;
@@ -36,42 +54,56 @@ short health;
 short hurt;
 short star;
 
-enum { A_NONE, A_FLYER, A_WOMBAT, A_BIRD, A_COIN, A_HEART, A_STAR, A_PUFF, A_SHOT, A_HIT, A_POO, A_BLAST };
-
-#define IS_ENEMY(t)	((t) == A_FLYER || (t) == A_WOMBAT || (t) == A_BIRD)
+/* The power ups' types are their spawns' (gen-assets.py) */
+enum { A_NONE, A_COIN, A_HEART, A_STAR, A_PUFF, A_SHOT, A_HIT };
 
 /*
- * Positions are 1/16 pixels: x is the middle; y is the feet for wombats,
- * the middle for everything else.
+ * The power ups, John's shots and the puffs. Positions are 1/16 pixels,
+ * their middle.
  */
 struct actor {
 	short type;
 	fx_t x, y;
-	short vx, vy;
-	short dir;		/* -1 left, 1 right */
+	short vx;
 	short t;		/* frames: animation, and waiting */
-	fx_t x0, x1, y0;	/* fliers: where they fly */
-	short placed;		/* on its floor yet (or a flier) */
+	short placed;		/* on its floor yet */
 	short spawn;		/* the spawn it came from, or -1 */
 };
 
 /*
- * Where things start (level.h), in the level's tiles: col, row. Walkers and
- * power ups drop from there to the floor below; fliers fly from col to
- * 'to'.
+ * An enemy: its scripts' RAM (struct enemyed first), and what the game
+ * keeps of it
+ */
+struct enemy {
+	const struct enemy_type* type;	/* 0: the slot is free */
+	short spawn;		/* the spawn it came from, or -1 (a bullet) */
+	short anim, fi, tick;	/* the animation showing, its frame, and frames it has shown */
+	unsigned short flags;	/* ENEMYED_ON_GROUND ... for its next loop */
+	unsigned short ticks;	/* loops since setup */
+	short hit;		/* John hit it: ENEMYED_HIT in its next loop */
+	uint16_t ram[ENEMY_RAM_WORDS];
+};
+
+#define ES(e)		((struct enemyed*)(e)->ram)
+
+/*
+ * Where things start (level.h), in pixels: a power up's middle (it drops
+ * to the floor), an enemy's feet. Types A_COIN ..., or ENEMY_SPAWN + its
+ * number in enemy_types.
  */
 struct spawn {
 	short type;
-	short col, row, to;
+	short x, y;
 };
 
-#define MAX_ACTORS	56	/* at once: those from the map, puffs, shots and poo */
+#define MAX_ACTORS	48	/* at once: power ups from the map, puffs and shots */
 
 #define WORD_ADDR(p)	((unsigned short)(p) >> 1)
 
 static unsigned short taken[(N_SPAWNS + 15) / 16];	/* a bit a spawn */
 static struct spawn near[3 * SPAWN_CHUNK_MAX];		/* a row of the window's chunks */
 static struct actor actors[MAX_ACTORS];
+static struct enemy enemies[ENEMY_SLOTS];
 
 /* Collision boxes, from the actor's x, y in pixels: left, top, right, bottom */
 struct box {
@@ -79,36 +111,19 @@ struct box {
 };
 
 static const struct box boxes[] = {
-	[A_FLYER]  = { -16, -16, 16, 14 },
-	[A_WOMBAT] = { -20, -26, 20, 0 },
-	[A_BIRD]   = { -12, -9, 12, 9 },
 	[A_COIN]   = { -7, -7, 7, 7 },
 	[A_HEART]  = { -7, -7, 7, 7 },
 	[A_STAR]   = { -9, -9, 9, 9 },
 	[A_SHOT]   = { -4, -4, 4, 4 },
-	[A_POO]    = { -4, -3, 4, 3 },
-	[A_BLAST]  = { -14, -24, 14, 0 },	/* from its feet */
 };
 
-#define GRAVITY		4
-#define MAX_FALL	64
-#define FLY_SPEED	10	/* radioactive wombats, 1/16 pixel a frame */
-#define NEAR		128	/* and they come after John from this close */
+#define GRAVITY		4	/* the enemies', 1/16 pixel a frame per frame */
 #define SHOT_SPEED	64
 #define SHOT_LIFE	45	/* frames */
 #define MAX_SHOTS	3
 #define STAR_TIME	600
 #define PUFF_TIME	(K_PUFF_FRAMES * 4)	/* frames a puff shows */
 #define HIT_TIME	(K_HIT_FRAMES * 2)	/* and a shot hitting something */
-#define BLAST_TIME	(K_BLAST_FRAMES * 4)	/* and a mushroom cloud */
-#define BLAST_HURTS	(5 * 4)			/* while it rises: its first 5 frames */
-#define POO_GAP		63	/* a radioactive wombat drops poo at most every 64 frames */
-#define POO_NEAR	24	/* when John is below it, this near across */
-
-static short abs16(short v)
-{
-	return v < 0 ? -v : v;
-}
 
 static struct actor* new_actor(short type, fx_t x, fx_t y)
 {
@@ -121,8 +136,7 @@ static struct actor* new_actor(short type, fx_t x, fx_t y)
 			a->x = x;
 			a->y = y;
 			a->placed = 1;
-			a->vx = a->vy = 0;
-			a->dir = 1;
+			a->vx = 0;
 			a->t = 0;
 			a->spawn = -1;
 			return a;
@@ -133,6 +147,12 @@ static struct actor* new_actor(short type, fx_t x, fx_t y)
 static void puff(fx_t x, fx_t y)
 {
 	new_actor(A_PUFF, x, y);
+}
+
+static void take(short spawn)
+{
+	if (spawn >= 0)
+		taken[spawn >> 4] |= 1 << (spawn & 15);	/* for good */
 }
 
 /* The floor under pixel x, y: the first solid row at or below y */
@@ -149,9 +169,85 @@ void actors_start(void)
 
 	for (i = 0; i < MAX_ACTORS; i++)
 		actors[i].type = A_NONE;
+	for (i = 0; i < ENEMY_SLOTS; i++)
+		enemies[i].type = 0;
 	score = 0;
 	health = MAX_HEALTH;
 	hurt = star = 0;
+}
+
+/*
+ * The enemies
+ */
+
+/* The kakadu.h frame an enemy is showing, and its eframe */
+static short enemy_kframe(const struct enemy* e)
+{
+	return e->type->anims[e->anim].first + e->fi;
+}
+
+#define EFRAME(k)	(&eframes[(k) - K_ENEMY])
+
+/* Its box, pixels, inclusive, for its frame of w x h */
+static void enemy_box(const struct enemyed* s, short w, short h, struct box* b)
+{
+	b->l = PX(s->x - (fx_t)w * 8);
+	b->r = b->l + w - 1;
+	b->b = PX(s->y) - 1;
+	b->t = b->b - h + 1;
+}
+
+/* Its script chose an animation: start it, if it's another */
+static void take_anim(struct enemy* e)
+{
+	short a = ES(e)->anim;
+
+	if (a >= 0 && a < 20 && a != e->anim)
+	{
+		e->anim = a;
+		e->fi = e->tick = 0;
+	}
+}
+
+static struct enemy* new_enemy(const struct enemy_type* t, short spawn)
+{
+	short i;
+
+	for (i = 0; i < ENEMY_SLOTS; i++)
+		if (!enemies[i].type)
+		{
+			struct enemy* e = &enemies[i];
+			e->type = t;
+			e->spawn = spawn;
+			e->anim = e->fi = e->tick = 0;
+			e->flags = e->ticks = 0;
+			e->hit = 0;
+			enemyvm_init(t->prog, e->ram);
+			return e;
+		}
+	return 0;
+}
+
+/* Run its setup, at x, y (1/16 pixels, its feet). 0 if it faulted (and
+ * it's gone) */
+static short enemy_setup(struct enemy* e, fx_t x, fx_t y)
+{
+	struct enemyed* s = ES(e);
+	const struct eframe* f = EFRAME(e->type->anims[0].first);
+
+	s->x = x;
+	s->y = y;
+	s->w = f->w;
+	s->h = f->h;
+	s->player_x = john.x + FX(JOHN_W / 2);
+	s->player_y = john.y + FX(JOHN_H / 2);
+	if (enemyvm_setup(e->type->prog, e->ram) != ENEMYVM_OK)
+	{
+		e->type = 0;
+		return 0;
+	}
+	take_anim(e);
+	return 1;
 }
 
 /* Is spawn n out now? */
@@ -162,26 +258,30 @@ static short out(short n)
 	for (i = 0; i < MAX_ACTORS; i++)
 		if (actors[i].type != A_NONE && actors[i].spawn == n)
 			return 1;
+	for (i = 0; i < ENEMY_SLOTS; i++)
+		if (enemies[i].type && enemies[i].spawn == n)
+			return 1;
 	return 0;
 }
 
 static void bring(const struct spawn* s, short n)
 {
-	struct actor* a = new_actor(s->type, FX(s->col * 16 + 8), FX(s->row * 16 + 8));
-
-	if (!a)
-		return;			/* no room: when the window next moves */
-	a->spawn = n;
-	if (s->type != A_BIRD && s->type != A_FLYER)
-		a->placed = 0;		/* dropped to its floor later */
+	if (s->type >= ENEMY_SPAWN)
+	{
+		struct enemy* e = new_enemy(&enemy_types[s->type - ENEMY_SPAWN], n);
+		if (e)			/* or no room: when the window next moves */
+			enemy_setup(e, FX(s->x), FX(s->y));
+	}
 	else
 	{
-		a->x0 = FX(s->col * 16);
-		a->x1 = FX(s->to * 16);
-		a->y0 = a->y;
-		a->vx = s->type == A_BIRD ? 16 : FLY_SPEED;
+		struct actor* a = new_actor(s->type, FX(s->x), FX(s->y));
+		if (a)
+		{
+			a->spawn = n;
+			a->placed = 0;		/* dropped to its floor later */
+			a->t = n * 7;		/* so they don't all move together */
+		}
 	}
-	a->t = n * 7;		/* so they don't all move together */
 }
 
 void actors_window(short col, short row)
@@ -200,6 +300,14 @@ void actors_window(short col, short row)
 		if (x < x0 || x >= x1 || y < y0 || y >= y1)
 			a->type = A_NONE;
 	}
+	for (i = 0; i < ENEMY_SLOTS; i++)
+	{
+		struct enemy* e = &enemies[i];
+		short x = PX(ES(e)->x), y = PX(ES(e)->y) - 1;
+
+		if (x < x0 || x >= x1 || y < y0 || y >= y1)
+			e->type = 0;
+	}
 	/* and those in it come, a row of its chunks at a time */
 	for (cr = row / SPAWN_CHUNK; cr <= (row + WIN_H - 1) / SPAWN_CHUNK; cr++)
 	{
@@ -215,8 +323,9 @@ void actors_window(short col, short row)
 		{
 			const struct spawn* s = &near[i];
 			short k = idx[0] + i;
+			short x = s->x, y = s->type >= ENEMY_SPAWN ? s->y - 1 : s->y;
 
-			if (s->col < col || s->col >= col + WIN_W || s->row < row || s->row >= row + WIN_H)
+			if (x < x0 || x >= x1 || y < y0 || y >= y1)
 				continue;
 			if (((taken[k >> 4] >> (k & 15)) & 1) || out(k))
 				continue;
@@ -226,115 +335,162 @@ void actors_window(short col, short row)
 }
 
 /*
- * Movement
+ * Stopping an enemy at the level's solids, as enemyed.h says: it moved
+ * from ox, oy to where it is now: across, then down, a pixel at a time,
+ * as far as the first solid in the way; the speed that took it into one is
+ * zeroed. Solids it is in already don't stop it: a pixel of the edge
+ * it moves into only stops it if the one behind it, in its box, isn't
+ * solid (by the collision map's 4 x 4 blocks). w x h is its frame's size.
  */
 
-static void walk_wombat(struct actor* a)
+/* Does a new solid start on column c (rows a to b), or with 'across' 0
+ * on row c (columns a to b), with 'back' the column or row behind it? */
+static short new_solid(short c, short back, short a, short b, short across)
 {
-	short x = PX(a->x), y = PX(a->y);
-	short front = x + a->dir * 22;
+	short i;
 
-	/* falling, if there's nothing under it: a pixel at a time, to land */
-	if (!solid(x - 10, y, x + 10, y))
+	for (i = a & ~3; i <= b; i += 4)
 	{
-		short to;
-		a->vy += GRAVITY;
-		if (a->vy > MAX_FALL)
-			a->vy = MAX_FALL;
-		to = PX(a->y + a->vy);
-		while (y < to && !solid(x - 10, y, x + 10, y))
-			y++;
-		if (solid(x - 10, y, x + 10, y))
-		{
-			a->y = FX(y);
-			a->vy = 0;
-		}
-		else
-			a->y += a->vy;
-		if (PX(a->y) >= LEVEL_PX_H)
-			a->type = A_NONE;
-		return;
+		short j = i < a ? a : i;
+		if (across ? solid(c, j, c, j) && !solid(back, j, back, j)
+			   : solid(j, c, j, c) && !solid(j, back, j, back))
+			return 1;
 	}
-	/* turn at a wall, or at the edge of the floor */
-	if (solid(front, y - 24, front, y - 6) || !solid(front, y, front, y + 3))
-		a->dir = -a->dir;
-	else if (a->t & 1)
-		a->x += FX(a->dir);
+	return 0;
 }
 
-/* Up and down, about 10 pixels: a sine, a sixteenth of a turn a step */
-static const signed char bob[16] = { 0, 4, 7, 9, 10, 9, 7, 4, 0, -4, -7, -9, -10, -9, -7, -4 };
-
-/* Radioactive wombats: back and forth, bobbing, until John comes near;
- * then after him, but not through walls */
-static void fly_flyer(struct actor* a)
+static void push_out(struct enemyed* s, fx_t ox, fx_t oy, short w, short h)
 {
-	short x = PX(a->x), y = PX(a->y);
-	short jx = PX(john.x) + JOHN_W / 2, jy = PX(john.y) + JOHN_H / 2;
-	const struct box* b = &boxes[A_FLYER];
-	short dx = 0, dy = 0;
+	fx_t nx = s->x, ny = s->y;
+	struct box b;
+	short d, i, step, c;
 
-	if (abs16(jx - x) < NEAR && abs16(jy - y) < NEAR)
+	/* across, from where it was */
+	s->x = ox;
+	s->y = oy;
+	enemy_box(s, w, h, &b);
+	d = PX(nx - (fx_t)w * 8) - b.l;
+	s->x = nx;
+	if (d)
 	{
-		dx = jx < x - 4 ? -FLY_SPEED : jx > x + 4 ? FLY_SPEED : 0;
-		dy = jy < y - 4 ? -FLY_SPEED : jy > y + 4 ? FLY_SPEED : 0;
-		a->y0 = a->y;		/* bob from here when it gives up */
-		if (dx)
-			a->dir = dx > 0 ? 1 : -1;
+		step = d > 0 ? 1 : -1;
+		for (i = 0; i != d; i += step)
+		{
+			c = (step > 0 ? b.r : b.l) + i + step;
+			if (new_solid(c, c - step, b.t, b.b, 1))
+				break;
+		}
+		if (i != d)
+		{
+			s->x = ox + FX(i);
+			if (step > 0 ? s->vx > 0 : s->vx < 0)
+				s->vx = 0;
+		}
+	}
+
+	/* then down, from there */
+	enemy_box(s, w, h, &b);
+	d = PX(ny) - PX(oy);
+	s->y = ny;
+	if (d)
+	{
+		step = d > 0 ? 1 : -1;
+		for (i = 0; i != d; i += step)
+		{
+			c = (step > 0 ? b.b : b.t) + i + step;
+			if (new_solid(c, c - step, b.l, b.r, 0))
+				break;
+		}
+		if (i != d)
+		{
+			s->y = oy + FX(i);
+			if (step > 0 ? s->vy > 0 : s->vy < 0)
+				s->vy = 0;
+		}
+	}
+}
+
+/* The flags for what its box touches, a pixel away */
+static unsigned short touching_flags(const struct box* b)
+{
+	unsigned short f = 0;
+
+	if (solid(b->l, b->b + 1, b->r, b->b + 1))
+		f |= ENEMYED_ON_GROUND;
+	if (solid(b->l, b->t - 1, b->r, b->t - 1))
+		f |= ENEMYED_CEILING;
+	if (solid(b->l - 1, b->t, b->l - 1, b->b))
+		f |= ENEMYED_WALL_LEFT;
+	if (solid(b->r + 1, b->t, b->r + 1, b->b))
+		f |= ENEMYED_WALL_RIGHT;
+	return f;
+}
+
+/* A frame of its animation shows for its ticks + 1 frames; changing
+ * s->anim starts the new one at its first frame, and the script may choose
+ * the frame itself (s->frame) */
+static void animate(struct enemy* e)
+{
+	short f = ES(e)->frame, prev = e->anim;
+	const struct eanim* a;
+	short n;
+
+	take_anim(e);
+	if (e->anim != prev)
+		return;
+	a = &e->type->anims[e->anim];
+	n = a->n;
+	if (f != e->fi)
+	{
+		f %= n;
+		e->fi = f < 0 ? f + n : f;
+		e->tick = 0;
+		return;
+	}
+	if (++e->tick > EFRAME(a->first + e->fi)->ticks)
+	{
+		short next = e->fi + 1;
+		e->tick = 0;
+		if (a->loop_end >= 0 && e->fi == a->loop_end)
+			next = a->loop_start;
+		e->fi = next % n;
+	}
+}
+
+/* e fires its bullet: a new enemy, centred on the gun of the frame it's
+ * showing (or that frame's middle), with its vx, vy and vars */
+static void fire(struct enemy* e)
+{
+	const struct enemyvm_prog* bp = e->type->prog->bullet;
+	const struct enemyed* s = ES(e);
+	const struct eframe* f = EFRAME(enemy_kframe(e));
+	struct enemy* b;
+	struct enemyed* bs;
+	fx_t gx, gy;
+	short i;
+
+	for (i = 0; i < N_ENEMY_TYPES && enemy_types[i].prog != bp; i++)
+		;
+	if (i == N_ENEMY_TYPES || !(b = new_enemy(&enemy_types[i], -1)))
+		return;
+	bs = ES(b);
+	gx = s->x - (fx_t)f->w * 8;		/* the frame's top left */
+	gy = s->y - FX(f->h);
+	if (f->gun_x || f->gun_y)
+	{
+		gx += FX(f->gun_x + 2);
+		gy += FX(f->gun_y) + 8;
 	}
 	else
 	{
-		if (a->x <= a->x0)
-			a->vx = FLY_SPEED;
-		if (a->x >= a->x1)
-			a->vx = -FLY_SPEED;
-		dx = a->vx;
-		dy = (short)(a->y0 + FX(bob[(a->t >> 3) & 15]) / 2 - a->y);
-		a->dir = dx > 0 ? 1 : -1;
+		gx = s->x;
+		gy += (fx_t)f->h * 8;
 	}
-	/* each way only if it doesn't fly into the level */
-	if (dx && !solid(PX(a->x + dx) + b->l, y + b->t, PX(a->x + dx) + b->r, y + b->b))
-		a->x += dx;
-	else if (dx && !(abs16(jx - x) < NEAR))
-		a->vx = -a->vx;
-	x = PX(a->x);
-	if (dy && !solid(x + b->l, PX(a->y + dy) + b->t, x + b->r, PX(a->y + dy) + b->b))
-		a->y += dy;
-
-	/* over John: poo, from its back end */
-	if (!(a->t & POO_GAP) && abs16(jx - x) < POO_NEAR && jy > y)
-		new_actor(A_POO, a->x - FX(a->dir * 16), a->y + FX(8));
-}
-
-/* Poo falls, and lands as a mushroom cloud, standing on the floor */
-static void fall_poo(struct actor* a)
-{
-	short x = PX(a->x), y;
-
-	a->vy += GRAVITY;
-	if (a->vy > MAX_FALL)
-		a->vy = MAX_FALL;
-	a->y += a->vy;
-	y = PX(a->y);
-	if (y >= LEVEL_PX_H)
-		a->type = A_NONE;
-	else if (solid(x - 2, y + 3, x + 2, y + 3))
-	{
-		a->type = A_BLAST;
-		a->y = FX(floor_below(x, y - 3));
-		a->t = 0;
-	}
-}
-
-static void fly_bird(struct actor* a)
-{
-	a->x += a->vx;
-	if (a->x <= a->x0)
-		a->vx = 16;
-	if (a->x >= a->x1)
-		a->vx = -16;
-	a->dir = a->vx > 0 ? 1 : -1;
-	a->y = a->y0 + FX(bob[(a->t >> 2) & 15]);
+	bs->vx = s->vx;
+	bs->vy = s->vy;
+	for (i = 0; i < 8; i++)
+		bs->vars[i] = s->vars[i];
+	enemy_setup(b, gx, gy + (fx_t)EFRAME(b->type->anims[0].first)->h * 8);
 }
 
 /*
@@ -350,24 +506,22 @@ static void john_box(struct box* b)
 	b->b = y + HB_B - 1;
 }
 
-static short touching(const struct box* j, const struct actor* a)
+static short overlap(const struct box* a, const struct box* b)
 {
-	const struct box* r = &boxes[a->type];
-	short x = PX(a->x), y = PX(a->y);
-	return j->r >= x + r->l && j->l <= x + r->r && j->b >= y + r->t && j->t <= y + r->b;
+	return a->r >= b->l && a->l <= b->r && a->b >= b->t && a->t <= b->b;
 }
 
-static void beaten(struct actor* a, short points)
+/* What of an enemy shows, pixels: its frame as drawn */
+static void enemy_shape(const struct enemy* e, struct box* b)
 {
-	const struct box* r = &boxes[a->type];
-	puff(a->x, a->y + FX((r->t + r->b) / 2));
-	if (a->spawn >= 0)
-		taken[a->spawn >> 4] |= 1 << (a->spawn & 15);	/* for good */
-	a->type = A_NONE;
-	score += points;
+	const struct kframe* k = &kframes[enemy_kframe(e)];
+	b->l = PX(ES(e)->x) + k->x;
+	b->t = PX(ES(e)->y) + k->y;
+	b->r = b->l + k->w - 1;
+	b->b = b->t + k->h - 1;
 }
 
-static void hurt_john(const struct actor* a)
+static void hurt_john(fx_t x)
 {
 	short jx = PX(john.x) + JOHN_W / 2;
 
@@ -375,32 +529,52 @@ static void hurt_john(const struct actor* a)
 	hurt = HURT_TIME;
 	john.climbing = 0;
 	john.vy = -48;
-	john.vx = jx < PX(a->x) ? -48 : 48;	/* knocked away */
+	john.vx = jx < PX(x) ? -48 : 48;	/* knocked away */
+}
+
+static void enemy_meets_john(struct enemy* e)
+{
+	struct box j, b;
+
+	john_box(&j);
+	enemy_shape(e, &b);
+	if (!overlap(&j, &b))
+		return;
+	if (star)
+		e->hit = 1;
+	else if (john.vy > 0 && j.b <= b.t + 10)
+	{
+		/* landed on it */
+		e->hit = 1;
+		john.vy = -80;
+	}
+	else if (!hurt)
+		hurt_john(ES(e)->x);
+}
+
+static void beaten(struct actor* a, short points)
+{
+	puff(a->x, a->y);
+	take(a->spawn);
+	a->type = A_NONE;
+	score += points;
 }
 
 static void meet_john(struct actor* a)
 {
-	struct box j;
+	const struct box* r = &boxes[a->type];
+	short x = PX(a->x), y = PX(a->y);
+	struct box j, b;
 
 	john_box(&j);
-	if (!touching(&j, a))
+	b.l = x + r->l;
+	b.r = x + r->r;
+	b.t = y + r->t;
+	b.b = y + r->b;
+	if (!overlap(&j, &b))
 		return;
 	switch (a->type)
 	{
-	case A_FLYER:
-	case A_WOMBAT:
-	case A_BIRD:
-		if (star)
-			beaten(a, 200);
-		else if (john.vy > 0 && j.b <= PX(a->y) + boxes[a->type].t + 10)
-		{
-			/* landed on it */
-			beaten(a, 100);
-			john.vy = -80;
-		}
-		else if (!hurt)
-			hurt_john(a);
-		break;
 	case A_COIN:
 		beaten(a, 10);
 		break;
@@ -417,16 +591,64 @@ static void meet_john(struct actor* a)
 		star = STAR_TIME;
 		beaten(a, 50);
 		break;
-	case A_POO:
-		if (star)
-			a->type = A_NONE;
-		else if (!hurt)
-			hurt_john(a);
-		break;
-	case A_BLAST:
-		if (!star && !hurt && a->t < BLAST_HURTS)
-			hurt_john(a);
-		break;
+	}
+}
+
+/*
+ * An enemy's frame
+ */
+
+static void enemy_step(struct enemy* e)
+{
+	struct enemyed* s = ES(e);
+	const struct eanim* a = &e->type->anims[e->anim];
+	const struct eframe* f = EFRAME(a->first + e->fi);
+	short w = f->w, h = f->h, was_hit = e->hit;
+	fx_t ox = s->x, oy = s->y;
+	struct box b;
+
+	/* its inputs */
+	s->frame = e->fi;
+	s->flags = e->flags | (e->hit ? ENEMYED_HIT : 0) | (e->fi == a->n - 1 ? ENEMYED_ANIM_END : 0);
+	s->ticks = e->ticks;
+	s->player_x = john.x + FX(JOHN_W / 2);
+	s->player_y = john.y + FX(JOHN_H / 2);
+	s->w = w;
+	s->h = h;
+	e->hit = 0;
+
+	if (enemyvm_loop(e->type->prog, e->ram, GRAVITY) != ENEMYVM_OK)
+	{
+		e->type = 0;		/* it faulted: it's gone */
+		return;
+	}
+
+	push_out(s, ox, oy, w, h);
+	enemy_box(s, w, h, &b);
+	e->flags = touching_flags(&b);
+	animate(e);
+	e->ticks++;
+
+	if (s->state == ENEMYED_GONE)
+	{
+		if (was_hit)
+		{
+			/* beaten */
+			struct box sh;
+			enemy_shape(e, &sh);
+			puff(FX(sh.l + sh.r) / 2, FX(sh.t + sh.b) / 2);
+			score += star ? 200 : 100;
+		}
+		take(e->spawn);
+		e->type = 0;
+	}
+	else if (b.t >= LEVEL_PX_H)
+		e->type = 0;		/* fell out of the level: back where it started, later */
+	else
+	{
+		if (s->state == ENEMYED_SHOOT && e->type->prog->bullet)
+			fire(e);
+		enemy_meets_john(e);
 	}
 }
 
@@ -446,15 +668,13 @@ void actors_shoot(short x, short y, short dir)
 		return;
 	a = new_actor(A_SHOT, FX(x), FX(y));
 	if (a)
-	{
 		a->vx = dir * SHOT_SPEED;
-		a->dir = dir;
-	}
 }
 
 static void move_shot(struct actor* s)
 {
 	short i, x, y;
+	struct box sb;
 
 	s->x += s->vx;
 	x = PX(s->x);
@@ -465,16 +685,21 @@ static void move_shot(struct actor* s)
 		s->t = 0;
 		return;
 	}
-	for (i = 0; i < MAX_ACTORS; i++)
+	sb.l = x - 4;
+	sb.r = x + 4;
+	sb.t = y - 4;
+	sb.b = y + 4;
+	for (i = 0; i < ENEMY_SLOTS; i++)
 	{
-		struct actor* e = &actors[i];
-		const struct box* b = &boxes[e->type];
-		short ex = PX(e->x), ey = PX(e->y);
-		if (!IS_ENEMY(e->type))
+		struct enemy* e = &enemies[i];
+		struct box b;
+
+		if (!e->type)
 			continue;
-		if (x + 4 >= ex + b->l && x - 4 <= ex + b->r && y + 4 >= ey + b->t && y - 4 <= ey + b->b)
+		enemy_shape(e, &b);
+		if (overlap(&sb, &b))
 		{
-			beaten(e, 100);
+			e->hit = 1;
 			s->type = A_HIT;
 			s->t = 0;
 			return;
@@ -485,23 +710,21 @@ static void move_shot(struct actor* s)
 /* Near enough the screen to move: on it, give or take half a sprite */
 #define AWAKE_MARGIN	32
 
-static short awake(const struct actor* a, short cam_x, short cam_y)
+static short awake(short x, short y, short cam_x, short cam_y)
 {
-	short x = PX(a->x) - cam_x, y = PX(a->y) - cam_y;
+	x -= cam_x;
+	y -= cam_y;
 	return x >= -AWAKE_MARGIN && x < SCREEN_W + AWAKE_MARGIN &&
 	       y >= -AWAKE_MARGIN - 16 && y < SCREEN_H + AWAKE_MARGIN + 16;
 }
 
 /* Down from its spawn point to the floor under it, now that the map there
- * is in memory */
+ * is in memory: power ups float over the floor */
 static void place(struct actor* a)
 {
 	short x = PX(a->x);
-	short y = floor_below(x, PX(a->y));
 
-	if (a->type >= A_COIN)
-		y -= 14;		/* power ups float over the floor */
-	a->y = FX(y);
+	a->y = FX(floor_below(x, PX(a->y)) - 14);
 	a->placed = 1;
 }
 
@@ -513,6 +736,21 @@ short actors_update(short cam_x, short cam_y)
 		hurt--;
 	if (star)
 		star--;
+
+	/* the enemies near the screen; bullets fired come in free slots, and
+	 * may move this frame too */
+	for (i = 0; i < ENEMY_SLOTS; i++)
+	{
+		struct enemy* e = &enemies[i];
+		struct box b;
+
+		if (!e->type)
+			continue;
+		enemy_shape(e, &b);
+		if (awake((b.l + b.r) >> 1, (b.t + b.b) >> 1, cam_x, cam_y))
+			enemy_step(e);
+	}
+
 	for (i = 0; i < MAX_ACTORS; i++)
 	{
 		struct actor* a = &actors[i];
@@ -526,21 +764,12 @@ short actors_update(short cam_x, short cam_y)
 			if (!a->placed && PX(a->x) - cam_x >= -AWAKE_MARGIN &&
 			    PX(a->x) - cam_x < SCREEN_W + AWAKE_MARGIN)
 				place(a);
-			if (!a->placed || !awake(a, cam_x, cam_y))
+			if (!a->placed || !awake(PX(a->x), PX(a->y), cam_x, cam_y))
 				continue;
 		}
 		a->t++;
 		switch (a->type)
 		{
-		case A_FLYER:
-			fly_flyer(a);
-			break;
-		case A_WOMBAT:
-			walk_wombat(a);
-			break;
-		case A_BIRD:
-			fly_bird(a);
-			break;
 		case A_PUFF:
 			if (a->t >= PUFF_TIME)
 				a->type = A_NONE;
@@ -552,19 +781,8 @@ short actors_update(short cam_x, short cam_y)
 			if (a->t >= HIT_TIME)
 				a->type = A_NONE;
 			continue;
-		case A_POO:
-			fall_poo(a);
-			break;
-		case A_BLAST:
-			if (a->t >= BLAST_TIME)
-			{
-				a->type = A_NONE;
-				continue;
-			}
-			break;
 		}
-		if (a->type != A_NONE)
-			meet_john(a);
+		meet_john(a);
 	}
 	return health > 0;
 }
@@ -575,54 +793,50 @@ short actors_update(short cam_x, short cam_y)
 
 static short frame_of(const struct actor* a)
 {
-	short right = a->dir > 0;
-
 	switch (a->type)
 	{
-	case A_FLYER:
-		return (right ? K_FLYER_R : K_FLYER_L) + (a->t >> 3) % K_FLYER_R_FRAMES;
 	case A_SHOT:
 		return K_SHOT + (a->t >> 1) % K_SHOT_FRAMES;
 	case A_HIT:
 		return K_HIT + (a->t >> 1);
-	case A_WOMBAT:
-		return (right ? K_WOMBAT_R : K_WOMBAT_L) + (a->t >> 4) % K_WOMBAT_R_FRAMES;
-	case A_BIRD:
-		return (right ? K_BIRD_R : K_BIRD_L) + (a->t / 6) % K_BIRD_R_FRAMES;
 	case A_COIN:
 		return K_COIN + (a->t / 4) % K_COIN_FRAMES;
 	case A_HEART:
 		return K_HEART + (a->t / 6) % K_HEART_FRAMES;
 	case A_STAR:
 		return K_STAR + (a->t / 6) % K_STAR_FRAMES;
-	case A_POO:
-		return K_POO + (a->t >> 2) % K_POO_FRAMES;
-	case A_BLAST:
-		return K_BLAST + (a->t >> 2);
 	default:
 		return K_PUFF + (a->t >> 2);
 	}
+}
+
+/* Frame f with its anchor at level pixel x, y, if it's on the screen */
+static void draw(short f, short x, short y, short cam_x, short cam_y)
+{
+	const struct kframe* k = &kframes[f];
+
+	x -= cam_x;
+	y -= cam_y;
+	if (x + k->x + k->w <= -24 || x + k->x >= SCREEN_W || y + k->y + k->h <= 0 || y + k->y >= SCREEN_H)
+		return;
+	sprite_frame(f, x, y, PAL_KAKADU);
 }
 
 void actors_draw(short cam_x, short cam_y)
 {
 	short i;
 
+	for (i = 0; i < ENEMY_SLOTS; i++)
+	{
+		const struct enemy* e = &enemies[i];
+		if (e->type)
+			draw(enemy_kframe(e), PX(ES(e)->x), PX(ES(e)->y), cam_x, cam_y);
+	}
 	for (i = 0; i < MAX_ACTORS; i++)
 	{
 		const struct actor* a = &actors[i];
-		short f, x, y;
-		const struct kframe* k;
-
-		if (a->type == A_NONE || !a->placed)
-			continue;
-		f = frame_of(a);
-		k = &kframes[f];
-		x = PX(a->x) - cam_x;		/* the anchor: wombats' and clouds' feet */
-		y = PX(a->y) - cam_y;
-		if (x + k->x + k->w <= -24 || x + k->x >= SCREEN_W || y + k->y + k->h <= 0 || y + k->y >= SCREEN_H)
-			continue;
-		sprite_frame(f, x, y, PAL_KAKADU);
+		if (a->type != A_NONE && a->placed)
+			draw(frame_of(a), PX(a->x), PX(a->y), cam_x, cam_y);
 	}
 }
 

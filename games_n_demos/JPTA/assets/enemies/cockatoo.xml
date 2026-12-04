@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An enemy made with tools/enemyed: its sprite, its scripts, and the
+     scripts compiled for the virtual slurm16 (include/enemyvm.h). -->
+<enemy name="cockatoo">
+  <sprite name="cockatoo" file="../sprites/cockatoo.xml"/>
+  <source stack="64">
+    <shared><![CDATA[/* Anything both functions use: #defines, constants, helpers.
+ * struct enemyed and the ENEMYED_ names are in include/enemyed.h. */
+
+#define SPEED	8	/* 1/16 pixels a frame */
+]]></shared>
+    <setup><![CDATA[/* Once, when the enemy appears: s->x and s->y are where. */
+void setup(struct enemyed* s)
+{
+	s->vx = SPEED;
+	s->health = 1;
+	s->anim = ENEMYED_WALK + ENEMYED_RIGHT;
+}
+]]></setup>
+    <loop><![CDATA[/* Every frame. Walk, turning at walls; fall when there's no floor. */
+void loop(struct enemyed* s, uint16_t gravity)
+{
+	
+	int32_t a = s->x - s->player_x;
+	int32_t b = s->y - s->player_y;
+	
+	uint64_t d = (a*a + b*b) >> 8;
+	
+	//enemyed_trace(d & 0xffff);
+	
+	if (d < 10000)
+	{
+		if (a < 0) s->vx = 2*SPEED;
+		else if (a > 0) s->vx = -2*SPEED;
+		
+		if (b < 0) s->vy = 2*SPEED;
+		else if (b > 0) s->vy = -2*SPEED;
+				
+	}
+	else 
+	{
+		s->vy = 0;
+		if (s->flags & ENEMYED_WALL_LEFT)
+			s->vx = SPEED;
+		else if (s->flags & ENEMYED_WALL_RIGHT)
+			s->vx = -SPEED;
+		else if (s->vx == 0)
+			s->vx = SPEED;
+	}
+		
+	
+	if (s->flags & ENEMYED_HIT)
+		s->state = ENEMYED_GONE;
+
+	s->x += s->vx;
+	s->y += s->vy;
+	s->anim = ENEMYED_WALK + (s->vx < 0 ? ENEMYED_LEFT : ENEMYED_RIGHT);
+}
+]]></loop>
+  </source>
+  <program arch="slurm16" struct="0x8000" struct-size="52" ram="116" bss="0" stack="64" setup="0x014a" loop="0x0004" code-end="346">
+    <image words="173">
+      014a 0004 33de ddfc ddaa ddb8 ddc6 1001
+      c488 c410 1001 c49a c4b2 dd14 2318 ddb2
+      24b9 2031 283b 20c1 2ecc 21c3 21c3 1001
+      c42c c464 1001 c47e c456 2036 dd20 2332
+      20a5 24a7 2023 282a 20f3 2eff 21f2 21f2
+      2811 2833 2131 22fc 3011 1002 3cf7 30c1
+      1006 4d06 30c0 10ff 3c3f 1007 4d00 3010
+      1002 3cf7 cd34 1007 400c 201c 3511 3c10
+      100a 4100 3cb0 100d 4804 2783 cdb2 279b
+      2698 1fff 3010 3c90 100d 410a 100d 4e0c
+      3010 d41a 1001 c414 2021 3522 3c20 100c
+      410a 3514 3c10 cdb2 1010 4104 c418 3c10
+      1010 410a 3018 1010 4e08 3018 d418 cdb2
+      1010 4e0a 1001 3010 cdb2 d418 1fff 3caf
+      100f 490a cd10 2716 2775 2671 3c70 1010
+      400a 1fff 3010 100f 4e0e 1001 3010 d41a
+      1010 4e0a 1fff 3018 d418 1001 a414 1001
+      3510 3c10 1011 400e 1fff 301f d41c c41a
+      2021 3922 2161 2252 c418 2021 3922 2131
+      22b2 d4b2 d430 d456 d464 352a d42e cdfc
+      cdaa cdb8 cdc6 31de 0100 3011 1001 d410
+      3018 d418 3010 d41e 0100
+    </image>
+    <symbols>
+      <symbol name="enemyed_header" addr="0x0000"/>
+      <symbol name="loop" addr="0x0004"/>
+      <symbol name="setup" addr="0x014a"/>
+    </symbols>
+  </program>
+</enemy>

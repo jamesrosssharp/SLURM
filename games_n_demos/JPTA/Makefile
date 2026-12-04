@@ -10,7 +10,9 @@
 #   build/<applet>/<applet>.elf, .bin
 #
 # Each applet is the sources in its folder, with screen.c and header.asm
-# (src/applets) and the clang runtime routines it uses.
+# (src/applets) and the clang runtime routines it uses. The Kakadu level
+# also has common/enemyvm, to run its enemies' scripts (assets/enemies,
+# made with tools/enemyed).
 
 GAMES_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))..
 include $(GAMES_DIR)/../common/clang.mk
@@ -19,7 +21,7 @@ NAME      = jpta
 BUILD_DIR = build
 TARGET    = $(BUILD_DIR)/$(NAME).bin
 BUNDLE    = assets/bundle.bin
-ASSET_H   = assets/level.h assets/john.h assets/kakadu.h assets/title.h assets/song.h assets/crawl.h assets/ranger.h assets/gameover.h
+ASSET_H   = assets/level.h assets/john.h assets/kakadu.h assets/enemies.h assets/title.h assets/song.h assets/crawl.h assets/ranger.h assets/gameover.h
 
 # In the order of their slots: APPLET_CRAWL, ... in src/applet.h
 APPLETS = crawl title kakadu ranger gameover
@@ -96,9 +98,19 @@ $(BUILD_DIR)/applets/%.ld: $(EXPORTS) src/applets/applet.ld
 	mkdir -p $(dir $@)
 	cat $^ > $@
 
-# An applet's objects: its folder's sources
+ENEMYVM_C = $(GAMES_DIR)/../common/enemyvm/enemyvm.c
+
+# Small rather than fast: the Kakadu applet is nearly full
+$(BUILD_DIR)/applets/kakadu/enemyvm.o: $(ENEMYVM_C) $(GAMES_DIR)/../include/enemyvm.h $(GAMES_DIR)/../include/enemyed.h
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -Os -c -o $@ $<
+
+EXTRA_OBJ_kakadu = $(BUILD_DIR)/applets/kakadu/enemyvm.o
+
+# An applet's objects: its folder's sources, and any others it has
 applet_obj = $(patsubst src/applets/%.c,$(BUILD_DIR)/applets/%.o,$(wildcard src/applets/$(1)/*.c)) \
-             $(patsubst src/applets/%.asm,$(BUILD_DIR)/applets/%.asmo,$(wildcard src/applets/$(1)/*.asm))
+             $(patsubst src/applets/%.asm,$(BUILD_DIR)/applets/%.asmo,$(wildcard src/applets/$(1)/*.asm)) \
+             $(EXTRA_OBJ_$(1))
 
 define applet_rules
 $(BUILD_DIR)/applets/$(1).elf: $(APPLET_COMMON) $(call applet_obj,$(1)) $(BUILD_DIR)/applets/$(1).ld
@@ -134,9 +146,9 @@ $(TARGET): $(RES_BIN) $(BUNDLE) $(APPLET_BINS) $(APPLET_FLASH_H)
 	@grep "ram offset" $(BUILD_DIR)/link.log
 	@for a in $(APPLETS); do echo "$$a: $$(grep 'applet offset' $(BUILD_DIR)/applets/$$a.log)"; done
 
-ASSETS_SRC = assets/level1.tmx assets/tiles1.tsx assets/tiles1.png assets/sprites/john_right_walk_still_sheet.xml assets/sprites/john_right_jump_duck_turn_sheet.xml assets/sprites/john.xml assets/sprites/kakadu_sheet.xml assets/sprites/wombat.xml assets/sprites/poo.xml assets/sprites/cockatoo.xml assets/sprites/coin.xml assets/sprites/numbers.xml assets/sprites/health-up.xml assets/sprites/star.xml assets/sprites/bullet2.xml assets/sprites/title_sheet.xml assets/sprites/chain.xml assets/sprites/JohnBoxer.xml assets/sprites/PeteBoxer.xml assets/sprites/title.spr assets/sprites/FRUIT.PCX assets/INTRO.IT assets/JPTE_1.IT assets/Font.png assets/ranger.png assets/gameover.png
+ASSETS_SRC = assets/level1.tmx assets/tiles1.tsx assets/tiles1.png assets/sprites/john_right_walk_still_sheet.xml assets/sprites/john_right_jump_duck_turn_sheet.xml assets/sprites/john.xml assets/sprites/kakadu_sheet.xml assets/sprites/wombat.xml assets/sprites/poo.xml assets/sprites/cockatoo.xml assets/sprites/coin.xml assets/sprites/numbers.xml assets/sprites/health-up.xml assets/sprites/star.xml assets/sprites/bullet2.xml assets/sprites/title_sheet.xml assets/sprites/chain.xml assets/sprites/JohnBoxer.xml assets/sprites/PeteBoxer.xml assets/sprites/title.spr assets/sprites/FRUIT.PCX $(wildcard assets/enemies/*.xml) assets/INTRO.IT assets/JPTE_1.IT assets/Font.png assets/ranger.png assets/gameover.png
 
-$(BUNDLE) $(ASSET_H): $(ASSETS_SRC) assets/gen-assets.py assets/tmx2bg.py assets/tileclass.py assets/it2stream.py ../../tools/spriter/sheet.py ../../tools/spriter/sprfile.py
+$(BUNDLE) $(ASSET_H): $(ASSETS_SRC) assets/gen-assets.py assets/tmx2bg.py assets/tileclass.py assets/it2stream.py ../../tools/spriter/sheet.py ../../tools/spriter/sprfile.py ../../tools/enemyed/enemyxml.py
 	cd assets; python3 gen-assets.py
 
 clean:

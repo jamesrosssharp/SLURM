@@ -25,8 +25,9 @@
 #
 #	The enemies and power ups, and where John starts, are objects in an
 #	object layer, 'actors' (gen-assets.py): their type is what they are
-#	(john, coin, heart, star, wombat, flyer, bird). A flyer or a bird flies
-#	back and forth across its object's width.
+#	(john, coin, heart, star, or an enemy: the name of one of enemies/*.xml,
+#	which the game runs, here wombat or cockatoo). An enemy's feet are at
+#	the bottom of its object.
 #
 #	Open the result in Tiled to change it.
 #
@@ -370,24 +371,20 @@ def populate(lv, rooms):
 		elif roll < 0.12:
 			lv.obj("star", rnd.randint(r.x0 + 1, r.x1 - 1), row)
 		if w >= 12 and rnd.random() < 0.55:
-			wx = rnd.randint(r.x0 + 4, r.x1 - 4)
-			if not (r.bump and r.bump[0] - 2 <= wx <= r.bump[1] + 2):
-				lv.obj("wombat", wx, row)
+			rnd.randint(r.x0 + 4, r.x1 - 4)	# was a wombat on the floor: drawn still, so a seed gives the same map
 		if r.floor - r.top >= 6 and w >= 12 and rnd.random() < 0.3:
-			lv.obj("flyer", r.x0 + 1, r.top + 1, w - 2)
+			lv.obj("wombat", r.x0 + 1, r.top + 1, w - 2)
 		elif r.floor - r.top >= 5 and w >= 12 and rnd.random() < 0.15:
-			lv.obj("bird", r.x0 + 1, r.top + 1, w - 2)
-	# the surface: coins, wombats, and things flying over it
+			lv.obj("cockatoo", r.x0 + 1, r.top + 1, w - 2)
+	# the surface: coins, and things flying over it
 	for x in range(8, W - 8, 8):
 		roll = rnd.random()
 		s = lv.surface[x]
 		if roll < 0.3:
 			lv.obj("coin", x, s - 1)
-		elif roll < 0.4 and lv.surface[x - 3:x + 4].count(s) == 7:
-			lv.obj("wombat", x, s - 1)
 	for x in range(20, W - 40, 40):
 		if rnd.random() < 0.5:
-			lv.obj("bird" if rnd.random() < 0.5 else "flyer", x, rnd.randint(4, 8), rnd.randint(10, 24))
+			lv.obj("cockatoo" if rnd.random() < 0.5 else "wombat", x, rnd.randint(4, 8), rnd.randint(10, 24))
 
 #
 #	Tiling

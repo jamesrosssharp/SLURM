@@ -42,9 +42,32 @@ join up as the artist drew them. Open it in Tiled to change it, or make
 another (`python3 genmap.py --seed N`, from `assets`).
 
 The enemies and power ups, and where John starts, are objects in its
-`actors` layer, their type one of `john`, `coin`, `heart`, `star`,
-`wombat`, `flyer` or `bird`; a flyer or a bird flies back and forth across
-its object's width. At most ten can be in any 16x16 tiles of the map.
+`actors` layer, their type one of `john`, `coin`, `heart`, `star`, or the
+name of an enemy in `assets/enemies` (`wombat`, `cockatoo`); an enemy's
+feet are at the bottom middle of its object. At most ten can be in any
+16x16 tiles of the map.
+
+The enemies
+-----------
+
+Each enemy is an XML in `assets/enemies`, made with `tools/enemyed`: a
+sprite and two C functions, `setup()` and `loop()`, compiled for slurm16.
+`gen-assets.py` puts their compiled scripts in `assets/enemies.h` (as
+`enemyxml.py --header` does), with their sprites' animations, whose frames
+come from `assets/sprites/kakadu_sheet.xml` (an animation that isn't in the
+sheet shows the walk; facing left is facing right mirrored, unless the
+sprite's left frames are the right ones as they are). The level runs them
+in a virtual slurm16 (`common/enemyvm`) as `include/enemyed.h` says, as
+`tools/enemyed` and `tools/maped` do: the wombat walks and drops `poo.xml`
+(its bullet) on John, the cockatoo flies at him. To change one, edit it in
+enemyed, Compile -> XML, and `make`. A new enemy needs its sprite in the
+sheet, and objects of its name in the map; at most 8 enemies and bullets
+are out at once.
+
+John hits an enemy (`ENEMYED_HIT` in its next loop) by landing on it, with
+his ray, or by touching it with a star; one that goes (`ENEMYED_GONE`) in
+the loop it was hit in is beaten, for 100 points. Touching one costs him a
+heart.
 
 `make` builds them all into `build/jpta.bin`, with the applets in flash after
 the asset bundle. Run it in the emulator (from the `slurmemu-ng` directory):
