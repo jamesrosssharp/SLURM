@@ -11,7 +11,9 @@
 #	                John's and Pete's frames, 5 bpp     left in flash, loaded
 #	                                                    by DMA when needed
 #	                the enemies, power ups and digits   loaded by DMA at the
-#	                (sprites/kakadu_sheet.xml), 5 bpp   start to KAKADU_RAM
+#	                (sprites/kakadu_sheet.xml), 5 bpp   start to KAKADU_RAM,
+#	                                                    and any that don't
+#	                                                    fit to KAKADU_VRAM
 #	                the two background maps (see        loaded by DMA, 32
 #	                tmx2bg.py), one byte a tile         columns at a time,
 #	                                                    as the view moves
@@ -45,7 +47,9 @@
 #	The bottom 64 rows of the second tile set (tiles 448-511) are left free
 #	for John: the program copies the frame on show there by DMA. The
 #	enemy and power up frames go in the top half of the program's memory
-#	(words 0x4000-0x7fff), which the program doesn't use.
+#	(words 0x4000-0x7fff), which the program doesn't use, and those that
+#	don't fit there in the video memory between the last tile of the tile
+#	set and John's (KAKADU_VRAM).
 #
 
 import os
@@ -88,40 +92,27 @@ w, h, firstgid, tsx, layers = tmx2bg.load_map("level1.tmx")
 if w < WINDOW_W or w % 2:
 	tmx2bg.fail("the map must be an even number of tiles wide, and at least %d, not %d" % (WINDOW_W, w))
 tiles = tmx2bg.tileset_image(tsx)
+N_TILES = tiles.height // 16 * 16		# the tile set's tiles, a whole row of 16 at a time
+if N_TILES > FIRST_SPRITE_TILE:
+	tmx2bg.fail("the tile set has %d tiles: tiles %d and up are kept for John's sprite"
+		    % (N_TILES, FIRST_SPRITE_TILE))
 for name, gids in layers:
 	for i, gid in enumerate(gids):
-		if gid and gid - firstgid >= FIRST_SPRITE_TILE:
-			tmx2bg.fail("layer '%s' x=%d y=%d: tiles %d and up are kept for John's sprite"
-				    % (name, i % w, i // w, FIRST_SPRITE_TILE))
+		if gid and gid - firstgid >= N_TILES:
+			tmx2bg.fail("layer '%s' x=%d y=%d: tile %d is past the end of the tile set"
+				    % (name, i % w, i // w, gid - firstgid))
+# Video memory from the end of the tile set to John's: free for the enemy
+# frames that don't fit in KAKADU_RAM
+KAKADU_VRAM = TILESET1 + max(N_TILES - 256, 0) * 64
 bg = tmx2bg.split(w, h, firstgid, layers, tiles)
 
 #
 #	Collision: each tile is a 4x4 grid of 4x4 pixel blocks, solid where
-#	at least half the pixels are. Sky and the cave background are open; so
-#	are the trees and bushes, which are only decoration, and the ladders
-#	(the floor at the foot of a ladder is the tile below it).
+#	at least half the pixels are (tileclass.solid_mask).
 #
 
-OPEN, LADDERS = tileclass.OPEN, tileclass.LADDERS
-
-pal = tiles.getpalette()
-def colour(i):
-	return pal[3 * i], pal[3 * i + 1], pal[3 * i + 2]
-def is_open(i):
-	return tileclass.is_open(colour(i))	# sky, or dark: the cave
-
-tpx = tiles.load()
-tile_mask = []
-for t in range(512):
-	mask = 0
-	if t not in OPEN and (t // 16) * 16 < tiles.height:
-		for by in range(4):
-			for bx in range(4):
-				n = sum(1 for y in range(4) for x in range(4)
-					if not is_open(tpx[(t % 16) * 16 + bx * 4 + x, (t // 16) * 16 + by * 4 + y]))
-				if n >= 8:
-					mask |= 1 << (by * 4 + bx)
-	tile_mask.append(mask)
+LADDERS = tileclass.LADDERS
+tile_mask = [tileclass.solid_mask(tiles, t) for t in range(512)]
 ladder_bits = [0] * 32
 for t in LADDERS:
 	ladder_bits[t // 16] |= 1 << (t % 16)
@@ -252,6 +243,7 @@ for name, sprite, paths, ph, anims in PLAYERS:
 
 KAKADU_RAM = 0x4000		# word address
 KAKADU_ROWS = 256		# the most that fits, to 0x7fff
+KAKADU_VROWS = (SPRITE_RAM - KAKADU_VRAM) // 64	# and from KAKADU_VRAM to John's
 KAKADU_SHEET = "sprites/kakadu_sheet.xml"
 
 ksh = load_sheet(KAKADU_SHEET)
@@ -267,6 +259,7 @@ KANIMS = [
 	("HIT", "bullet2", "die right", None, 0, "mid"),
 	("HUD_HEART", "health-up", "walk right", (0,), 0, "corner"),
 	("DIGIT", "numbers", "walk right", None, 0, "corner"),
+	("SPIKE", "spike1", "walk right", None, 0, "feet"),
 ]
 
 def kanim(sprite, anim, which):
@@ -299,6 +292,35 @@ for name, sprite, anim, which, mirror, anchor in KANIMS:
 		for i, (f, x, y) in enumerate(fs):
 			kframes.append(("%s%s%d" % (name, side, i), f))
 			kxy[kframes[-1][0]] = (x - ax, y - ay)
+
+# An animation played as its sprite plays it: each of the sprite's frames
+# in turn, round its loop, each for its ticks + 1 frames (as spriter shows
+# it, and enemies are played). The sheet has each different frame once:
+# a frame is shown as the sheet's frame with the same pixels, or if the
+# sheet has none, as the frame before it.
+def anim_steps(sprite, anim):
+	ai = spritesheet.sf.ANIM_NAMES.index(anim)
+	src = [s_ for s_ in ksh.sources if os.path.splitext(os.path.basename(s_.path))[0] == sprite][0]
+	a = src.sprite.anims[ai]
+	if not a.loop_on or a.loop_start != 0 or a.loop_end != a.num_frames - 1:
+		tmx2bg.fail("%s: %s, %s should loop round all its frames" % (src.path, sprite, anim))
+	ps = sheet_placements(ksh, sprite, anim)
+	have = [bytes(src.frame(ai, p.frame).data) for p in ps]
+	steps = []
+	for i in range(a.num_frames):
+		f = src.frame(ai, i)
+		if bytes(f.data) in have:
+			k = have.index(bytes(f.data))
+		elif steps:
+			k = steps[-1][0]
+			print("%s: %s, %s frame %d isn't in %s: showing frame %d, the one before it"
+			      % (src.path, sprite, anim, i, KAKADU_SHEET, ps[k].frame))
+		else:
+			tmx2bg.fail("%s: %s, %s frame %d isn't in %s" % (src.path, sprite, anim, i, KAKADU_SHEET))
+		steps.append((k, f.ticks + 1))
+	return steps
+
+spike_steps = anim_steps("spike1", "walk right")
 
 #
 #	The enemies: the XMLs in enemies (and the bullets they fire), made with
@@ -390,30 +412,41 @@ for e in enemies:
 # word (3 pixels). Of a few orders to place them in, the one that takes
 # fewest rows. Frames the same as one before (an enemy's left frames that
 # are its right ones as they are) share its pixels.
+#
+# The sheet is in two parts: rows 0 to KAKADU_A_ROWS - 1 in KAKADU_RAM
+# (with the frames' table after them), the rest at KAKADU_VRAM. No frame
+# crosses from one to the other.
 SHEET_W = 192
 SHEET_COLS = SHEET_W // 3
-
-def skyline(order):
-	place, sky = {}, [0] * SHEET_COLS	# rows used, down each word column
-	for name, f in order:
-		ww, fh = (len(f[0]) + 2) // 3, len(f)
-		y, c = min((max(sky[c:c + ww]), c) for c in range(SHEET_COLS - ww + 1))
-		place[name] = (c * 3, y)
-		sky[c:c + ww] = [y + fh] * ww
-	return max(sky), place
 
 kfirst = {}			# pixels -> the first frame with them
 for name, f in kframes:
 	kfirst.setdefault(tuple(map(tuple, f)), name)
 kunique = [(name, f) for name, f in kframes if kfirst[tuple(map(tuple, f))] == name]
+KTABLE_WORDS = 5 * len(kframes)		# struct kframe
+KAKADU_A_ROWS = (KAKADU_ROWS * 64 - KTABLE_WORDS) // 64
+
+def skyline(order):
+	place, sky = {}, [0] * SHEET_COLS	# rows used, down each word column
+	def top(c, ww, fh):
+		y = max(sky[c:c + ww])
+		return KAKADU_A_ROWS if y < KAKADU_A_ROWS < y + fh else y
+	for name, f in order:
+		ww, fh = (len(f[0]) + 2) // 3, len(f)
+		y, c = min((top(c, ww, fh), c) for c in range(SHEET_COLS - ww + 1))
+		place[name] = (c * 3, y)
+		sky[c:c + ww] = [y + fh] * ww
+	return max(sky), place
+
 krows, kplace = min(skyline(sorted(kunique, key=key)) for key in (
 	lambda nf: (-len(nf[1]), -len(nf[1][0])),		# tallest
 	lambda nf: (-len(nf[1][0]), -len(nf[1])),		# widest
 	lambda nf: -len(nf[1]) * len(nf[1][0]),			# biggest
 	lambda nf: -max(len(nf[1]), len(nf[1][0])),		# longest side
 ))
-if krows > KAKADU_ROWS:
-	tmx2bg.fail("the enemy frames need %d rows, more than %d" % (krows, KAKADU_ROWS))
+if krows > KAKADU_A_ROWS + KAKADU_VROWS:
+	tmx2bg.fail("the enemy frames need %d rows, more than the %d in KAKADU_RAM and the %d at KAKADU_VRAM"
+		    % (krows, KAKADU_A_ROWS, KAKADU_VROWS))
 for name, f in kframes:
 	kplace[name] = kplace[kfirst[tuple(map(tuple, f))]]
 ksheet = [[0] * SHEET_W for _ in range(krows)]
@@ -421,20 +454,41 @@ for name, f in kunique:
 	x0, y0 = kplace[name]
 	for y, row in enumerate(f):
 		ksheet[y0 + y][x0:x0 + len(row)] = row
-kak_data = []
-for row in ksheet:
-	for x in range(0, SHEET_W, 3):
-		kak_data.append(row[x] | row[x + 1] << 5 | row[x + 2] << 10)
+def pack_sheet_rows(rows):
+	out = []
+	for row in rows:
+		for x in range(0, SHEET_W, 3):
+			out.append(row[x] | row[x + 1] << 5 | row[x + 2] << 10)
+	return out
+kak_data = pack_sheet_rows(ksheet[:KAKADU_A_ROWS])
+kakv_data = pack_sheet_rows(ksheet[KAKADU_A_ROWS:])
+
+def kframe_addr(name):
+	x0, y0 = kplace[name]
+	if y0 < KAKADU_A_ROWS:
+		return KAKADU_RAM + y0 * 64 + x0 // 3
+	return KAKADU_VRAM + (y0 - KAKADU_A_ROWS) * 64 + x0 // 3
 
 # The frames' table (struct kframe, kakadu.h) goes after them: copied with
 # them, so it takes none of the program's memory, which is full (its stack
 # grows down into its data)
 ktable = KAKADU_RAM + len(kak_data)
 for name, f in kframes:
-	x0, y0 = kplace[name]
-	kak_data += [KAKADU_RAM + y0 * 64 + x0 // 3, len(f[0]), len(f)] + [v & 0xffff for v in kxy[name]]
+	kak_data += [kframe_addr(name), len(f[0]), len(f)] + [v & 0xffff for v in kxy[name]]
 if KAKADU_RAM + len(kak_data) > 0x8000:
 	tmx2bg.fail("the enemy frames and their table reach 0x%04x, past 0x7fff" % (KAKADU_RAM + len(kak_data)))
+
+# Each frame as the sprites will read it, from the two parts
+def kword(a):
+	if KAKADU_RAM <= a < ktable:
+		return kak_data[a - KAKADU_RAM]
+	return kakv_data[a - KAKADU_VRAM]
+for name, f in kframes:
+	a = kframe_addr(name)
+	for y, row in enumerate(f):
+		for x, p in enumerate(row):
+			if (kword(a + y * 64 + x // 3) >> (5 * (x % 3))) & 31 != p:
+				tmx2bg.fail("%s: packed wrong at %d, %d" % (name, x, y))
 
 #
 #	The title screen, from the sprite sheet sprites/title_sheet.xml (made
@@ -938,6 +992,9 @@ for pl in players:
 kak_offset = len(bundle)
 for v in kak_data:
 	bundle += bytes((v & 0xff, v >> 8))
+kakv_offset = len(bundle)
+for v in kakv_data:
+	bundle += bytes((v & 0xff, v >> 8))
 map_offset = len(bundle)
 bundle += bg[0] + bg[1]
 
@@ -947,10 +1004,11 @@ bundle += bg[0] + bg[1]
 # after the last, the number of them all); then them, three words each:
 # type, and x, y in pixels. A power up's type is as actors.c's enum
 # (A_COIN = 1 ...), and its x, y the middle of its object's top left
-# tile (it drops to the floor); an enemy's is ENEMY_SPAWN + its number in
+# tile (it drops to the floor); a spike's the same, but across the
+# middle of its object (two tiles wide); an enemy's is ENEMY_SPAWN + its number in
 # enemy_types (enemies.h), its object's type the enemy's name, and its x,
 # y the middle of its object's bottom (its feet).
-POWER_UPS = ["coin", "heart", "star"]
+POWER_UPS = ["coin", "heart", "star", "spike"]
 SPAWN_CHUNK = 16
 SPAWN_CHUNK_MAX = 10		# the most in a chunk: the program reads a row of chunks at a time
 WIN_H = 24			# rows of the map the program has in memory (kakadu.c)
@@ -965,7 +1023,8 @@ for kind, ox, oy, ow, oh in tmx2bg.load_objects("level1.tmx"):
 		john_start = (int(ox), int(oy + oh))
 		continue
 	if kind in POWER_UPS:
-		x, y, kind = col * 16 + 8, row * 16 + 8, POWER_UPS.index(kind) + 1
+		x = int(ox + ow / 2) if kind == "spike" else col * 16 + 8
+		x, y, kind = x, row * 16 + 8, POWER_UPS.index(kind) + 1
 	elif kind in ENEMY_NAMES:
 		x, y, kind = int(ox + ow / 2), int(oy + max(oh, 1)), ENEMY_SPAWN + ENEMY_NAMES.index(kind)
 		col, row = x // 16, (y - 1) // 16
@@ -1059,9 +1118,9 @@ with open("level.h", "w") as f:
 	f.write("#define LEVEL_MAP_WORDS\t%d\n\n" % (w * h // 2))
 	f.write("/* The tile set, as the boot loader copied it to TILESET0 and TILESET1:\n")
 	f.write(" * copy it again from TILES_FLASH0 and TILES_FLASH1, TILES_WORDS0 and\n")
-	f.write(" * TILES_WORDS1 words (to the last tile before John's, SPRITE_RAM) */\n")
+	f.write(" * TILES_WORDS1 words (to the end of the tile set: after it, KAKADU_VRAM) */\n")
 	f.write("#define TILES_FLASH0\t0x%xUL\n#define TILES_WORDS0\t%d\n" % (flash_word(0), 256 * 64))
-	f.write("#define TILES_FLASH1\t0x%xUL\n#define TILES_WORDS1\t%d\n\n" % (flash_word(256 * 256 // 2), (FIRST_SPRITE_TILE - 256) * 64))
+	f.write("#define TILES_FLASH1\t0x%xUL\n#define TILES_WORDS1\t%d\n\n" % (flash_word(256 * 256 // 2), KAKADU_VRAM - TILESET1))
 	f.write("/* Where John starts: the left of his sprite, and his feet (pixels) */\n")
 	f.write("#define JOHN_START_X\t%d\n#define JOHN_START_FEET\t%d\n\n" % john_start)
 	f.write("/* The enemies and power ups (struct spawn, actors.c), N_SPAWNS of them, in\n")
@@ -1127,10 +1186,16 @@ with open("john.h", "w") as f:
 with open("kakadu.h", "w") as f:
 	f.write("/* kakadu.h: generated from %s by gen-assets.py, do not edit */\n\n" % KAKADU_SHEET)
 	f.write("/* The frames, at 5 bpp in rows 64 words apart: copy KAKADU_WORDS words\n")
-	f.write(" * from flash at KAKADU_FLASH to KAKADU_RAM (word addresses) */\n")
+	f.write(" * from flash at KAKADU_FLASH to KAKADU_RAM (word addresses), and those\n")
+	f.write(" * that don't fit there, KAKADU_VWORDS words from KAKADU_VFLASH to\n")
+	f.write(" * KAKADU_VRAM, in video memory after the tiles (after the level's tiles\n")
+	f.write(" * are copied there: TILES_WORDS1 stops at it) */\n")
 	f.write("#define KAKADU_FLASH\t0x%xUL\n" % flash_word(kak_offset))
 	f.write("#define KAKADU_RAM\t0x%04x\n" % KAKADU_RAM)
-	f.write("#define KAKADU_WORDS\t%d\n\n" % len(kak_data))
+	f.write("#define KAKADU_WORDS\t%d\n" % len(kak_data))
+	f.write("#define KAKADU_VFLASH\t0x%xUL\n" % flash_word(kakv_offset))
+	f.write("#define KAKADU_VRAM\t0x%04x\n" % KAKADU_VRAM)
+	f.write("#define KAKADU_VWORDS\t%d\t/* of %d */\n\n" % (len(kakv_data), KAKADU_VROWS * 64))
 	f.write("struct kframe {\n\tunsigned short addr;\t/* word address of the top left corner */\n")
 	f.write("\tshort w, h;\t\t/* pixels */\n")
 	f.write("\tshort x, y;\t\t/* the top left corner from the animation's anchor */\n};\n\n")
@@ -1143,13 +1208,18 @@ with open("kakadu.h", "w") as f:
 		f.write("#define K_%s\t%d\n#define K_%s_FRAMES\t%d\n" % (name, first, name, n))
 		f.write("#define K_%s_W\t%d\n#define K_%s_H\t%d\n" % (name, bw, name, bh))
 	f.write("#define K_ENEMY\t%d\n" % K_ENEMY)
+	f.write("\n/* The spike's animation, as its sprite plays it: K_SPIKE_STEPS steps, each\n")
+	f.write(" * a frame (from K_SPIKE) and the frames it shows for; K_SPIKE_PERIOD frames\n")
+	f.write(" * round them all */\n")
+	f.write("#define K_SPIKE_STEPS\t%d\n#define K_SPIKE_PERIOD\t%d\n" % (len(spike_steps), sum(n for _, n in spike_steps)))
+	f.write("static const unsigned char spike_steps[K_SPIKE_STEPS][2] = {\n\t%s\n};\n\n"
+		% ", ".join("{ %d, %d }" % st for st in spike_steps))
 	f.write("#define K_FRAMES\t%d\n\n" % len(kframes))
 	f.write("/* The frames' table, K_FRAMES of them, comes in KAKADU_RAM with the frames\n")
 	f.write(" * (it is in none of the program's memory):\n")
 	for name, fr in kframes:
-		x0, y0 = kplace[name]
 		f.write(" *\t{ 0x%04x, %2d, %2d, %3d, %3d }\t%s\n"
-			% ((KAKADU_RAM + y0 * 64 + x0 // 3, len(fr[0]), len(fr)) + kxy[name] + (name,)))
+			% ((kframe_addr(name), len(fr[0]), len(fr)) + kxy[name] + (name,)))
 	f.write(" */\n")
 	f.write("#define KAKADU_TABLE\t0x%04x\t/* word address */\n" % ktable)
 	f.write("#define kframes\t((const struct kframe*)(KAKADU_TABLE * 2U))\n\n")

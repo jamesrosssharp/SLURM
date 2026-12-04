@@ -13,11 +13,11 @@ def gids(*ranges):
 	return {g - 1 for g in out}
 
 # Trees and bushes: only decoration, open
-DECOR = gids(1, 2, 17, 18, 109, 110, 125, 126, 134, 135, 150, 151, 205, 206, 221, 222,
-	     (385, 392), (401, 406), (417, 448))
+DECOR = gids(1, 2, 14, 15, 86, 87, 98, 99, 107, 108, 118, 119, 150, 151, 160, 161,
+	     (263, 269), (278, 281), (289, 318))
 
 # Ladders, two tiles wide (the left one even): open, John climbs them
-LADDERS = gids((291, 298), 303, 304, (307, 314), 319, 320, (397, 400), (413, 416))
+LADDERS = gids((207, 216), (219, 226), (274, 277), (286, 288))
 
 # Open to walk through: the floor at the foot of a ladder is the tile below it
 OPEN = DECOR | LADDERS
@@ -51,3 +51,25 @@ def terrain(img, t):
 			i = px[(t % 16) * 16 + x, (t // 16) * 16 + y]
 			n[pixel_kind(pal[3 * i:3 * i + 3])] += 1
 	return max(n, key=n.get)
+
+def solid_mask(img, t):
+	"""Collision: tile t as a 4x4 grid of 4x4 pixel blocks, bit (by * 4 + bx)
+	set where at least half the block's pixels are solid. Sky and the cave
+	background are open, and so are the trees and bushes, which are only
+	decoration, and the ladders (the floor at the foot of a ladder is the
+	tile below it). Tiles past the end of the image are open."""
+	if t in OPEN or (t // 16) * 16 >= img.height:
+		return 0
+	pal = img.getpalette()
+	px = img.load()
+	mask = 0
+	for by in range(4):
+		for bx in range(4):
+			n = 0
+			for y in range(4):
+				for x in range(4):
+					i = px[(t % 16) * 16 + bx * 4 + x, (t // 16) * 16 + by * 4 + y]
+					n += not is_open(pal[3 * i:3 * i + 3])
+			if n >= 8:
+				mask |= 1 << (by * 4 + bx)
+	return mask

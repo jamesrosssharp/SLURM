@@ -11,8 +11,9 @@
  *	0x0200 - 0x17ff	the resident program, and its stack at the top
  *	0x1800 - 0x72ff	the applet: code, data and bss (APPLET_BASE)
  *	0x7300 - 0x7fff	the music's buffers (the resident program's)
- *	0x8000 - 0xffff	KAKADU_RAM: the enemies' frames, or the crawl's or
- *			the title's pictures
+ *	0x8000 - 0xffff	KAKADU_RAM: the enemies' frames (and in video memory
+ *			at KAKADU_VRAM, those that don't fit), or the crawl's
+ *			or the title's pictures
  *
  * An applet starts with a header (src/applets/header.asm): the address of
  * its applet_main(). The loader calls that with an argument, and it returns

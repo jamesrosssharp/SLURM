@@ -28,6 +28,9 @@
  *   stars      ten seconds when enemies can't hurt him and he beats them
  *              by touching them
  *
+ * And the spikes, on the floors of the caves: touching their points costs
+ * him a heart (not while he has a star). They stay.
+ *
  * With no hearts left the level ends (kakadu.c), and the loader starts it
  * again.
  *
@@ -55,11 +58,11 @@ short hurt;
 short star;
 
 /* The power ups' types are their spawns' (gen-assets.py) */
-enum { A_NONE, A_COIN, A_HEART, A_STAR, A_PUFF, A_SHOT, A_HIT };
+enum { A_NONE, A_COIN, A_HEART, A_STAR, A_SPIKE, A_PUFF, A_SHOT, A_HIT };
 
 /*
- * The power ups, John's shots and the puffs. Positions are 1/16 pixels,
- * their middle.
+ * The power ups, the spikes, John's shots and the puffs. Positions are 1/16
+ * pixels, their middle (a spike's: the middle of its bottom, on the floor).
  */
 struct actor {
 	short type;
@@ -114,6 +117,7 @@ static const struct box boxes[] = {
 	[A_COIN]   = { -7, -7, 7, 7 },
 	[A_HEART]  = { -7, -7, 7, 7 },
 	[A_STAR]   = { -9, -9, 9, 9 },
+	[A_SPIKE]  = { -13, -14, 13, -1 },	/* its points */
 	[A_SHOT]   = { -4, -4, 4, 4 },
 };
 
@@ -591,6 +595,10 @@ static void meet_john(struct actor* a)
 		star = STAR_TIME;
 		beaten(a, 50);
 		break;
+	case A_SPIKE:
+		if (!star && !hurt)
+			hurt_john(a->x);
+		break;
 	}
 }
 
@@ -719,12 +727,13 @@ static short awake(short x, short y, short cam_x, short cam_y)
 }
 
 /* Down from its spawn point to the floor under it, now that the map there
- * is in memory: power ups float over the floor */
+ * is in memory: power ups float over the floor, spikes stand on it */
 static void place(struct actor* a)
 {
 	short x = PX(a->x);
+	short y = floor_below(x, PX(a->y));
 
-	a->y = FX(floor_below(x, PX(a->y)) - 14);
+	a->y = FX(a->type == A_SPIKE ? y : y - 14);
 	a->placed = 1;
 }
 
@@ -805,6 +814,14 @@ static short frame_of(const struct actor* a)
 		return K_HEART + (a->t / 6) % K_HEART_FRAMES;
 	case A_STAR:
 		return K_STAR + (a->t / 6) % K_STAR_FRAMES;
+	case A_SPIKE:
+	{
+		short t = a->t % K_SPIKE_PERIOD, i = 0;
+
+		while (t >= spike_steps[i][1])
+			t -= spike_steps[i++][1];
+		return K_SPIKE + spike_steps[i][0];
+	}
 	default:
 		return K_PUFF + (a->t >> 2);
 	}

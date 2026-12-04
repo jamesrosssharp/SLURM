@@ -3,6 +3,10 @@
 #	genmap.py: make level1.tmx, a level 1024x256 tiles, for JPTA.
 #
 #	    python3 genmap.py [--seed N] [--example example.tmx] [-o level1.tmx]
+#	    python3 genmap.py --add-spikes level1.tmx [--seed N]
+#
+#	The second puts spikes in an existing level's caves, as the first does
+#	(those it has are taken away first), keeping the rest of it.
 #
 #	The level is laid out first as terrain, a cell at a time: sky, cave or
 #	dirt (tileclass.py), with ladders, trees and floating islands on top.
@@ -25,9 +29,10 @@
 #
 #	The enemies and power ups, and where John starts, are objects in an
 #	object layer, 'actors' (gen-assets.py): their type is what they are
-#	(john, coin, heart, star, or an enemy: the name of one of enemies/*.xml,
-#	which the game runs, here wombat or cockatoo). An enemy's feet are at
-#	the bottom of its object.
+#	(john, coin, heart, star, spike, or an enemy: the name of one of
+#	enemies/*.xml, which the game runs, here wombat or cockatoo). An enemy's
+#	feet are at the bottom of its object; a spike's object is the two cells
+#	over the floor it stands on.
 #
 #	Open the result in Tiled to change it.
 #
@@ -53,9 +58,9 @@ ROOM_W = 32				# columns a room's cell
 FLOOR_IN_BAND = 14			# a room's floor (its dirt row): this far into its band
 
 # Gids of the pieces of a ladder (left, right), from the example
-LADDER_TOP_SURFACE = [(297, 298), (313, 314)]	# coming up through the grass
-LADDER_MIDDLE = [(291, 292), (307, 308)]	# alternately
-LADDER_BOTTOM = [(295, 296), (311, 312)]	# the last over the floor
+LADDER_TOP_SURFACE = [(213, 214), (225, 226)]	# coming up through the grass
+LADDER_MIDDLE = [(207, 208), (219, 220)]	# alternately
+LADDER_BOTTOM = [(211, 212), (223, 224)]	# the last over the floor
 
 #
 #	Learning the example's tiling
@@ -387,6 +392,109 @@ def populate(lv, rooms):
 			lv.obj("cockatoo" if rnd.random() < 0.5 else "wombat", x, rnd.randint(4, 8), rnd.randint(10, 24))
 
 #
+#	Spikes: on the caves' floors, where there's room to jump over them
+#
+
+SPIKES = 120
+SPIKE_HEADROOM = 5	# rows of cave over a spike
+SPIKE_GAP = (12, 8)	# columns, rows: at least this far from another spike
+CHUNK, CHUNK_MAX = 16, 10	# gen-assets.py: the most objects in a 16 tiles square
+
+def place_spikes(ter, tile, img, objects, rnd):
+	"""Spikes for a level of terrain ter[y][x] and tiles tile[y][x], and its
+	objects: added to objects. A spike stands in two cells, on floor that
+	is level right across them (in the collision blocks, 4 pixels square),
+	from half way down them to the bottom of the cells under them (the
+	game drops it from half way down), with 16 pixels clear over it."""
+	masks = {}
+	def mask(x, y):
+		t = tile[y][x]
+		if t not in masks:
+			masks[t] = tileclass.solid_mask(img, t)
+		return masks[t]
+	def ladder(x, y):
+		return 0 <= y < H and 0 <= x < W and tile[y][x] in tileclass.LADDERS
+	def block(x, y, r, bx):
+		"""block row r (from the top of cell y, 4 a cell), column bx of cell x"""
+		return mask(x, y + r // 4) >> ((r % 4) * 4 + bx) & 1
+	def level_floor(x, y):
+		tops = {next((r for r in range(8) if block(x + d, y, r, bx)), None) for d in (0, 1) for bx in range(4)}
+		if len(tops) != 1:
+			return False
+		f = tops.pop()
+		return f is not None and 2 <= f <= 7 and \
+		       not any(block(x + d, y, r, bx) for d in (0, 1) for bx in range(4) for r in range(f - 4, f))
+	def cave(x, y):
+		return 0 <= y < H and 0 <= x < W and ter[y][x] == CAVE and not ladder(x, y)
+	near = set()		# cells with an object, and around them
+	chunk = {}
+	for kind, x, y, w, h in objects:
+		c0, r0 = int(x) // 16, int(y) // 16
+		c1, r1 = (int(x + w) - 1) // 16, (int(y + max(h, 1)) - 1) // 16
+		for r in range(r0 - 2, r1 + 1):
+			for c in range(c0 - 2, c1 + 3):
+				near.add((c, r))
+		if kind in ("coin", "heart", "star", "spike"):
+			cc, rr = c0, r0
+		else:
+			cc, rr = int(x + w / 2) // 16, (int(y + max(h, 1)) - 1) // 16
+		chunk[(cc // CHUNK, rr // CHUNK)] = chunk.get((cc // CHUNK, rr // CHUNK), 0) + 1
+	spots = []
+	for y in range(BAND_TOP, H - 1):
+		for x in range(1, W - 2):
+			if all(cave(x + d, y - k) for d in (0, 1) for k in range(SPIKE_HEADROOM + 1)) and \
+			   all(ter[y + 1][x + d] == DIRT for d in (0, 1)) and level_floor(x, y) and \
+			   not any(ladder(x + d, y - k) for d in range(-2, 4) for k in range(-1, 8)) and \
+			   not any((x + d, y) in near for d in (0, 1)):
+				spots.append((x, y))
+	rnd.shuffle(spots)
+	placed = []
+	for x, y in spots:
+		if len(placed) == SPIKES:
+			break
+		if any(abs(x - px) < SPIKE_GAP[0] and abs(y - py) < SPIKE_GAP[1] for px, py in placed):
+			continue
+		key = (x // CHUNK, y // CHUNK)
+		if chunk.get(key, 0) >= CHUNK_MAX:
+			continue
+		chunk[key] = chunk.get(key, 0) + 1
+		placed.append((x, y))
+		objects.append(("spike", x * 16, y * 16, 32, 16))
+	return len(placed)
+
+def add_spikes(path, seed):
+	"""Spikes in an existing level: its terrain from its tiles"""
+	from PIL import Image
+	import re
+	here = os.path.dirname(os.path.abspath(path))
+	w, h, firstgid, tsx, layers = tmx2bg.load_map(path)
+	if (w, h) != (W, H):
+		sys.exit("genmap: %s is %dx%d, not %dx%d" % (path, w, h, W, H))
+	img = Image.open(os.path.join(here, "tiles1.png"))
+	g = layers[0][1]
+	kinds = {}
+	def kind(t):
+		if t not in kinds:
+			kinds[t] = tileclass.terrain(img, t) or CAVE
+		return kinds[t]
+	tile = [[g[y * w + x] - firstgid for x in range(w)] for y in range(h)]
+	ter = [[kind(t) for t in row] for row in tile]
+	objects = [o for o in tmx2bg.load_objects(path) if o[0] != "spike"]
+	n = place_spikes(ter, tile, img, objects, random.Random(seed + 1))
+	# the objects as they were, less any spikes, then the new spikes
+	text = open(path).read()
+	text = re.sub(r' *<object [^>]*type="spike"[^>]*/>\n', "", text)
+	nextid = int(re.search(r'nextobjectid="(\d+)"', text).group(1))
+	spikes = [o for o in objects if o[0] == "spike"]
+	body = "".join('  <object id="%d" type="spike" x="%d" y="%d" width="%d" height="%d"/>\n'
+		       % (nextid + i, x, y, ow, oh) for i, (k, x, y, ow, oh) in enumerate(spikes))
+	end = text.index(" </objectgroup>")
+	text = text[:end] + body + text[end:]
+	text = re.sub(r'nextobjectid="\d+"', 'nextobjectid="%d"' % (nextid + len(spikes)), text, count=1)
+	open(path, "w").write(text)
+	print("%s: %d spikes" % (path, n))
+
+#
 #	Tiling
 #
 
@@ -440,7 +548,11 @@ def main():
 	ap.add_argument("--seed", type=int, default=1999)
 	ap.add_argument("--example", default="example.tmx")
 	ap.add_argument("-o", default="level1.tmx")
+	ap.add_argument("--add-spikes", metavar="TMX", help="put spikes in an existing level's caves")
 	args = ap.parse_args()
+	if args.add_spikes:
+		add_spikes(args.add_spikes, args.seed)
+		return
 
 	here = os.path.dirname(os.path.abspath(__file__))
 	from PIL import Image
@@ -459,6 +571,7 @@ def main():
 	lv.objects.insert(0, ("john", x * 16, (lv.surface[x] - 3) * 16, 32, 48))	# his feet on the ground
 
 	out, misses = tile_level(lv, ex)
+	place_spikes(lv.ter, out, img, lv.objects, random.Random(args.seed + 1))
 	write_tmx(os.path.join(here, args.o), out, lv.objects)
 	kinds = {}
 	for o in lv.objects:

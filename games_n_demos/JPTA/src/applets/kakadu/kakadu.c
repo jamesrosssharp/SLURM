@@ -26,12 +26,13 @@
  * tunes of JPTE_1.IT, each twice then faded out, on through that. All the level's
  * flash reads go through flash_copy() (music.h), between the music's.
  *
- * Video memory (word addresses): tiles 0-255 at 0x8000 and tiles 256-511
- * at 0xc000, copied there from the asset bundle by the boot loader. That
- * fills it, except for the unused tiles 448-511 (SPRITE_RAM), so John's
- * frames stay in flash and the one on show is copied there by DMA. The
- * enemy and power up frames (kakadu.h) are copied by DMA at the start to
- * KAKADU_RAM, in the top half of the program's memory, which it doesn't use.
+ * Video memory (word addresses): tiles 0-255 at 0x8000 and tiles 256 on
+ * at 0xc000, copied there from the asset bundle by the boot loader (and
+ * again here). Tiles 448-511 are John's (SPRITE_RAM): his frames stay in
+ * flash and the one on show is copied there by DMA. The enemy and power up
+ * frames (kakadu.h) are copied by DMA at the start to KAKADU_RAM, in the
+ * top half of the program's memory, which it doesn't use, and any that
+ * don't fit there to KAKADU_VRAM, between the last tile and John's.
  */
 
 #include <game_io.h>
@@ -646,6 +647,10 @@ short applet_main(short player)
 	/* the title's stops; round JPTE_1.IT's tunes, on after a death */
 	music_cycle(SONG_KAKADU, SONG_KAKADU_TUNES, 2);
 	flash_copy(KAKADU_FLASH, KAKADU_RAM, KAKADU_WORDS);
+#if KAKADU_VWORDS
+	/* the frames that don't fit there: after the tiles, copied above */
+	flash_copy(KAKADU_VFLASH, KAKADU_VRAM, KAKADU_VWORDS);
+#endif
 	john_start();
 	actors_start();
 	follow_camera(camera_x(), camera_y());	/* the first window, before John moves */
