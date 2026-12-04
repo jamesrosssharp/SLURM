@@ -25,6 +25,9 @@ opens the map:
           t) (JPTA's): the tile's 4x4 blocks, from its pixels, as the game
           has them (gen-assets.py takes "solid_mask" first, too)
         a bool property "solid" on the tile: all solid
+  - Ladders: the tiles tileclass.py's LADDERS has, and those with a bool
+    property "ladder". A ladder is two tiles wide, as JPTA's are: its left
+    tile's number even, its right one's odd.
 
 Saving rewrites only what changed: the object layers that were edited, the
 map's properties when the gravity changed, and a .tsx whose solid tiles
@@ -194,6 +197,9 @@ class Tileset:
 					raise MapError("the tile set %s: tile %s's solid_mask %r isn't a number"
 						       % (self.name, t.get("id"), props["solid_mask"]))
 		self.tileclass = _load_tileclass(os.path.dirname(self.image_path))
+		self.ladders = {int(t.get("id")) for t in ts.findall("tile") if _props(t).get("ladder", "").lower() == "true"}
+		if self.tileclass is not None:
+			self.ladders |= set(getattr(self.tileclass, "LADDERS", ()))
 		self._masks = {}
 		self.dirty = False
 		self._tiles = {}
@@ -622,6 +628,43 @@ class TmxMap:
 
 	def solid(self, tx, ty):
 		return bool(self.mask(tx, ty))
+
+	def solid_px(self, x0, y0, x1, y1):
+		"""Is any of the box x0-x1, y0-y1 (pixels, inclusive) solid? One test
+		a 4x4 block, at each block's top left corner, as JPTA's solid():
+		outside the map is solid, but for above it."""
+		if x0 < 0 or x1 >= self.px_w or y1 >= self.px_h:
+			return True
+		y0 = max(y0, 0)
+		if y1 < y0:
+			return False
+		bw, bh = max(1, self.tw // 4), max(1, self.th // 4)
+		y = y0 - y0 % bh
+		while y <= y1:
+			ty = y // self.th
+			x = x0 - x0 % bw
+			while x <= x1:
+				tx = x // self.tw
+				m = self.masks()[ty * self.w + tx]
+				if m and m >> ((y % self.th) * 4 // self.th * 4 + (x % self.tw) * 4 // self.tw) & 1:
+					return True
+				x += bw
+			y += bh
+		return False
+
+	def ladder_at(self, px, py):
+		"""The ladder tile at pixel px, py: its number in its tile set (the
+		left one even), or None"""
+		if px < 0 or py < 0 or px >= self.px_w or py >= self.px_h:
+			return None
+		i = (py // self.th) * self.w + px // self.tw
+		for _, gids, _ in reversed(self.layers):
+			g = gids[i]
+			if g & GID_MASK:
+				ts, local = self.tileset_of(g)
+				if ts and local in ts.ladders:
+					return local
+		return None
 
 	def rects(self, l, t, r, b):
 		"""The solid 4x4 blocks overlapping a box (pixels, right and bottom

@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "spriter"))
 sys.path.insert(0, os.path.join(HERE, "..", "enemyed"))
 
 try:
-	from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer
+	from PySide6.QtCore import QFileSystemWatcher, QPoint, QRectF, QSize, Qt, QTimer
 	from PySide6.QtGui import (QAction, QActionGroup, QBrush, QColor, QFont, QFontDatabase, QIcon, QImage,
 				   QKeySequence, QPainter, QPen, QPixmap)
 	from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QCheckBox, QComboBox, QDockWidget,
@@ -40,14 +40,21 @@ FRAME_S = 1 / 60
 CHUNK = 16			# tiles a side of the map's drawing cache
 CACHE_CHUNKS = 300
 
-# The player in the simulation: a box, 1/16 pixels a frame
-PLAYER_W, PLAYER_H = 14, 28
-RUN, ACCEL = 24, 3
-JUMP, MAX_FALL = 84, 96
-STOMP_BOUNCE, HURT_TIME = 64, 60
+# The player in the simulation is John, as JPTA's game moves him (kakadu.c's
+# update_john(), jpta.h): 1/16 pixels a frame, his sprite's top left
+JOHN_W, JOHN_H = 33, 43		# his sprite
+HB_L, HB_R, HB_T, HB_B = 8, 24, 12, JOHN_H	# his box in it (right and bottom exclusive)
+MAX_SPEED, DUCK_SPEED, ACCEL = 32, 16, 4
+STEP_UP = 4			# the highest bump he walks over
+JOHN_GRAVITY, MAX_FALL = 5, 80
+CLIMB_SPEED = 16
+JUMP_SPEED, JUMP_CUT = 116, 32	# letting go of B early: rise no faster than JUMP_CUT
+STOMP_BOUNCE, KNOCK, HURT_TIME = 80, 48, 90
+SHOT_SPEED, SHOT_LIFE, MAX_SHOTS, SHOT_GAP = 64, 45, 3, 12	# his 10% GST ray
 NEAR = 48			# pixels off the view that enemies still move, if they sleep off screen
-KEYS = {Qt.Key_Left: "left", Qt.Key_Right: "right", Qt.Key_Up: "jump", Qt.Key_Space: "jump",
-	Qt.Key_Z: "jump", Qt.Key_W: "jump"}
+# The keys, as slurmemu-ng has them for the game's pad: A fires, B (or S) jumps
+KEYS = {Qt.Key_Left: "left", Qt.Key_Right: "right", Qt.Key_Up: "up", Qt.Key_Down: "down",
+	Qt.Key_A: "a", Qt.Key_B: "b", Qt.Key_S: "b"}
 
 TOOLS = [("select", "Select", "S", "Click something to choose it, drag to move it; Delete or right click takes it away."),
 	 ("put", "Put", "E", "Click to put what's chosen on the left (an enemy's feet where you click); right click takes one away."),
@@ -169,40 +176,176 @@ class EnemyType:
 		return self._icon
 
 
-class Player:
-	def __init__(self, x, y):
-		self.x, self.y = x, y		# 1/16 pixels: the middle of the feet
+def PX(v):
+	return v >> 4
+
+
+def FX(p):
+	return p * 16
+
+
+class John:
+	"""The player, moved as JPTA's game moves John: walking (and up small
+	steps), ducking, jumping (higher the longer B is held), climbing
+	ladders. x, y: 1/16 pixels, the top left of his sprite."""
+
+	def __init__(self, m, left, feet):
+		self.m = m
+		self.x, self.y = FX(left), FX(feet - JOHN_H)
 		self.vx = self.vy = 0
-		self.flags = 0
-		self.hurt = 0			# frames it can't be hurt again
+		self.on_ground = self.climbing = self.ducking = False
 		self.facing = 1
+		self.hurt = 0			# frames it can't be hurt again
 		self.t = 0
 
-	def box16(self):
-		return (self.x - PLAYER_W * 8, self.y - PLAYER_H * 16, self.x + PLAYER_W * 8, self.y)
+	# the level, as he meets it
+	def box_hits(self, x, y, body):
+		"""Would his box hit anything with his sprite at pixel x, y? Only the
+		part above his feet's STEP_UP rows if body"""
+		return self.m.solid_px(x + HB_L, y + HB_T, x + HB_R - 1, y + HB_B - 1 - (STEP_UP if body else 0))
 
-	def step(self, world, keys, gravity):
-		want = (("right" in keys) - ("left" in keys)) * RUN
-		if self.vx < want:
-			self.vx = min(want, self.vx + ACCEL)
-		elif self.vx > want:
-			self.vx = max(want, self.vx - ACCEL)
-		if want:
-			self.facing = 1 if want > 0 else -1
-		if "jump" in keys and self.flags & enemyhost.F_GROUND:
-			self.vy = -JUMP
-		self.vy = min(self.vy + gravity, MAX_FALL)
-		prev = self.box16()
-		self.x += self.vx
-		self.y += self.vy
-		dx, dy, self.vx, self.vy = enemyhost.push_out(world, self.box16(), prev, (self.vx, self.vy))
-		self.x += dx
-		self.y += dy
-		self.flags = enemyhost.touching_flags(world, self.box16())
+	def ground_under(self, x, y):
+		return self.m.solid_px(x + HB_L, y + HB_B, x + HB_R - 1, y + HB_B)
+
+	def ladder_at(self, px, py):
+		return self.m.ladder_at(px, py) is not None
+
+	def ladder_middle(self, px, py):
+		tw = self.m.tw
+		left = px - px % tw - (tw if self.m.ladder_at(px, py) & 1 else 0)
+		return left + tw
+
+	def box(self):
+		"""His box, pixels, inclusive: (l, t, r, b)"""
+		x, y = PX(self.x), PX(self.y)
+		return (x + HB_L, y + HB_T, x + HB_R - 1, y + HB_B - 1)
+
+	def centre16(self):
+		return (self.x + FX(JOHN_W // 2), self.y + FX((HB_T + HB_B) // 2))
+
+	def move_x(self):
+		"""Left and right, a pixel at a time, stepping up small bumps"""
+		x, y = PX(self.x), PX(self.y)
+		to = PX(self.x + self.vx)
+		d = 1 if to > x else -1
+		while x != to:
+			if self.box_hits(x + d, y, True):
+				break
+			s = 0
+			while s <= STEP_UP and self.box_hits(x + d, y - s, False):
+				s += 1
+			if s > STEP_UP or (s and not self.on_ground):
+				break
+			x += d
+			y -= s
+		if x == to:
+			self.x += self.vx
+		else:
+			self.x = FX(x)
+			self.vx = 0
+		if y != PX(self.y):
+			self.y = FX(y)
+
+	def move_y(self):
+		"""Up and down, a pixel at a time: landing, or bumping his head"""
+		x, y = PX(self.x), PX(self.y)
+		to = PX(self.y + self.vy)
+		d = 1 if to > y else -1
+		while y != to:
+			if self.ground_under(x, y) if d > 0 else self.box_hits(x, y - 1, False):
+				break
+			y += d
+		if y == to:
+			self.y += self.vy
+		else:
+			self.y = FX(y)
+			self.vy = 0
+
+	def update(self, dx, dy, jump, held):
+		"""A frame: dx, dy the arrows (-1, 0, 1); jump: B was just pressed;
+		held: B is down"""
 		if self.hurt:
 			self.hurt -= 1
 		self.t += 1
-		return prev
+		if dx:
+			self.facing = dx
+		x, y = PX(self.x), PX(self.y)
+		cx, feet = x + JOHN_W // 2, y + HB_B
+		was_climbing = self.climbing
+
+		# onto a ladder: up from in front of one, or down from the top of one
+		if not self.climbing and not dx and ((dy < 0 and self.ladder_at(cx, feet - 1)) or
+						    (dy > 0 and self.ladder_at(cx, feet))):
+			mid = self.ladder_middle(cx, feet - 1 if dy < 0 else feet)
+			if abs(cx - mid) < 8:
+				self.climbing = True
+				self.x = FX(mid - JOHN_W // 2)
+				self.vx = 0
+		# and off it by walking away, or jumping
+		if self.climbing and (dx or jump):
+			self.climbing = False
+
+		# down on the ground, not at a ladder: he ducks, and waddles along slower
+		self.ducking = (not self.climbing and self.on_ground and dy > 0 and not jump and
+				not self.ladder_at(cx, feet - 1) and not self.ladder_at(cx, feet))
+
+		if self.climbing:
+			x = PX(self.x)
+			cx = x + JOHN_W // 2
+			self.vx = 0
+			self.vy = dy * CLIMB_SPEED
+			if dy < 0 and not self.ladder_at(cx, feet - 2):
+				self.vy = 0		# no higher than the top of the ladder
+			self.move_y()
+			y = PX(self.y)
+			feet = y + HB_B
+			if dy > 0 and not self.ladder_at(cx, feet) and self.ground_under(x, y):
+				self.climbing = False	# at the bottom: standing on the floor
+			self.on_ground = False
+			return
+
+		# just off a ladder at the bottom, his feet can be in its floor
+		s = 0
+		while s <= 8 and self.box_hits(x, y - s, False):
+			s += 1
+		if s and s <= 8:
+			self.y = FX(y - s)
+
+		if jump and (self.on_ground or was_climbing):
+			self.vy = -JUMP_SPEED
+			self.on_ground = False
+		elif not held and self.vy < -JUMP_CUT:
+			self.vy = -JUMP_CUT
+
+		target = dx * (DUCK_SPEED if self.ducking else MAX_SPEED)
+		if self.vx < target:
+			self.vx = min(self.vx + ACCEL, target)
+		elif self.vx > target:
+			self.vx = max(self.vx - ACCEL, target)
+		if self.vx:
+			self.move_x()
+
+		# with a ladder at his middle he holds on: he can walk off it
+		# sideways (or across the top of one) without falling through
+		x, y = PX(self.x), PX(self.y)
+		if self.vy >= 0 and self.ladder_at(x + JOHN_W // 2, y + HB_B - 1):
+			self.vy = 0
+			self.on_ground = True
+			return
+
+		self.vy = min(self.vy + JOHN_GRAVITY, MAX_FALL)
+		if self.on_ground and self.vy > 0:
+			# walking down a slope or a step: keep his feet on the ground
+			s = 0
+			while s <= STEP_UP and not self.ground_under(x, y + s):
+				s += 1
+			if s and s <= STEP_UP:
+				self.y = FX(y + s)
+				self.vy = 0
+		self.move_y()
+		self.on_ground = self.ground_under(PX(self.x), PX(self.y))
+		if self.on_ground and self.vy > 0:
+			self.vy = 0
 
 
 class Sim:
@@ -215,13 +358,18 @@ class Sim:
 		self.hurts = self.stomps = 0
 		self.insns = self.most = 0
 		start = m.player()
-		if start:
-			x, y = start.feet()
-			self.start = (x * 16, y * 16)
+		if start and start.box():
+			self.start = (int(start.x), int(start.y + start.h))	# as gen-assets.py: its left, and its bottom
+		elif start:
+			fx, fy = start.feet()
+			self.start = (fx - JOHN_W // 2, fy)
 		else:
 			x0, y0, x1, y1 = ed.view.view_px()
-			self.start = ((x0 + x1) // 2 * 16, (y0 + y1) // 2 * 16)
-		self.player = Player(*self.start)
+			self.start = ((x0 + x1) // 2 - JOHN_W // 2, (y0 + y1) // 2)
+		self.player = John(m, *self.start)
+		self.prev = set()		# the keys down last frame
+		self.shots = []			# [x, y (1/16 pixels), vx, frames]
+		self.reload = 0
 		self.enemies = []		# [object (None for a bullet), type, actor, hit next frame, label]
 		self.warned_bullets = False
 		in_solid = []
@@ -235,7 +383,7 @@ class Sim:
 				continue
 			label = "%s #%d" % (t.name, n + 1)
 			a = enemyhost.Actor(t.program, t.sprite, out=lambda p, v, label=label: self._port(label, p, v))
-			if a.setup(fx * 16, fy * 16, (self.player.x, self.player.y - PLAYER_H * 8)):
+			if a.setup(fx * 16, fy * 16, self.player.centre16()):
 				ed.log("%s: %s" % (label, a.fault_message()), "error")
 			elif enemyhost._overlap(m, a.box16()):
 				in_solid.append("%s at %d, %d" % (label, fx, fy))
@@ -273,12 +421,15 @@ class Sim:
 	def step(self, keys):
 		ed, m, p = self.ed, self.ed.map, self.player
 		g = m.gravity
-		prev = p.step(m, keys, g)
-		if p.y >> 4 > m.px_h + 64:
-			ed.log("frame %d: the player fell out of the level" % self.frame, "warning")
-			self.hurts += 1
-			p.__init__(*self.start)
-		centre = (p.x, p.y - PLAYER_H * 8)
+		dx = ("right" in keys) - ("left" in keys)
+		dy = ("down" in keys) - ("up" in keys)
+		p.update(dx, dy, "b" in keys and "b" not in self.prev, "b" in keys)
+		if self.reload:
+			self.reload -= 1
+		if "a" in keys and "a" not in self.prev and not self.reload:
+			self._shoot()
+		self.prev = set(keys)
+		centre = p.centre16()
 		view = ed.view.view_px()
 		sleep = ed.sleep_box.isChecked()
 		self.insns = 0
@@ -303,23 +454,55 @@ class Sim:
 			elif a.ended == "fell":
 				ed.log("frame %d: %s fell out of the level" % (self.frame, label), "dim")
 		self.enemies = [e for e in self.enemies if e[0] is not None or not e[2].ended]
-		# the player meets them: landing on one hits it; else it hurts
-		pl, pt, pr, pb = p.box16()
+		self._move_shots()
+		# John meets them, as in the game: landing on one hits it; else it hurts
+		jl, jt, jr, jb = p.box()
 		for e in self.live():
 			a = e[2]
-			l, t, r, b = a.box16()
-			if not (pl < r and pr > l and pt < b and pb > t):
+			l, t, r, b = a.box()
+			if not (jr >= l and jl <= r - 1 and jb >= t and jt <= b - 1):
 				continue
-			if p.vy > 0 and prev[3] <= t + 8 * 16:
+			if p.vy > 0 and jb <= t + 10:
 				e[3] = True
 				p.vy = -STOMP_BOUNCE
 				self.stomps += 1
 			elif not p.hurt:
 				p.hurt = HURT_TIME
-				p.vx = 40 if p.x > a.get("x") else -40
-				p.vy = -40
+				p.climbing = False
+				p.vy = -KNOCK
+				p.vx = -KNOCK if PX(p.x) + JOHN_W // 2 < PX(a.get("x")) else KNOCK
 				self.hurts += 1
 		self.frame += 1
+
+	def _shoot(self):
+		"""The 10% GST ray: from his gun, a little below the middle of him"""
+		if len(self.shots) >= MAX_SHOTS:
+			return
+		p = self.player
+		left = p.facing < 0
+		gx = PX(p.x) + (2 if left else JOHN_W - 2)
+		gy = PX(p.y) + (31 if p.ducking else 25)
+		self.shots.append([FX(gx), FX(gy), -SHOT_SPEED if left else SHOT_SPEED, 0])
+		self.reload = SHOT_GAP
+
+	def _move_shots(self):
+		m = self.ed.map
+		keep = []
+		for s in self.shots:
+			s[3] += 1
+			s[0] += s[2]
+			x, y = PX(s[0]), PX(s[1])
+			if s[3] > SHOT_LIFE or m.solid_px(x - 2, y - 2, x + 2, y + 2):
+				continue
+			hit = False
+			for e in self.live():
+				l, t, r, b = e[2].box()
+				if x + 4 >= l and x - 4 <= r - 1 and y + 4 >= t and y - 4 <= b - 1:
+					e[3] = hit = True
+					break
+			if not hit:
+				keep.append(s)
+		self.shots = keep
 
 	def hit_at(self, x, y):
 		for e in self.live():
@@ -761,6 +944,17 @@ class MapEd(QMainWindow):
 		self.status = QLabel()
 		self.statusBar().addWidget(self.status, 1)
 
+		# the map's files, to reload it when they change (in Tiled, or
+		# gen-assets' genmap.py...): a moment after the last change
+		self.watcher = QFileSystemWatcher(self)
+		self.watcher.fileChanged.connect(self._file_changed)
+		self.disk = None		# the files' (path, mtime, size) as last read or written
+		self.reload_timer = QTimer(self)
+		self.reload_timer.setSingleShot(True)
+		self.reload_timer.setInterval(300)
+		self.reload_timer.timeout.connect(self._check_disk)
+		self.asking = False
+
 		self.timer = QTimer(self)
 		self.timer.setTimerType(Qt.PreciseTimer)
 		self.timer.timeout.connect(self._tick)
@@ -1014,12 +1208,22 @@ class MapEd(QMainWindow):
 		if p:
 			self.open_map(p)
 
-	def open_map(self, p):
+	def open_map(self, p, reload=False):
+		"""Open a map; or reload it (it changed on disk), keeping the view,
+		what's chosen, and the simulation running if it was"""
+		was = None
+		if reload and self.map:
+			sel = self.selected.oid if self.selected else None
+			ts_i = self.map.tilesets.index(self.mask_ts) if self.mask_ts in self.map.tilesets else None
+			was = (self.view.zoom, self.view.origin(), sel, ts_i, self.mask_tile, self.sim is not None)
 		self.stop_sim()
 		try:
 			m = tmxmap.TmxMap(p)
 		except tmxmap.MapError as ex:
-			QMessageBox.critical(self, "maped", "Couldn't open %s:\n%s" % (p, ex))
+			if reload:
+				self.log("Couldn't reload %s: %s (it'll be tried again when it next changes)" % (p, ex), "error")
+			else:
+				QMessageBox.critical(self, "maped", "Couldn't open %s:\n%s" % (p, ex))
 			return
 		self.map = m
 		self.selected = None
@@ -1027,10 +1231,11 @@ class MapEd(QMainWindow):
 		self.gravity_box.setValue(m.gravity)
 		self.gravity_box.blockSignals(False)
 		roles = [m.role(o) for o in m.objects]
-		self.log("Opened %s: %dx%d tiles of %dx%d, %d layers, %d enemies, %d other objects; solid: %s" % (
-			p, m.w, m.h, m.tw, m.th, len(m.layers), roles.count("enemy"), roles.count("item"),
-			m.collision_source()), "dim")
-		if m.guessable() and not any(t.solid or t.masks for t in m.tilesets):
+		self.log("%s %s: %dx%d tiles of %dx%d, %d layers, %d enemies, %d other objects; solid: %s" % (
+			"Reloaded (it changed)" if reload else "Opened", p, m.w, m.h, m.tw, m.th, len(m.layers),
+			roles.count("enemy"), roles.count("item"), m.collision_source()), "ok" if reload else "dim")
+		self._watch()
+		if not reload and m.guessable() and not any(t.solid or t.masks for t in m.tilesets):
 			self.log("No tiles are solid yet: Tiles > Guess the solid tiles, or click them with the Solid tiles tool (T).",
 				 "warning")
 		self.guess_act.setEnabled(m.guessable())
@@ -1053,9 +1258,89 @@ class MapEd(QMainWindow):
 			if m.role(o) == "enemy" and not m.enemy_xml(o):
 				self.log("Object %s (%s) is an enemy with no XML" % (o.oid, o.name or o.kind), "warning")
 		self.view.map_changed()
+		if was:
+			zoom, (ox, oy), sel, ts_i, tile, simulating = was
+			self.selected = next((o for o in m.objects if o.oid == sel), None) if sel else None
+			if ts_i is not None and ts_i < len(m.tilesets):
+				self.ts_box.setCurrentIndex(ts_i)
+				self._tileset_chosen(ts_i)
+				if tile is not None and tile < m.tilesets[ts_i].count:
+					self.mask_tile = tile
+					self._mask_changed_ui()
 		self._refresh_put()
 		self.changed()
-		self._go_to_player()
+		if was:
+			self.view.zoom = zoom
+			self.zoom_changed()
+			self.view.update_scrollbars()
+			self.view.horizontalScrollBar().setValue(ox)
+			self.view.verticalScrollBar().setValue(oy)
+			if simulating:
+				self.start_sim()
+		else:
+			self._go_to_player()
+
+	# ------------------------------------------------------------ watching the files
+
+	def _map_files(self):
+		m = self.map
+		files = [m.path]
+		for ts in m.tilesets:
+			files += [f for f in (ts.path, ts.image_path) if f]
+			if ts.tileclass is not None:
+				files.append(os.path.join(os.path.dirname(ts.image_path), "tileclass.py"))
+		return list(dict.fromkeys(files))
+
+	def _disk(self):
+		out = []
+		for f in self._map_files():
+			try:
+				st = os.stat(f)
+				out.append((f, st.st_mtime_ns, st.st_size))
+			except OSError:
+				out.append((f, None, None))
+		return out
+
+	def _watch(self):
+		"""Watch the map's files, as they are now"""
+		old = self.watcher.files()
+		if old:
+			self.watcher.removePaths(old)
+		files = [f for f in self._map_files() if os.path.exists(f)]
+		if files:
+			self.watcher.addPaths(files)
+		self.disk = self._disk()
+
+	def _file_changed(self, path):
+		# saved by writing another file and renaming it over this one: the
+		# watch went with the old file
+		if path not in self.watcher.files() and os.path.exists(path):
+			self.watcher.addPath(path)
+		self.reload_timer.start()
+
+	def _check_disk(self):
+		if not self.map or self.asking:
+			return
+		for f in self._map_files():
+			if f not in self.watcher.files() and os.path.exists(f):
+				self.watcher.addPath(f)
+		now = self._disk()
+		if now == self.disk:
+			return			# as maped read or wrote them
+		if any(mt is None for _, mt, _ in now):
+			self.reload_timer.start()	# one is being replaced: wait for it
+			return
+		changed = [os.path.basename(f) for (f, a, b), (_, c, d) in zip(now, self.disk) if (a, b) != (c, d)]
+		self.disk = now
+		if self.map.dirty():
+			self.asking = True
+			r = QMessageBox.question(self, "maped", "%s changed on disk. Reload it, losing the changes made here?\n\n"
+						 "(No keeps them: saving will write over the other changes.)" % ", ".join(changed))
+			self.asking = False
+			if r != QMessageBox.Yes:
+				self.log("%s changed on disk: kept the changes made here" % ", ".join(changed), "warning")
+				return
+		self.open_map(self.map.path, reload=True)
 
 	def _go_to_player(self):
 		if self.map:
@@ -1074,6 +1359,7 @@ class MapEd(QMainWindow):
 		except OSError as ex:
 			QMessageBox.critical(self, "maped", "Couldn't save:\n%s" % ex)
 			return False
+		self._watch()
 		self._update_title()
 		self.log("Saved %s" % ", ".join(files), "ok")
 		return True
@@ -1093,6 +1379,7 @@ class MapEd(QMainWindow):
 		except OSError as ex:
 			QMessageBox.critical(self, "maped", "Couldn't save:\n%s" % ex)
 			return False
+		self._watch()
 		self._update_title()
 		self.log("Saved %s" % ", ".join(files), "ok")
 		return True
@@ -1257,7 +1544,7 @@ class MapEd(QMainWindow):
 			return (fx - w // 2, fy - h, fx - w // 2 + w, fy)
 		if role == "player":
 			b = o.box()
-			return b if b else (fx - PLAYER_W // 2, fy - PLAYER_H, fx + PLAYER_W // 2, fy)
+			return b if b else (fx - JOHN_W // 2, fy - JOHN_H, fx - JOHN_W // 2 + JOHN_W, fy)
 		b = o.box()
 		return b if b else (fx - 4, fy - 4, fx + 4, fy + 4)
 
@@ -1406,12 +1693,17 @@ class MapEd(QMainWindow):
 			for _, ty, a, _, _ in sim.live():
 				al, at, _, _ = a.box()
 				p.drawImage(al, at, ty.image(a.anim, a.frame_i))
+			for s in sim.shots:
+				p.setPen(Qt.NoPen)
+				p.setBrush(QColor("#fff27a"))
+				p.drawEllipse(QRectF(PX(s[0]) - 2.5, PX(s[1]) - 2.5, 5, 5))
 			pl = sim.player
-			box = [v >> 4 for v in pl.box16()]
 			if not (pl.hurt and (pl.hurt // 4) % 2):
-				self._draw_player(p, *box, sim_player=pl)
+				x, y = PX(pl.x), PX(pl.y)
+				self._draw_player(p, x, y, x + JOHN_W, y + JOHN_H, sim_player=pl)
 
 	def _draw_player(self, p, l, t, r, b, sim_player=None):
+		"""l, t, r, b: his sprite (or the start's box)"""
 		if self.player_sprite and sim_player is not None:
 			img = self._player_image(sim_player)
 			if img is not None:
@@ -1419,15 +1711,30 @@ class MapEd(QMainWindow):
 				p.drawImage(int(x - img.width() // 2), int(b - img.height()), img)
 				return
 		z = self.view.zoom
-		p.setPen(QPen(QColor("#7fb3ff"), 2 / z))
-		p.setBrush(QColor(32, 48, 74, 140))
+		p.setPen(QPen(QColor(127, 179, 255, 120), 1 / z, Qt.DashLine))
+		p.setBrush(Qt.NoBrush)
 		p.drawRect(QRectF(l, t, r - l, b - t))
+		if sim_player is not None:
+			# his box in it, and which way he faces
+			bl, bt, br, bb = sim_player.box()
+			p.setPen(QPen(QColor("#7fb3ff"), 2 / z))
+			p.setBrush(QColor(32, 48, 74, 160 if not sim_player.ducking else 220))
+			p.drawRect(QRectF(bl, bt, br - bl + 1, bb - bt + 1))
+			ex = br - 3 if sim_player.facing > 0 else bl + 1
+			p.fillRect(QRectF(ex, bt + 4, 3, 3), QColor("#cfe2ff"))
+			if sim_player.climbing:
+				p.setPen(QPen(QColor("#ffd34f"), 1 / z))
+				p.drawLine(QPoint(bl, bt + 8), QPoint(br, bt + 8))
 
 	def _player_image(self, pl):
 		spr = self.player_sprite
 		right = pl.facing > 0
-		if not pl.flags & enemyhost.F_GROUND:
+		if pl.climbing:
+			anim = sf.ANIM_NAMES.index("turn right")
+		elif not pl.on_ground:
 			anim = sf.ANIM_NAMES.index("jump right")
+		elif pl.ducking:
+			anim = sf.ANIM_NAMES.index("duck right")
 		elif pl.vx:
 			anim = 0
 		else:
@@ -1716,8 +2023,11 @@ class MapEd(QMainWindow):
 		self.drag = None
 		self.sim_btn.setText("■ Stop")
 		self.view.setFocus()
-		self.log("Simulating %d enemies: the arrows move the player, Up or Space jumps; land on an enemy (or click it) "
-			 "to hit it. Esc stops." % len(self.sim.enemies), "dim")
+		for a in self.tool_actions.values():
+			a.setEnabled(False)	# their letters are the game's keys now
+		self.log("Simulating %d enemies, with John as in the game: the arrows walk, climb ladders (Up, Down) and duck "
+			 "(Down); B (or S) jumps, higher held; A fires. Land on an enemy, shoot it or click it to hit it. "
+			 "Esc stops." % len(self.sim.enemies), "dim")
 		self._due = time.perf_counter()
 		self.view.viewport().update()
 
@@ -1726,6 +2036,8 @@ class MapEd(QMainWindow):
 			return
 		self.sim = None
 		self.running = False
+		for a in self.tool_actions.values():
+			a.setEnabled(True)
 		self.sim_btn.setText("▶ Simulate")
 		self.status.setText("")
 		self.view.viewport().update()
@@ -1752,7 +2064,7 @@ class MapEd(QMainWindow):
 			return
 		self.player_palette = sf.sprite_palette(self.player_sprite, p)
 		self.player_images.clear()
-		self.log("The player looks like %s (its box stays %dx%d)" % (os.path.basename(p), PLAYER_W, PLAYER_H), "dim")
+		self.log("The player looks like %s (his box stays as John's)" % os.path.basename(p), "dim")
 
 	def _tick(self):
 		if not (self.sim and self.running):
@@ -1767,15 +2079,17 @@ class MapEd(QMainWindow):
 			steps += 1
 		if steps:
 			p = self.sim.player
-			self.view.show_point(p.x >> 4, (p.y >> 4) - PLAYER_H // 2, 0.25)
+			self.view.show_point(PX(p.x) + JOHN_W // 2, PX(p.y) + JOHN_H // 2, 0.25)
 			self._sim_status()
 			self.view.viewport().update()
 
 	def _sim_status(self):
 		sim = self.sim
 		self.status.setText("frame %d · %d of %d enemies · %d VM instructions this frame (one loop: most %d) · "
-				    "stomped %d · hurt %d%s" % (
-					    sim.frame, len(sim.live()), len(sim.enemies), sim.insns, sim.most, sim.stomps, sim.hurts,
+				    "John %s · stomped %d · hurt %d%s" % (
+					    sim.frame, len(sim.live()), len(sim.enemies), sim.insns, sim.most,
+					    "climbing" if sim.player.climbing else "ducking" if sim.player.ducking else
+					    "on the ground" if sim.player.on_ground else "in the air", sim.stomps, sim.hurts,
 					    "" if self.running else " · paused (F7)"))
 
 

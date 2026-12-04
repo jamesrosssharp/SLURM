@@ -30,6 +30,13 @@ tile grid. The middle button drags the map about, Ctrl and the wheel zooms,
 Shift and the wheel scrolls across. Home goes to the player start. The list
 on the left has everything in the level; the filter finds kinds of thing.
 
+maped watches the map and the files it's made from (the `.tsx`, the tile
+set's image, `tileclass.py`): when one changes (saved in Tiled, or rewritten
+by `genmap.py`) it reloads the map, keeping the view, what's chosen and the
+simulation. If there are changes in maped not saved, it asks first; No keeps
+them (and saving then writes over the other changes). A map that can't be
+read (half written) is tried again when it next changes.
+
 Enemies are drawn as they'll start (their `setup()` is run to see which
 animation). View > Show enemies' boxes shows the boxes of enemies that are
 box objects. Reload (F5) reads the XMLs again, after changing them in enemyed.
@@ -53,13 +60,30 @@ fix the ones it got wrong.
 Simulating
 ----------
 
-Simulate (F8): the arrows move the player, Up (or Space, Z, W) jumps. Landing
-on an enemy hits it (`ENEMYED_HIT`) and bounces the player; touching one
-otherwise hurts. Clicking an enemy hits it too. F7 pauses, F9 starts again,
-Esc stops. The status line counts the virtual slurm16's instructions each
-frame. "Enemies sleep off screen" (on at first) stops those away from the
-view, as JPTA does. Simulate > Player sprite gives the player a `.spr` to look
-like.
+Simulate (F8): the player is John, moved as JPTA's game moves him (a port of
+kakadu.c's `update_john()`, with its speeds and his box), with the game's
+keys as slurmemu-ng has them for the pad:
+
+| Key | |
+|-----|-|
+| Left, Right | walk (up steps of 4 pixels) |
+| Up, Down | climb a ladder: up from in front of one, down from the top of one; Down on the ground ducks (and waddles slower) |
+| B (or S) | jump, higher the longer it's held; off a ladder too |
+| A | fire the 10% GST ray (3 at most, 12 frames apart) |
+
+Walking or jumping gets him off a ladder; standing on one he holds on. He
+collides with the level's solid 4x4 blocks as the game does. Landing on an
+enemy hits it (`ENEMYED_HIT`) and bounces him; touching one otherwise hurts
+him (knocked away, then 90 frames when it can't again: he blinks). A shot
+that meets an enemy hits it, and clicking one hits it too. F7 pauses, F9
+starts again, Esc stops; the tools' letters are the game's keys meanwhile.
+The status line counts the virtual slurm16's instructions each frame, and
+says what John's doing. "Enemies sleep off screen" (on at first) stops those
+away from the view, as JPTA does. Simulate > Player sprite gives him a `.spr`
+to look like (its walk, still, jump, duck and turn, for climbing).
+
+He starts where the map's player start says: a box object's left and bottom
+(as JPTA's `john`), or a point's x the middle of him and y his feet.
 
 Each enemy is run as `include/enemyed.h` says, by `tools/enemyed/enemyhost.py`
 (which enemyed's preview uses too): the inputs, `loop()`, stopping at solids,
@@ -83,6 +107,9 @@ All in Tiled's own terms, so Tiled still opens the map (`tmxmap.py`):
   An enemy's feet are a point object's point, or the middle of the bottom of
   a box object. New enemies are put the way the map's are.
 * a map property `gravity` (int, 1/16 pixels a frame per frame).
+* Ladders: the tiles `tileclass.py`'s `LADDERS` has, and tiles with a bool
+  property `ladder`. A ladder is two tiles wide: its left tile's number
+  even, its right one's odd (as JPTA's).
 * What's solid: a tile layer called `collision` or `solid` if the map has
   one (a cell is solid where it has a tile; change it in Tiled). Otherwise
   each tile's solid 4x4 blocks, the first of:
