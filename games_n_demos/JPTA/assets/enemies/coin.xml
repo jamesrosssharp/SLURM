@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An enemy made with tools/enemyed: its sprite, its scripts, and the
+     scripts compiled for the virtual slurm16 (include/enemyvm.h). -->
+<enemy name="coin">
+  <sprite name="coin" file="../sprites/coin.xml"/>
+  <source stack="64">
+    <shared><![CDATA[/* Anything both functions use: #defines, constants, helpers.
+ * struct enemyed and the ENEMYED_ names are in include/enemyed.h. */
+
+#define SPEED	8	/* 1/16 pixels a frame */
+]]></shared>
+    <setup><![CDATA[/* Once, when the enemy appears: s->x and s->y are where. */
+void setup(struct enemyed* s)
+{
+	s->vx = SPEED;
+	s->health = 1;
+	s->anim = ENEMYED_WALK + ENEMYED_RIGHT;
+}
+]]></setup>
+    <loop><![CDATA[/* Every frame. Walk, turning at walls; fall when there's no floor. */
+void loop(struct enemyed* s, uint16_t gravity)
+{
+	
+	if (s->flags & ENEMYED_HIT)
+	{
+		s->vars[0] = 1;
+		s->anim = ENEMYED_DIE + ENEMYED_RIGHT;
+	}
+	
+	if (s->vars[0] == 1 && s->flags & ENEMYED_ANIM_END)
+		s->state = ENEMYED_GONE;
+	
+}
+]]></loop>
+  </source>
+  <program arch="slurm16" struct="0x8000" struct-size="52" ram="116" bss="0" stack="64" setup="0x004a" loop="0x0004" code-end="90">
+    <image words="45">
+      004a 0004 1001 c414 2021 1001 3520 3c20
+      1002 4104 1002 c434 3021 3c31 1002 400e
+      1003 4e00 3025 d42e 3021 1002 d424 3020
+      1002 3510 3c10 1004 4008 3521 3c20 1004
+      4108 1fff 301f d41c 0100 3011 1001 d410
+      3018 d418 3010 d41e 0100
+    </image>
+    <symbols>
+      <symbol name="enemyed_header" addr="0x0000"/>
+      <symbol name="loop" addr="0x0004"/>
+      <symbol name="setup" addr="0x004a"/>
+    </symbols>
+  </program>
+</enemy>

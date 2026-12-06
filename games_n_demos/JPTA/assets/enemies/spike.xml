@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An enemy made with tools/enemyed: its sprite, its scripts, and the
+     scripts compiled for the virtual slurm16 (include/enemyvm.h). -->
+<enemy name="spike">
+  <sprite name="spike1" file="../sprites/spike1.xml"/>
+  <source stack="64">
+    <shared><![CDATA[/* Anything both functions use: #defines, constants, helpers.
+ * struct enemyed and the ENEMYED_ names are in include/enemyed.h. */
+
+#define SPEED	8	/* 1/16 pixels a frame */
+
+]]></shared>
+    <setup><![CDATA[/* Once, when the enemy appears: s->x and s->y are where. */
+void setup(struct enemyed* s)
+{
+	s->vx = SPEED;
+	s->health = 100;
+	s->anim = ENEMYED_STILL + ENEMYED_RIGHT;
+	s->vars[1] = s->player_x - s->x;
+}
+]]></setup>
+    <loop><![CDATA[/* Every frame. Walk, turning at walls; fall when there's no floor. */
+void loop(struct enemyed* s, uint16_t gravity)
+{
+	uint16_t r = (((uint32_t)s->vars[1])*19924321UL + 513431221UL);
+	
+	if (((r&31) == 11) && (s->vars[0] == 0))
+	{
+		s->vars[0] = 5*16;
+		s->vars[1] = r;
+	}
+	
+	
+	if (s->vars[0] > 0)
+	{
+		s->anim = ENEMYED_WALK + ENEMYED_RIGHT;
+		s->vars[0] --;
+	}
+	else
+	{
+		if ((s->ticks & 31) == 0) s->vars[1] = r;
+		s->anim = ENEMYED_STILL + ENEMYED_RIGHT;
+	}
+	
+		
+}
+]]></loop>
+  </source>
+  <program arch="slurm16" struct="0x8000" struct-size="52" ram="116" bss="0" stack="64" setup="0x005e" loop="0x0004" code-end="122">
+    <image words="61">
+      005e 0004 1002 c414 1002 c426 1056 3821
+      156b 3125 2032 1001 353f 3c3b 1003 4102
+      3c10 1003 4102 1002 d426 1005 3010 1003
+      4e08 3c11 1004 4806 3020 d42e 1fff 311f
+      1002 d414 0100 1001 a416 1001 351f 3c10
+      1005 4108 1002 d426 3018 d41e 0100 1006
+      3014 1001 d410 3018 d418 d41e c410 1001
+      c428 2321 1002 d426 0100
+    </image>
+    <symbols>
+      <symbol name="enemyed_header" addr="0x0000"/>
+      <symbol name="loop" addr="0x0004"/>
+      <symbol name="setup" addr="0x005e"/>
+    </symbols>
+  </program>
+</enemy>

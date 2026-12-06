@@ -18,7 +18,7 @@
     000000 000000 000000 000000 000000 000000 000000 000000 c72b2b c74f2b c7772b c79f2b c7c72b 9fc72b 77c72b 4fc72b
     2bc733 2bc75f 2bc78b 2bc7b7 2babc7 2b7fc7 2b53c7 2f2bc7 5b2bc7 872bc7 b32bc7 c72baf c72b83 c72b57 c72b2b ffffff
   </palette>
-  <editor zoom="6" grid="1" onion="0" gun="1" move="0" fg="1" bg="0" tool="pencil" anim="0" frame="0" />
+  <editor zoom="6" grid="1" onion="0" gun="1" move="0" fg="1" bg="0" tool="pencil" anim="8" frame="0" />
   <animation index="0" name="walk right" frames="8" loop="1" loop-start="0" loop-end="7">
     <frame index="0" width="31" height="19" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="33" mask="ones">
         00000000000000000000000000000000000000000000000000000000000000
@@ -211,7 +211,27 @@
     <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
   </animation>
   <animation index="8" name="still right" frames="1" loop="0" loop-start="0" loop-end="0">
-    <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />
+    <frame index="0" width="31" height="19" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="33" mask="ones">
+        00000000000000000000000000000000000000000000000000000000000000
+        00000000000000000000000000000000000000000000000000000000000000
+        00000000000000000000000000000000000000000000000000000000000000
+        0000000000da000000000000000000da000000000000000000da0000000000
+        0000000000da000000000000000000da000000000000000000da0000000000
+        0000000000da000000000000000000da000000000000000000da0000000000
+        00000000dad7d500000000000000dad7d500000000000000dad7d500000000
+        00000000dad5da00000000000000dad5da00000000000000dad5da00000000
+        00000000dad5da00000000000000dad5da00000000000000dad5da00000000
+        00000000dad5da00000000000000dad5da00000000000000dad5da00000000
+        000000dad7d5d7da0000000000dad7d5d7da0000000000dad7d5d7da000000
+        000000dad5d5d6da0000000000dad5d5d6da0000000000dad5d5d6da000000
+        000000dad5d5d4da0000000000dad5d5d4da0000000000dad5d5d4da000000
+        0000dad5d3d4d5d6da000000dad5d3d4d5d6da000000dad5d3d4d5d6da0000
+        0000dad2d4d2d4d5da000000dad2d4d2d4d5da000000dad2d4d2d4d5da0000
+        00dad4d4d2d1d2d6d6da00dad4d4d2d1d2d6d6da00dad4d4d2d1d2d6d6da00
+        00dad4d2d1ced1d2d7da00dad4d2d1ced1d2d7da00dad4d2d1ced1d2d7da00
+        dad4d2d1cecdced1d2d8dad4d2d1cecdced1d2d8dad4d2d1cecdced1d2d8da
+        dadadadadadadadadadadadadadadadadadadadadadadadadadadadadadada
+      </frame>
   </animation>
   <animation index="9" name="spec1 right" frames="1" loop="0" loop-start="0" loop-end="0">
     <frame index="0" width="0" height="0" x-inc="0" y-inc="0" gun-x="0" gun-y="0" ticks="0" mask="ones" />

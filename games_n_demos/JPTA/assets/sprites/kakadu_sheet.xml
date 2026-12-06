@@ -85,38 +85,43 @@
  <frame sprite="9" anim="0" frame="1" x="144" y="152" w="31" h="16" ox="0" oy="3" name="walk right" />
  <frame sprite="9" anim="0" frame="2" x="36" y="120" w="31" h="17" ox="0" oy="2" name="walk right" />
  <frame sprite="9" anim="0" frame="3" x="0" y="120" w="31" h="18" ox="0" oy="1" name="walk right" />
+ <frame sprite="9" anim="0" frame="4" x="36" y="208" w="31" h="19" ox="0" oy="0" name="walk right" />
+ <frame sprite="9" anim="0" frame="5" x="72" y="208" w="31" h="18" ox="0" oy="1" name="walk right" />
+ <frame sprite="9" anim="0" frame="6" x="135" y="208" w="31" h="17" ox="0" oy="2" name="walk right" />
+ <frame sprite="9" anim="0" frame="7" x="0" y="216" w="31" h="16" ox="0" oy="3" name="walk right" />
+ <frame sprite="9" anim="8" frame="0" x="0" y="232" w="31" h="16" ox="0" oy="3" name="still right" />
  <palette colours="32">
   <colour index="0" rgb="#000000" word="0x000" />
   <colour index="1" rgb="#000000" word="0x000" />
-  <colour index="2" rgb="#332211" word="0x321" />
-  <colour index="3" rgb="#443322" word="0x432" />
-  <colour index="4" rgb="#443344" word="0x434" />
+  <colour index="2" rgb="#550000" word="0x500" />
+  <colour index="3" rgb="#332222" word="0x322" />
+  <colour index="4" rgb="#443322" word="0x432" />
   <colour index="5" rgb="#006600" word="0x060" />
   <colour index="6" rgb="#dd0000" word="0xd00" />
   <colour index="7" rgb="#664422" word="0x642" />
   <colour index="8" rgb="#9911dd" word="0x91d" />
-  <colour index="9" rgb="#775511" word="0x751" />
-  <colour index="10" rgb="#885533" word="0x853" />
-  <colour index="11" rgb="#666666" word="0x666" />
-  <colour index="12" rgb="#bb5500" word="0xb50" />
-  <colour index="13" rgb="#886655" word="0x865" />
-  <colour index="14" rgb="#00bb00" word="0x0b0" />
-  <colour index="15" rgb="#996633" word="0x963" />
-  <colour index="16" rgb="#ff3333" word="0xf33" />
-  <colour index="17" rgb="#aa6644" word="0xa64" />
+  <colour index="9" rgb="#555555" word="0x555" />
+  <colour index="10" rgb="#775511" word="0x751" />
+  <colour index="11" rgb="#885533" word="0x853" />
+  <colour index="12" rgb="#aa5500" word="0xa50" />
+  <colour index="13" rgb="#00bb00" word="0x0b0" />
+  <colour index="14" rgb="#996633" word="0x963" />
+  <colour index="15" rgb="#ff3333" word="0xf33" />
+  <colour index="16" rgb="#aa6644" word="0xa64" />
+  <colour index="17" rgb="#777777" word="0x777" />
   <colour index="18" rgb="#bb7744" word="0xb74" />
-  <colour index="19" rgb="#999900" word="0x990" />
-  <colour index="20" rgb="#ff6666" word="0xf66" />
-  <colour index="21" rgb="#00ff00" word="0x0f0" />
-  <colour index="22" rgb="#999999" word="0x999" />
-  <colour index="23" rgb="#dd8855" word="0xd85" />
-  <colour index="24" rgb="#ff8822" word="0xf82" />
-  <colour index="25" rgb="#55ff55" word="0x5f5" />
-  <colour index="26" rgb="#ccaadd" word="0xcad" />
-  <colour index="27" rgb="#ffaa77" word="0xfa7" />
-  <colour index="28" rgb="#88ff77" word="0x8f7" />
-  <colour index="29" rgb="#ffdddd" word="0xfdd" />
-  <colour index="30" rgb="#eeeeee" word="0xeee" />
-  <colour index="31" rgb="#ffeeff" word="0xfef" />
+  <colour index="19" rgb="#ff6666" word="0xf66" />
+  <colour index="20" rgb="#00ff00" word="0x0f0" />
+  <colour index="21" rgb="#999999" word="0x999" />
+  <colour index="22" rgb="#dd8855" word="0xd85" />
+  <colour index="23" rgb="#ff8822" word="0xf82" />
+  <colour index="24" rgb="#ff8877" word="0xf87" />
+  <colour index="25" rgb="#cc99ff" word="0xc9f" />
+  <colour index="26" rgb="#55ff55" word="0x5f5" />
+  <colour index="27" rgb="#bbbbbb" word="0xbbb" />
+  <colour index="28" rgb="#ffbb66" word="0xfb6" />
+  <colour index="29" rgb="#88ff77" word="0x8f7" />
+  <colour index="30" rgb="#ffdddd" word="0xfdd" />
+  <colour index="31" rgb="#eeeeee" word="0xeee" />
  </palette>
 </spritesheet>
