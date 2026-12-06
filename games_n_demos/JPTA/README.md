@@ -41,6 +41,20 @@ the first, smaller level (`assets/example.tmx`) is tiled, so that its edges
 join up as the artist drew them. Open it in Tiled to change it, or make
 another (`python3 genmap.py --seed N`, from `assets`).
 
+The game is built with `assets/level1_3.tmx` unless `make
+LEVEL=level1_2.tmx` (or another map) says otherwise, after touching the
+map to build the assets again.
+
+`assets/level1_2.tmx` is 512x128 tiles, made by `assets/genmap1_2.py`,
+which tiles it the same way. John runs along the surface among cockatoos
+and wombats until a wall of radioactive barrels stops him. A ladder takes
+him down to a massive cavern of wombats and spikes, with ledges in it.
+Ladders lead down from its floor to small caves with power ups, which go
+nowhere. At the cavern's far end a ladder goes up to the surface past the
+barrels, where there are more wombats. The map's `clear_x` property (500)
+is where the stage is cleared: John runs off the screen on his own while
+STAGE CLEARED flashes, and the game goes back to the title screen.
+
 The enemies and power ups, and where John starts, are objects in its
 `actors` layer, their type one of `john`, `coin`, `heart`, `star`, or the
 name of an enemy in `assets/enemies` (`wombat`, `cockatoo`); an enemy's

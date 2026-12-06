@@ -581,4 +581,5 @@ def main():
 	print("%s: %dx%d, %d rooms, %d ladders, %s; %d cells tiled by their 4 neighbours"
 	      % (args.o, W, H, len(rooms), len(lv.ladders), ", ".join("%d %ss" % (n, k) for k, n in sorted(kinds.items())), misses))
 
-main()
+if __name__ == "__main__":
+	main()

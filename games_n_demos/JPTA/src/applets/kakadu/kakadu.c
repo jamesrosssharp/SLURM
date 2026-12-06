@@ -1,7 +1,7 @@
 /*
  * The Kakadu level (an applet, applet.h): John walks around level 1; the view follows him. Left and right
  * walk, up and down climb ladders, B jumps (higher the longer it's held),
- * A fires his 10% GST ray, and off a ledge he falls. The enemies and power ups are in actors.c.
+ * A fires his 10% GST ray (again and again, held), and off a ledge he falls. The enemies and power ups are in actors.c.
  *
  * The tile set has 512 tiles but a background layer can only name 256 (one
  * byte a tile), so the level is split over both background layers
@@ -21,7 +21,11 @@
  * The level is 16384 pixels across, too far for a position in 1/16 pixels
  * in a short: positions are longs (fx_t, jpta.h), the rest shorts.
  *
- * Out of hearts, the level ends (APPLET_DIED), leaving its score in
+ * When John gets to the map's clear_x column (STAGE_CLEAR_X, level.h) on
+ * the ground, the stage is cleared: the keys do nothing, the view stops,
+ * and he runs off the screen to the right while STAGE CLEARED flashes;
+ * then the level ends (APPLET_CLEARED). Out of hearts, it ends
+ * (APPLET_DIED). Either way it leaves its score in
  * last_score, and the loader shows the game over screen, then the title. It fades in from black each time. Its music goes round the
  * tunes of JPTE_1.IT, each twice then faded out, on through that. All the level's
  * flash reads go through flash_copy() (music.h), between the music's.
@@ -44,7 +48,7 @@
 #define BG_LEFT		24	/* screen (0, 0) in background raster coordinates */
 #define BG_TOP		16
 
-#define SHOT_GAP	12	/* frames between shots */
+#define SHOT_GAP	12	/* frames between shots, A held */
 #define FADE_IN		32	/* frames to fade the level in from black */
 
 /* John's speed, in 1/16 pixel (per frame, and per frame per frame) */
@@ -56,6 +60,7 @@
 #define ANIM_TICK	3	/* frames per tick of the player's animations (its ticks) */
 #define HURT_SHOW	30	/* frames of the hurt animation (and its last frame), from being hurt */
 #define CLIMB_STEP_PX	6	/* pixels climbed per frame of climbing */
+#define CLEAR_AFTER	120	/* pixels he runs on, off the screen, before the stage ends */
 
 #define WORD_ADDR(p)	((unsigned short)(p) >> 1)
 
@@ -393,7 +398,7 @@ short solid(short x0, short y0, short x1, short y1)
 #define GRAVITY		5	/* 1/16 pixel per frame per frame */
 #define MAX_FALL	80
 #define CLIMB_SPEED	16
-#define JUMP_SPEED	116	/* up to about 84 pixels high: onto the island and the ledges */
+#define JUMP_SPEED	124	/* up to about 96 pixels high (v * v / 2g / 16): onto the islands and the ledges */
 #define JUMP_CUT	32	/* letting go of A early: rise no faster than this */
 
 /* Would John's box hit anything with his sprite at pixel x, y? Only the
@@ -636,6 +641,8 @@ short applet_main(short player)
 	unsigned short prev_keys = 0;
 	short reload = 0;
 	short fade = 0;			/* frames into the fade in */
+	short cam_x = 0, cam_y = 0;
+	short clearing = 0;		/* frames since the stage was cleared: 0, not yet */
 
 	me = &looks[player];
 
@@ -658,10 +665,14 @@ short applet_main(short player)
 	while (1)
 	{
 		unsigned short keys;
-		short dx = 0, dy = 0, x, y, cam_x, cam_y, frame;
+		short dx = 0, dy = 0, x, y, frame;
 		short hurting;
 
 		keys = __in(0x1001);
+#if STAGE_CLEAR_X
+		if (clearing)
+			keys = 0;	/* he runs on his own */
+#endif
 		if (keys & KEY_LEFT)
 			dx--;
 		if (keys & KEY_RIGHT)
@@ -670,19 +681,52 @@ short applet_main(short player)
 			dy--;
 		if (keys & KEY_DOWN)
 			dy++;
+#if STAGE_CLEAR_X
+		if (clearing)
+		{
+			/* off the screen and on, through the edge of the level:
+			 * the ground is flat to there */
+			clearing++;
+			dx = 1;
+			john.vx = MAX_SPEED;
+			john.x += MAX_SPEED;
+			if (PX(john.x) - cam_x >= SCREEN_W + CLEAR_AFTER)
+			{
+				last_score = score;
+				blank();
+				return APPLET_CLEARED;
+			}
+		}
+		else
+#endif
 		update_john(&john, dx, dy, (keys & KEY_B) && !(prev_keys & KEY_B), (keys & KEY_B) != 0);
+#if STAGE_CLEAR_X
+		/* at the end of the stage, on the ground */
+		if (!clearing && john.on_ground && PX(john.x) + CENTRE >= STAGE_CLEAR_X * 16)
+		{
+			clearing = 1;
+			john.ducking = 0;
+			hurt = star = 0;
+		}
+#endif
 
 		/* the view follows John, up to the edges of the level, and the
-		 * map window follows the view, before anything else moves */
+		 * map window follows the view, before anything else moves; once
+		 * the stage is cleared it stays */
 		x = PX(john.x);
 		y = PX(john.y);
-		cam_x = camera_x();
-		cam_y = camera_y();
+		if (!clearing)
+		{
+			cam_x = camera_x();
+			cam_y = camera_y();
+		}
 		follow_camera(cam_x, cam_y);
 
 		if (reload)
 			reload--;
-		if ((keys & KEY_A) && !(prev_keys & KEY_A) && !reload)
+		/* A held fires every SHOT_GAP frames, whatever else he's doing
+		 * (jumping, climbing, ducking) */
+		if ((keys & KEY_A) && !reload)
 		{
 			/* from his gun, a little below the middle of him */
 			short gx = PX(john.x) + (facing_left ? 2 : JOHN_W - 2);
@@ -690,7 +734,8 @@ short applet_main(short player)
 			reload = SHOT_GAP;
 		}
 		prev_keys = keys;
-		if (!actors_update(cam_x, cam_y))
+		/* the enemies stop when the stage is cleared */
+		if (!clearing && !actors_update(cam_x, cam_y))
 		{
 			/* out of hearts */
 			last_score = score;	/* for the game over screen */
@@ -762,10 +807,17 @@ short applet_main(short player)
 		actors_draw(cam_x, cam_y);
 		/* blinking after he's hurt (but not while it shows); flashing with a
 		 * star. A taller player's feet where John's are */
-		if (!(hurt & 4) || hurting)
+		if ((!(hurt & 4) || hurting) && x - cam_x < SCREEN_W)
 			sprite_raw(SPRITE_RAM + pending * SLOT_WORDS, x - cam_x, y - cam_y - (me->h - JOHN_H), JOHN_W, me->h,
 				   star && (star > 120 || (star & 8)) && (star & 4) ? PAL_JOHN_BRIGHT : PAL_JOHN);
 		hud_draw();
+#if STAGE_CLEAR_X
+		if (clearing & 16)
+		{
+			sprite_frame(K_BANNER, SCREEN_W / 2, 92, PAL_KAKADU);
+			sprite_frame(K_BANNER + 1, SCREEN_W / 2, 116, PAL_KAKADU);
+		}
+#endif
 
 		show();
 		if (fade <= FADE_IN)

@@ -3,7 +3,7 @@
  * up, then loads and runs the applets in turn: the opening crawl, then the
  * title screen, then the Kakadu level's intro screen and the level as the
  * player chose; when he is out of hearts, the game over screen, and back
- * to the title screen.
+ * to the title screen (straight back, if he clears the stage).
  *
  * Loading reads flash with flash_copy() (music.c), which shares it with
  * the music player, so the music carries on through it: the crawl starts
@@ -77,8 +77,10 @@ int main(void)
 		flags = run(APPLET_TITLE, 0);
 		player = flags & APPLET_PETE ? PLAYER_PETE : PLAYER_JOHN;
 		run(APPLET_RANGER, player);
-		run(APPLET_KAKADU, player);	/* until he's out of hearts */
-		run(APPLET_GAMEOVER, 0);
+		/* until he's out of hearts, or clears the stage: then
+		 * straight back to the title */
+		if (!(run(APPLET_KAKADU, player) & APPLET_CLEARED))
+			run(APPLET_GAMEOVER, 0);
 	}
 	return 0;
 }

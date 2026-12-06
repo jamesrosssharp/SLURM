@@ -24,9 +24,12 @@
 #	                text, "A long time ago...", and     crawl
 #	                its picture with the stars
 #	  level.h     where the maps are in flash, the tile palette and the
-#	              collision tables, where John starts, and where the
+#	              collision tables, where John starts, where the
 #	              enemies and power ups are in flash (the map's 'actors'
-#	              objects)
+#	              objects), and where the stage is cleared (its clear_x)
+#
+#	The level is the map named by $LEVEL (the Makefile's LEVEL), or
+#	level1_3.tmx.
 #	  john.h      the players' frames: flash address, size and palette
 #	              (sprites/john_right_*_sheet.xml, sprites/peter_sheet.xml)
 #	  kakadu.h    the enemy and power up frames: where they are and their size
@@ -88,7 +91,16 @@ def rgb444(img, n):
 #	The level
 #
 
-w, h, firstgid, tsx, layers = tmx2bg.load_map("level1.tmx")
+LEVEL = os.environ.get("LEVEL") or "level1_3.tmx"
+w, h, firstgid, tsx, layers = tmx2bg.load_map(LEVEL)
+# Where the stage is cleared: the map's int property clear_x, a column (0:
+# never)
+CLEAR_X = 0
+for prop in tmx2bg.ET.parse(LEVEL).getroot().findall("properties/property"):
+	if prop.get("name") == "clear_x":
+		CLEAR_X = int(prop.get("value"))
+if not 0 <= CLEAR_X < w:
+	tmx2bg.fail("%s: clear_x is %d, outside the map" % (LEVEL, CLEAR_X))
 if w < WINDOW_W or w % 2:
 	tmx2bg.fail("the map must be an even number of tiles wide, and at least %d, not %d" % (WINDOW_W, w))
 tiles = tmx2bg.tileset_image(tsx)
@@ -295,6 +307,30 @@ for name, sprite, anim, which, mirror, anchor in KANIMS:
 			kframes.append(("%s%s%d" % (name, side, i), f))
 			kxy[kframes[-1][0]] = (x - ax, y - ay)
 
+# "STAGE" and "CLEARED", flashed when the stage is cleared: in the font
+# (Font.png, see the title below) at twice its size, in the sheet's
+# nearest colour to gold with a shadow (its nearest to black) two pixels
+# down and right. Each anchored at the middle of its top.
+BANNER = ["STAGE", "CLEARED"]
+def knearest(rgb):
+	return min(range(1, len(ksh.palette)), key=lambda i: sum((a - b) ** 2 for a, b in zip(ksh.palette[i], rgb)))
+_font = Image.open("Font.png").convert("1")
+_fpx = _font.load()
+banner_ink, banner_shadow = knearest((255, 190, 100)), knearest((0, 0, 0))
+kanims.append(("BANNER", len(kframes), len(BANNER), 16 * max(map(len, BANNER)) + 2, 18))
+for i, text in enumerate(BANNER):
+	bw = 16 * len(text) + 2
+	pic = [[0] * bw for _ in range(18)]
+	for d, ink in ((2, banner_shadow), (0, banner_ink)):
+		for k, ch in enumerate(text):
+			c = ord(ch) - 32
+			for y in range(16):
+				for x in range(16):
+					if _fpx[c * 8 + x // 2, y // 2]:
+						pic[y + d][k * 16 + x + d] = ink
+	kframes.append(("BANNER%d" % i, pic))
+	kxy["BANNER%d" % i] = (-(bw // 2), 0)
+
 # An animation played as its sprite plays it: each of the sprite's frames
 # in turn, round its loop, each for its ticks + 1 frames (as spriter shows
 # it, and enemies are played). The sheet has each different frame once:
@@ -440,12 +476,12 @@ def skyline(order):
 		sky[c:c + ww] = [y + fh] * ww
 	return max(sky), place
 
-krows, kplace = min(skyline(sorted(kunique, key=key)) for key in (
+krows, kplace = min((skyline(sorted(kunique, key=key)) for key in (
 	lambda nf: (-len(nf[1]), -len(nf[1][0])),		# tallest
 	lambda nf: (-len(nf[1][0]), -len(nf[1])),		# widest
 	lambda nf: -len(nf[1]) * len(nf[1][0]),			# biggest
 	lambda nf: -max(len(nf[1]), len(nf[1][0])),		# longest side
-))
+	)), key=lambda rp: rp[0])		# (on a tie, the first)
 if krows > KAKADU_A_ROWS + KAKADU_VROWS:
 	tmx2bg.fail("the enemy frames need %d rows, more than the %d in KAKADU_RAM and the %d at KAKADU_VRAM"
 		    % (krows, KAKADU_A_ROWS, KAKADU_VROWS))
@@ -1019,7 +1055,7 @@ if h < WIN_H:
 chunks_w, chunks_h = (w + SPAWN_CHUNK - 1) // SPAWN_CHUNK, (h + SPAWN_CHUNK - 1) // SPAWN_CHUNK
 john_start = None
 spawns = []
-for kind, ox, oy, ow, oh in tmx2bg.load_objects("level1.tmx"):
+for kind, ox, oy, ow, oh in tmx2bg.load_objects(LEVEL):
 	col, row = int(ox) // 16, int(oy) // 16
 	if kind == "john":
 		john_start = (int(ox), int(oy + oh))
@@ -1031,21 +1067,21 @@ for kind, ox, oy, ow, oh in tmx2bg.load_objects("level1.tmx"):
 		x, y, kind = int(ox + ow / 2), int(oy + max(oh, 1)), ENEMY_SPAWN + ENEMY_NAMES.index(kind)
 		col, row = x // 16, (y - 1) // 16
 	else:
-		tmx2bg.fail("level1.tmx: an object of type %r at %d, %d: not one of john, %s, or an enemy (%s)"
-			    % (kind, ox, oy, ", ".join(POWER_UPS), ", ".join(ENEMY_NAMES)))
+		tmx2bg.fail("%s: an object of type %r at %d, %d: not one of john, %s, or an enemy (%s)"
+			    % (LEVEL, kind, ox, oy, ", ".join(POWER_UPS), ", ".join(ENEMY_NAMES)))
 	if not (0 <= col < w and 0 <= row < h):
-		tmx2bg.fail("level1.tmx: a %s outside the map, at %d, %d" % (kind, ox, oy))
+		tmx2bg.fail("%s: a %s outside the map, at %d, %d" % (LEVEL, kind, ox, oy))
 	spawns.append(((row // SPAWN_CHUNK) * chunks_w + col // SPAWN_CHUNK, col, row, kind, x, y))
 if john_start is None:
-	tmx2bg.fail("level1.tmx: no object of type 'john', for where he starts")
+	tmx2bg.fail("%s: no object of type 'john', for where he starts" % LEVEL)
 spawns.sort()
 spawn_index = []
 for c in range(chunks_w * chunks_h + 1):
 	spawn_index.append(sum(1 for sp in spawns if sp[0] < c) if c < chunks_w * chunks_h else len(spawns))
 for c in range(chunks_w * chunks_h):
 	if spawn_index[c + 1] - spawn_index[c] > SPAWN_CHUNK_MAX:
-		tmx2bg.fail("level1.tmx: %d enemies and power ups in the %d tiles square at column %d, row %d: %d at most"
-			    % (spawn_index[c + 1] - spawn_index[c], SPAWN_CHUNK, c % chunks_w * SPAWN_CHUNK,
+		tmx2bg.fail("%s: %d enemies and power ups in the %d tiles square at column %d, row %d: %d at most"
+			    % (LEVEL, spawn_index[c + 1] - spawn_index[c], SPAWN_CHUNK, c % chunks_w * SPAWN_CHUNK,
 			       c // chunks_w * SPAWN_CHUNK, SPAWN_CHUNK_MAX))
 spawn_index_offset = len(bundle)
 for v in spawn_index:
@@ -1106,7 +1142,7 @@ def flash_word(offset):
 	return FLASH_IMAGE_WORD + (BUNDLE_OFFSET + offset) // 2
 
 with open("level.h", "w") as f:
-	f.write("/* level.h: generated from level1.tmx by gen-assets.py, do not edit */\n\n")
+	f.write("/* level.h: generated from %s by gen-assets.py, do not edit */\n\n" % LEVEL)
 	f.write("#define LEVEL_W\t\t%d\t/* tiles */\n" % w)
 	f.write("#define LEVEL_H\t\t%d\n" % h)
 	f.write("#define TILESET0\t0x%04x\t/* word address of tiles 0-255 */\n" % TILESET0)
@@ -1125,6 +1161,9 @@ with open("level.h", "w") as f:
 	f.write("#define TILES_FLASH1\t0x%xUL\n#define TILES_WORDS1\t%d\n\n" % (flash_word(256 * 256 // 2), KAKADU_VRAM - TILESET1))
 	f.write("/* Where John starts: the left of his sprite, and his feet (pixels) */\n")
 	f.write("#define JOHN_START_X\t%d\n#define JOHN_START_FEET\t%d\n\n" % john_start)
+	f.write("/* The stage is cleared when John gets to this column (the map's clear_x):\n")
+	f.write(" * 0, never */\n")
+	f.write("#define STAGE_CLEAR_X\t%d\n\n" % CLEAR_X)
 	f.write("/* The enemies and power ups (struct spawn, actors.c), N_SPAWNS of them, in\n")
 	f.write(" * flash at SPAWN_FLASH, SPAWN_WORDS words each, in chunks of the map\n")
 	f.write(" * SPAWN_CHUNK tiles square, SPAWN_CHUNKS_W of them across, row by row. At\n")
@@ -1203,7 +1242,8 @@ with open("kakadu.h", "w") as f:
 	f.write("\tshort x, y;\t\t/* the top left corner from the animation's anchor */\n};\n\n")
 	f.write("/* Frames: each animation's first (_R facing right, _L the same mirrored),\n")
 	f.write(" * how many, and the size of the box round them. The anchor is the middle\n")
-	f.write(" * of the box, but its top left corner for %s. The enemies' frames\n"
+	f.write(" * of the box, but its top left corner for %s, and the middle of the\n"
+		" * top of each of BANNER's (STAGE, CLEARED). The enemies' frames\n"
 		% " and ".join(a[0] for a in KANIMS if a[5] == "corner"))
 	f.write(" * are from K_ENEMY on (enemies.h) */\n")
 	for name, first, n, bw, bh in kanims:
