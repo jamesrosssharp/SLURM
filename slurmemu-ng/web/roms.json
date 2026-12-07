@@ -22,5 +22,11 @@
         "name": "Bloodlust",
         "description": "A parallax scrolling shooter with copper effects.",
         "source": "BloodLust/build/bloodlust.bin"
+    },
+    {
+        "id": "slurmdemo",
+        "name": "SLURM Demo",
+        "description": "A demo of SLURM16's features: sprite and background scrolling, raster bars and alpha text, plasma, a 3D torus, raycasting and a tunnel.",
+        "source": "SlurmDemo/build/slurm_demo.bin"
     }
 ]
