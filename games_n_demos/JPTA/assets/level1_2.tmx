@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <map version="1.10" tiledversion="1.11.0" orientation="orthogonal" renderorder="right-down" width="512" height="128" tilewidth="16" tileheight="16" infinite="0" nextlayerid="3" nextobjectid="122">
  <properties>
-  <property name="gravity" type="int" value="3"/>
   <property name="clear_x" type="int" value="500"/>
+  <property name="gravity" type="int" value="3"/>
  </properties>
  <tileset firstgid="1" source="tiles1.tsx"/>
  <layer id="1" name="Tile Layer 1" width="512" height="128">
@@ -245,7 +245,7 @@
   <object id="105" type="wombat" x="6576" y="272" width="160" height="16"/>
   <object id="106" type="wombat" x="6848" y="256" width="128" height="16"/>
   <object id="107" type="wombat" x="7152" y="224" width="128" height="16"/>
-  <object id="108" type="wombat" x="7440" y="208" width="176" height="16"/>
+  <object id="108" type="wombat" x="7441" y="208" width="176" height="16"/>
   <object id="109" type="wombat" x="3568" y="688" width="96" height="16"/>
   <object id="110" type="wombat" x="4080" y="704" width="96" height="16"/>
   <object id="111" type="wombat" x="4608" y="720" width="96" height="16"/>
