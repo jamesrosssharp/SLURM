@@ -1,7 +1,6 @@
 #version 330 core
 out vec4 FragColor;
   
-in vec3 ourColor;
 in vec2 TexCoord;
 
 uniform sampler2D BG0Texture;
@@ -14,13 +13,13 @@ uniform sampler2D alphaOverride;
 
 uniform float videoMode;
 
-uniform sampler1D xpan;
+uniform sampler2D xpan;	// 1 x 525
 
 void main()
 {
 	vec2 t = TexCoord;
 
-	float xp = texture(xpan, t.y).r;
+	float xp = texture(xpan, vec2(0.5, t.y)).r;
 
 	t.x += xp / 800.0;
 
@@ -42,7 +41,7 @@ void main()
 	float sp = texture(SpritesTexture, t).r;
 	vec2  pal;
 
-	pal.x = 0;
+	pal.x = 0.0;
 
 	// Priority as gfx.v / background_controller2.v: sprites, then
 	// background layer 0, then background layer 1.
@@ -60,6 +59,6 @@ void main()
 	float over = texture(alphaOverride, (vec2(0.0, TexCoord.y))).r;
 	float alpha = texture(alphaOverride, (vec2(1.5, TexCoord.y))).r;
 
-	if ((over == 1.0) && (pal.x != 0))
+	if ((over == 1.0) && (pal.x != 0.0))
 		FragColor.a = alpha;
 }

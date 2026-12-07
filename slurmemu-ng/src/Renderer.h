@@ -33,11 +33,16 @@ SOFTWARE.
 
 #define GL_GLEXT_PROTOTYPES 
 
+#ifdef __EMSCRIPTEN__
+/* WebGL 2: OpenGL ES 3.0 */
+#include <GLES3/gl3.h>
+#else
 #include <GL/gl.h>
 #include <GLES3/gl3.h>
 #include <GLES3/gl32.h>
 #include <GL/glext.h>
 #include <GL/glcorearb.h>
+#endif
 
 #include "FrameSnapshot.h"
 #include <vector>
@@ -50,7 +55,8 @@ class Renderer {
 
         /* Draw a frame. Returns the CPU time taken in ms. If the sprite
          * collisions of an earlier frame are ready, they are copied to
-         * 'collisions' (256 words) and gotCollisions is set. */
+         * 'collisions' (256 words) and gotCollisions is set. Under
+         * WebGL there are none: the caller finds them on the CPU. */
         float renderScene(const FrameSnapshot& s, int w, int h,
                           std::uint32_t* collisions, bool& gotCollisions);
 
@@ -99,5 +105,12 @@ class Renderer {
         std::vector<GLuint>  m_indexData;
 
         std::uint32_t m_collisionSSBO[256];
+
+#ifdef __EMSCRIPTEN__
+        /* WebGL lacks the desktop's BGRA and 1_5_5_5_REV texture formats:
+         * the palette and 5 bpp memory are converted to RGBA8 for it */
+        std::vector<std::uint32_t> m_paletteRGBA;
+        std::vector<std::uint32_t> m_mem5bppRGBA;
+#endif
 };
 

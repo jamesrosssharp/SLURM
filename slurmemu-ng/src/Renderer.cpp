@@ -61,7 +61,6 @@ static const char* vanilla_fragment_shader  =
 "#version 330 core                                                     \n"
 "out vec4 FragColor;                                                   \n"
 "                                                                      \n"
-"in vec3 ourColor;                                                     \n"
 "in vec2 TexCoord;                                                     \n"
 "                                                                      \n"
 "uniform sampler2D texture1;                                           \n"
@@ -188,26 +187,28 @@ Renderer::Renderer()    :
 
     glBindTexture(GL_TEXTURE_2D, m_textures[kBG0TextureOut]);
 
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, TOTAL_X, TOTAL_Y, 0, GL_RED, GL_UNSIGNED_BYTE, 0);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, TOTAL_X, TOTAL_Y, 0, GL_RED, GL_UNSIGNED_BYTE, 0);
 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 
     glBindTexture(GL_TEXTURE_2D, m_textures[kBG1TextureOut]);
 
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, TOTAL_X, TOTAL_Y, 0, GL_RED, GL_UNSIGNED_BYTE, 0);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, TOTAL_X, TOTAL_Y, 0, GL_RED, GL_UNSIGNED_BYTE, 0);
 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 
     glBindTexture(GL_TEXTURE_2D, m_textures[kSpriteTextureOut]);
 
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, TOTAL_X, TOTAL_Y, 0, GL_RED, GL_UNSIGNED_BYTE, 0);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, TOTAL_X, TOTAL_Y, 0, GL_RED, GL_UNSIGNED_BYTE, 0);
 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 
+#ifndef __EMSCRIPTEN__
     glGenBuffers(2, m_ssbo);
+#endif
     m_fence[0] = m_fence[1] = 0;
     m_frame = 0;
 
@@ -233,6 +234,7 @@ float Renderer::renderScene(const FrameSnapshot& s, int w, int h,
     m_frame++;
     gotCollisions = false;
 
+#ifndef __EMSCRIPTEN__
     if (m_fence[prev])
     {
         GLenum r = glClientWaitSync(m_fence[prev], 0, 0);
@@ -252,6 +254,10 @@ float Renderer::renderScene(const FrameSnapshot& s, int w, int h,
         glDeleteSync(m_fence[prev]);
         m_fence[prev] = 0;
     }
+#else
+    (void)prev;
+    (void)collisions;
+#endif
 
 
     // Render BG0
@@ -262,7 +268,7 @@ float Renderer::renderScene(const FrameSnapshot& s, int w, int h,
     glBindBuffer(GL_ARRAY_BUFFER, m_vertexBufferID);
 	glBufferData(GL_ARRAY_BUFFER, m_vertexData.size() * sizeof(GLfloat), m_vertexData.data(), GL_STATIC_DRAW);
 
-    glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, m_textures[kBG0TextureOut], 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_textures[kBG0TextureOut], 0);
 
     // Set the list of draw buffers.
     GLenum DrawBuffers[1] = {GL_COLOR_ATTACHMENT0};
@@ -291,7 +297,7 @@ float Renderer::renderScene(const FrameSnapshot& s, int w, int h,
     glBindTexture(GL_TEXTURE_2D, m_textures[kMem8bppTexture]);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST); 
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, 256, 512, 0,
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 256, 512, 0,
                  GL_RED, GL_UNSIGNED_BYTE, s.mem);
 
     glUniform1i(glGetUniformLocation(m_backgroundShaderProgram, "mem_8bpp"), 2);
@@ -302,7 +308,7 @@ float Renderer::renderScene(const FrameSnapshot& s, int w, int h,
     {
         const BGLayerSnapshot& bg = s.bg[layer];
 
-        glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, m_textures[layer == 0 ? kBG0TextureOut : kBG1TextureOut], 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_textures[layer == 0 ? kBG0TextureOut : kBG1TextureOut], 0);
 
         glUniform1f(glGetUniformLocation(m_backgroundShaderProgram, "tilemap_addr"), bg.tilemap_addr);
         glUniform1f(glGetUniformLocation(m_backgroundShaderProgram, "tileset_addr"), bg.tileset_addr);
@@ -320,7 +326,7 @@ float Renderer::renderScene(const FrameSnapshot& s, int w, int h,
 
     // Render sprites
 
-    glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, m_textures[kSpriteTextureOut], 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_textures[kSpriteTextureOut], 0);
 
     glUseProgram(m_spriteShaderProgram);
     
@@ -335,25 +341,43 @@ float Renderer::renderScene(const FrameSnapshot& s, int w, int h,
     glBindTexture(GL_TEXTURE_2D, m_textures[kMem5bppTexture]);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST); 
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+#ifdef __EMSCRIPTEN__
+    /* each word: r = bits 0-4, g = 5-9, b = 10-14, a = 15, as 1_5_5_5_REV */
+    m_mem5bppRGBA.resize(65536);
+    for (int i = 0; i < 65536; i++)
+    {
+        std::uint32_t v = s.mem[i];
+        std::uint32_t r = v & 31, g = (v >> 5) & 31, b = (v >> 10) & 31;
+        r = (r * 255 + 15) / 31; g = (g * 255 + 15) / 31; b = (b * 255 + 15) / 31;
+        m_mem5bppRGBA[i] = r | (g << 8) | (b << 16) | ((v & 0x8000) ? 0xff000000u : 0);
+    }
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 256, 256, 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, m_mem5bppRGBA.data());
+#else
      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 256, 0,
                  GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, s.mem);
+#endif
     
     glUniform1i(glGetUniformLocation(m_spriteShaderProgram, "mem_4bpp"), 1);
     glUniform1i(glGetUniformLocation(m_spriteShaderProgram, "mem_5bpp"), 4);
     glUniform1i(glGetUniformLocation(m_spriteShaderProgram, "sp_dat"), 3);
 
+#ifndef __EMSCRIPTEN__
     memset(m_collisionSSBO, 0, sizeof(m_collisionSSBO));
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_ssbo[cur]);
     glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(m_collisionSSBO), &m_collisionSSBO, GL_DYNAMIC_READ);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m_ssbo[cur]);
+#endif
 
     glBindVertexArray(m_vertexArrayID);
     glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 
     // The shader's writes to the collision buffer must be visible to the map
     // next frame; the fence says when they are done
+#ifndef __EMSCRIPTEN__
     glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT | GL_CLIENT_MAPPED_BUFFER_BARRIER_BIT);
     m_fence[cur] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+#endif
 
     // Render copper
     glViewport(0, 0, w, h);
@@ -425,8 +449,21 @@ float Renderer::renderScene(const FrameSnapshot& s, int w, int h,
     glBindTexture(GL_TEXTURE_2D, m_textures[kPaletteTexture]);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST); 
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+#ifdef __EMSCRIPTEN__
+    /* each entry 0xARGB, as BGRA 4_4_4_4_REV */
+    m_paletteRGBA.resize(256 * TOTAL_Y);
+    for (int i = 0; i < 256 * TOTAL_Y; i++)
+    {
+        std::uint32_t v = s.palette[i];
+        std::uint32_t b = v & 15, g = (v >> 4) & 15, r = (v >> 8) & 15, a = (v >> 12) & 15;
+        m_paletteRGBA[i] = (r * 17) | ((g * 17) << 8) | ((b * 17) << 16) | ((a * 17) << 24);
+    }
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 256, 525, 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, m_paletteRGBA.data());
+#else
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 525, 0,
                  GL_BGRA, GL_UNSIGNED_SHORT_4_4_4_4_REV, s.palette);
+#endif
 
     glUniform1i(glGetUniformLocation(m_layersShaderProgram, "PaletteTexture"), 2);
 
@@ -436,15 +473,15 @@ float Renderer::renderScene(const FrameSnapshot& s, int w, int h,
     glBindTexture(GL_TEXTURE_2D, m_textures[kAlphaOverrideTexture]);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST); 
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, 2, 525, 0,
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, 2, 525, 0,
                  GL_RED, GL_FLOAT, s.alphaOverride);
 
     // Load x pan texture
     glActiveTexture(GL_TEXTURE5);
-    glBindTexture(GL_TEXTURE_1D, m_textures[kXPanTexture]);
-    glTexParameteri(GL_TEXTURE_1D,GL_TEXTURE_MAG_FILTER,GL_NEAREST); 
-    glTexParameteri(GL_TEXTURE_1D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
-    glTexImage1D(GL_TEXTURE_1D, 0, GL_R32F, 525, 0,
+    glBindTexture(GL_TEXTURE_2D, m_textures[kXPanTexture]);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST); 
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, 1, 525, 0,
                  GL_RED, GL_FLOAT, s.xpan);
 
 
@@ -466,8 +503,33 @@ float Renderer::renderScene(const FrameSnapshot& s, int w, int h,
     return msecs.count();
 }
 
-GLuint Renderer::loadShaders(const char* vertex_shader, const char* fragment_shader)
+#ifdef __EMSCRIPTEN__
+/* The shaders are written for desktop GLSL: give them GLSL ES 3.00's
+ * version line and default precisions in its place */
+static std::string toGLSLES(const char* src)
 {
+    std::string s(src);
+    std::size_t eol = s.find('\n');
+    if (s.compare(0, 8, "#version") == 0 && eol != std::string::npos)
+        s.erase(0, eol + 1);
+    return "#version 300 es\n"
+           "precision highp float;\n"
+           "precision highp int;\n"
+           "precision highp sampler2D;\n" + s;
+}
+#endif
+
+GLuint Renderer::loadShaders(const char* vertex_shader_in, const char* fragment_shader_in)
+{
+#ifdef __EMSCRIPTEN__
+    std::string vs = toGLSLES(vertex_shader_in), fs = toGLSLES(fragment_shader_in);
+    const char* vertex_shader = vs.c_str();
+    const char* fragment_shader = fs.c_str();
+#else
+    const char* vertex_shader = vertex_shader_in;
+    const char* fragment_shader = fragment_shader_in;
+#endif
+
     // Create the shaders
 	GLuint VertexShaderID = glCreateShader(GL_VERTEX_SHADER);
 	GLuint FragmentShaderID = glCreateShader(GL_FRAGMENT_SHADER);
@@ -483,12 +545,13 @@ GLuint Renderer::loadShaders(const char* vertex_shader, const char* fragment_sha
 	// Check Vertex Shader
 	glGetShaderiv(VertexShaderID, GL_COMPILE_STATUS, &Result);
 	glGetShaderiv(VertexShaderID, GL_INFO_LOG_LENGTH, &InfoLogLength);
-	if ( InfoLogLength > 0 ){
+	if ( InfoLogLength > 1 ){
 		std::vector<char> VertexShaderErrorMessage(InfoLogLength+1);
 		glGetShaderInfoLog(VertexShaderID, InfoLogLength, NULL, &VertexShaderErrorMessage[0]);
 		printf("%s\n", &VertexShaderErrorMessage[0]);
-	    throw std::runtime_error("Error compiling vertex shader");
     }
+	if ( Result != GL_TRUE )
+	    throw std::runtime_error("Error compiling vertex shader");
 
 	// Compile Fragment Shader
 	char const * FragmentSourcePointer = fragment_shader;
@@ -498,12 +561,13 @@ GLuint Renderer::loadShaders(const char* vertex_shader, const char* fragment_sha
 	// Check Fragment Shader
 	glGetShaderiv(FragmentShaderID, GL_COMPILE_STATUS, &Result);
 	glGetShaderiv(FragmentShaderID, GL_INFO_LOG_LENGTH, &InfoLogLength);
-	if ( InfoLogLength > 0 ){
+	if ( InfoLogLength > 1 ){
 		std::vector<char> FragmentShaderErrorMessage(InfoLogLength+1);
 		glGetShaderInfoLog(FragmentShaderID, InfoLogLength, NULL, &FragmentShaderErrorMessage[0]);
 		printf("%s\n", &FragmentShaderErrorMessage[0]);
-	    throw std::runtime_error("Error compiling fragment shader");
 	}
+	if ( Result != GL_TRUE )
+	    throw std::runtime_error("Error compiling fragment shader");
 
 	// Link the program
 	printf("Linking program\n");
@@ -515,12 +579,13 @@ GLuint Renderer::loadShaders(const char* vertex_shader, const char* fragment_sha
 	// Check the program
 	glGetProgramiv(ProgramID, GL_LINK_STATUS, &Result);
 	glGetProgramiv(ProgramID, GL_INFO_LOG_LENGTH, &InfoLogLength);
-	if ( InfoLogLength > 0 ){
+	if ( InfoLogLength > 1 ){
 		std::vector<char> ProgramErrorMessage(InfoLogLength+1);
 		glGetProgramInfoLog(ProgramID, InfoLogLength, NULL, &ProgramErrorMessage[0]);
 		printf("%s\n", &ProgramErrorMessage[0]);
-	    throw std::runtime_error("Error linking shader");
 	}
+	if ( Result != GL_TRUE )
+	    throw std::runtime_error("Error linking shader");
 
 	glDetachShader(ProgramID, VertexShaderID);
 	glDetachShader(ProgramID, FragmentShaderID);

@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SLURM16 in the browser: slurmemu-ng</title>
+<style>
+  :root {
+    --bg: #0e1013;
+    --panel: #171a1f;
+    --line: #2a2f37;
+    --text: #e6e8eb;
+    --muted: #8d95a1;
+    --accent: #7fd1a8;
+    --accent-ink: #0b2a1c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); }
+  header, main, footer { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+  header { padding-top: 28px; padding-bottom: 18px; display: flex; align-items: baseline;
+    gap: 14px; flex-wrap: wrap; }
+  header h1 { margin: 0; font: 700 26px/1.1 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    letter-spacing: .02em; }
+  header p { margin: 0; color: var(--muted); }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+  .screen-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  #screen { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 4px;
+    overflow: hidden; }
+  #screen:fullscreen { border-radius: 0; display: flex; align-items: center; justify-content: center; }
+  #canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; outline: none; }
+  #screen:fullscreen #canvas { width: auto; height: 100%; aspect-ratio: 4 / 3; max-width: 100%; }
+
+  #overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 10px; background: rgba(8, 9, 11, .82); text-align: center; padding: 20px;
+    cursor: default; }
+  #overlay.hidden { display: none; }
+  #overlay.clickable { cursor: pointer; }
+  #overlay strong { font: 600 20px/1.3 ui-monospace, Menlo, Consolas, monospace; }
+  #overlay span { color: var(--muted); }
+
+  .toolbar { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+  .toolbar .now { margin-right: auto; color: var(--muted); font-size: 14px; }
+  .toolbar .now b { color: var(--text); font-weight: 600; }
+  .toolbar .fps { color: var(--muted); font: 13px ui-monospace, Menlo, Consolas, monospace; min-width: 6ch; }
+  button, .file { font: inherit; font-size: 14px; color: var(--text); background: #222730;
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  button:hover, .file:hover { border-color: #3b4350; }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible, .file:focus-within, .rom:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  aside h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
+    margin: 4px 0 10px; font-weight: 600; }
+  .roms { display: flex; flex-direction: column; gap: 8px; }
+  .rom { text-align: left; display: block; width: 100%; padding: 12px 14px; border-radius: 8px;
+    background: var(--panel); border: 1px solid var(--line); }
+  .rom b { display: block; font-size: 15px; margin-bottom: 2px; }
+  .rom span { display: block; color: var(--muted); font-size: 13px; line-height: 1.4; }
+  .rom[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+  .file { display: block; text-align: center; margin-top: 8px; }
+  .file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+
+  .keys { margin-top: 22px; }
+  .keys table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  .keys td { padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .keys td:first-child { color: var(--muted); }
+  kbd { font: 12px ui-monospace, Menlo, Consolas, monospace; background: #222730; border: 1px solid var(--line);
+    border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px; }
+
+  /* on-screen buttons, for touch screens */
+  .pad { display: none; justify-content: space-between; align-items: center; margin-top: 14px;
+    user-select: none; -webkit-user-select: none; touch-action: none; }
+  @media (pointer: coarse) { .pad { display: flex; } }
+  .dpad { display: grid; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(3, 56px); gap: 4px; }
+  .dpad [data-b="0"] { grid-area: 1 / 2; } .dpad [data-b="2"] { grid-area: 2 / 1; }
+  .dpad [data-b="3"] { grid-area: 2 / 3; } .dpad [data-b="1"] { grid-area: 3 / 2; }
+  .ab { display: flex; gap: 14px; }
+  .ab button { width: 66px; height: 66px; border-radius: 50%; font-weight: 700; font-size: 18px; }
+  .pad button { padding: 0; touch-action: none; }
+  .pad button.held { background: var(--accent); color: var(--accent-ink); }
+
+  footer { color: var(--muted); font-size: 13px; padding-top: 28px; padding-bottom: 28px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>SLURM16</h1>
+  <p>The SLURM16 games console, emulated by slurmemu-ng compiled to WebAssembly.</p>
+</header>
+
+<main>
+  <section>
+    <div class="screen-wrap">
+      <div id="screen">
+        <canvas id="canvas" width="640" height="480" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+        <div id="overlay"><strong>Loading the emulator…</strong></div>
+      </div>
+      <div class="toolbar">
+        <div class="now" id="now">No game loaded</div>
+        <div class="fps" id="fps" title="Emulated frames a second (the hardware runs at 59.5)"></div>
+        <button id="pause" disabled>Pause</button>
+        <button id="reset" disabled>Reset</button>
+        <button id="fullscreen">Full screen</button>
+      </div>
+      <div class="pad" aria-label="On-screen controls">
+        <div class="dpad">
+          <button data-b="0" aria-label="Up">▲</button>
+          <button data-b="2" aria-label="Left">◀</button>
+          <button data-b="3" aria-label="Right">▶</button>
+          <button data-b="1" aria-label="Down">▼</button>
+        </div>
+        <div class="ab">
+          <button data-b="5">B</button>
+          <button data-b="4">A</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <aside>
+    <h2>Games</h2>
+    <div class="roms" id="roms"></div>
+    <label class="file">Open a flash image (.bin)…
+      <input type="file" id="file" accept=".bin,application/octet-stream">
+    </label>
+
+    <div class="keys">
+      <h2>Controls</h2>
+      <table>
+        <tr><td>D-pad</td><td><kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd></td></tr>
+        <tr><td>A</td><td><kbd>A</kbd></td></tr>
+        <tr><td>B</td><td><kbd>S</kbd> or <kbd>B</kbd></td></tr>
+      </table>
+    </div>
+  </aside>
+</main>
+
+<footer>
+  slurmemu-ng is part of <a href="https://github.com/jamesrosssharp/SLURM">SLURM</a>,
+  an FPGA system-on-chip and games console. MIT License.
+</footer>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const overlay = $('overlay');
+  let roms = [];
+  let ready = false;
+  let current = null;       // { name, data } of the running ROM
+  let paused = false;
+  let pending = null;       // a ROM to start once the emulator is ready
+
+  function showOverlay(title, detail, onClick) {
+    overlay.innerHTML = '';
+    const t = document.createElement('strong');
+    t.textContent = title;
+    overlay.append(t);
+    if (detail) {
+      const d = document.createElement('span');
+      d.textContent = detail;
+      overlay.append(d);
+    }
+    overlay.classList.remove('hidden');
+    overlay.classList.toggle('clickable', !!onClick);
+    overlay.onclick = onClick || null;
+  }
+  const hideOverlay = () => overlay.classList.add('hidden');
+
+  function resumeAudio() {
+    const ctx = Module.SDL2 && Module.SDL2.audioContext;
+    if (ctx && ctx.state !== 'running') ctx.resume();
+  }
+
+  const bootRom = fetch('boot.bin').then((r) => {
+    if (!r.ok) throw new Error('boot ROM: ' + r.status);
+    return r.arrayBuffer();
+  });
+
+  async function start(name, data) {
+    current = { name, data };
+    pending = null;
+    if (!ready) { pending = current; return; }
+    Module.FS.writeFile('/boot.bin', new Uint8Array(await bootRom));
+    Module.FS.writeFile('/rom.bin', new Uint8Array(data));
+    if (!Module.ccall('slurm_load', 'number', ['string'], ['/rom.bin'])) {
+      showOverlay('Could not start ' + name, 'Is it a SLURM16 flash image?');
+      return;
+    }
+    setPaused(false);
+    resumeAudio();
+    hideOverlay();
+    $('now').innerHTML = '';
+    $('now').append('Playing ', Object.assign(document.createElement('b'), { textContent: name }));
+    $('reset').disabled = false;
+    $('canvas').focus();
+  }
+
+  async function startRom(rom, fromClick) {
+    for (const el of document.querySelectorAll('.rom'))
+      el.setAttribute('aria-current', el.dataset.id === rom.id ? 'true' : 'false');
+    history.replaceState(null, '', '#' + rom.id);
+    showOverlay('Loading ' + rom.name + '…');
+    let data;
+    try {
+      const r = await fetch('roms/' + rom.id + '.bin');
+      if (!r.ok) throw new Error(r.status);
+      data = await r.arrayBuffer();
+    } catch (e) {
+      showOverlay('Could not download ' + rom.name, String(e));
+      return;
+    }
+    // Browsers only start sound after a click: wait for one if there was none
+    if (fromClick) start(rom.name, data);
+    else showOverlay(rom.name, 'Click to start', () => start(rom.name, data));
+  }
+
+  function setPaused(p) {
+    paused = p;
+    if (ready) Module.ccall('slurm_pause', null, ['number'], [p ? 1 : 0]);
+    $('pause').textContent = p ? 'Resume' : 'Pause';
+    $('pause').disabled = !current;
+  }
+
+  $('pause').onclick = () => { setPaused(!paused); resumeAudio(); };
+  $('reset').onclick = () => current && start(current.name, current.data);
+  $('fullscreen').onclick = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else $('screen').requestFullscreen && $('screen').requestFullscreen();
+  };
+
+  $('file').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    for (const el of document.querySelectorAll('.rom')) el.setAttribute('aria-current', 'false');
+    history.replaceState(null, '', location.pathname + location.search);
+    start(f.name, await f.arrayBuffer());
+    e.target.value = '';
+  };
+
+  // Keep the arrow keys and space from scrolling the page while playing
+  window.addEventListener('keydown', (e) => {
+    if (current && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key) &&
+        !(e.target instanceof HTMLInputElement))
+      e.preventDefault();
+  }, { capture: true });
+
+  // On-screen buttons
+  for (const b of document.querySelectorAll('.pad button')) {
+    const id = Number(b.dataset.b);
+    const set = (down) => (e) => {
+      e.preventDefault();
+      if (down) { b.setPointerCapture && b.setPointerCapture(e.pointerId); resumeAudio(); }
+      if (b.classList.contains('held') === down) return;
+      b.classList.toggle('held', down);
+      if (ready) Module._slurm_button(id, down ? 1 : 0);
+    };
+    b.addEventListener('pointerdown', set(true));
+    b.addEventListener('pointerup', set(false));
+    b.addEventListener('pointercancel', set(false));
+    b.addEventListener('lostpointercapture', set(false));
+  }
+
+  fetch('roms.json').then((r) => r.json()).then((list) => {
+    roms = list;
+    for (const rom of roms) {
+      const b = document.createElement('button');
+      b.className = 'rom';
+      b.dataset.id = rom.id;
+      b.setAttribute('aria-current', 'false');
+      b.append(Object.assign(document.createElement('b'), { textContent: rom.name }),
+               Object.assign(document.createElement('span'), { textContent: rom.description || '' }));
+      b.onclick = () => startRom(rom, true);
+      $('roms').append(b);
+    }
+    const wanted = roms.find((r) => '#' + r.id === location.hash);
+    if (wanted) startRom(wanted, false);
+    else if (ready) showOverlay('Choose a game', 'Pick one from the list, or open a flash image of your own.');
+  });
+
+  // Emulated frame rate, once a second
+  let lastFrames = 0, lastTime = performance.now();
+  setInterval(() => {
+    if (!ready) return;
+    const n = Module._slurm_frames() >>> 0, t = performance.now();
+    $('fps').textContent = current && !paused ? ((n - lastFrames) * 1000 / (t - lastTime)).toFixed(1) + ' fps' : '';
+    lastFrames = n; lastTime = t;
+  }, 1000);
+
+  window.Module = {
+    canvas: $('canvas'),
+    print: (t) => console.log(t),
+    printErr: (t) => console.warn(t),
+    onEmulatorReady() {
+      ready = true;
+      if (pending) start(pending.name, pending.data);
+      else if (overlay.textContent.startsWith('Loading the emulator'))
+        showOverlay('Choose a game', 'Pick one from the list, or open a flash image of your own.');
+    },
+    onAbort(what) { showOverlay('The emulator stopped', String(what)); },
+  };
+
+  if (!window.WebGL2RenderingContext)
+    showOverlay('This browser has no WebGL 2', 'The emulator draws with WebGL 2.');
+})();
+</script>
+<script async src="slurmemu-ng.js"></script>
+</body>
+</html>

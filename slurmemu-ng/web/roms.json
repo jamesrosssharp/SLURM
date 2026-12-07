@@ -1,0 +1,26 @@
+[
+    {
+        "id": "jpta",
+        "name": "JPTA",
+        "description": "John and Pete's taxcellent adventure: a platformer in which John Howard liberates Australia from hidden sales taxes with his 10% GST ray.",
+        "source": "JPTA/build/jpta.bin"
+    },
+    {
+        "id": "captor",
+        "name": "Captor",
+        "description": "A vertical scrolling shooter up the sludge river: four stages of fighters, bombers and gunboats, and a dreadnought at the end of each.",
+        "source": "Captor/build/captor.bin"
+    },
+    {
+        "id": "pocman",
+        "name": "PoC Man",
+        "description": "\"Proof of Concept\" man: a maze game written in ANSI C and SLURM16 assembly.",
+        "source": "PoCman/build/pocman.bin"
+    },
+    {
+        "id": "bloodlust",
+        "name": "Bloodlust",
+        "description": "A parallax scrolling shooter with copper effects.",
+        "source": "BloodLust/build/bloodlust.bin"
+    }
+]

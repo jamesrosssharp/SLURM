@@ -21,14 +21,14 @@ void main()
 {
 	if (enable == 0.0)
 	{
-		color.r = 0;
+		color.r = 0.0;
 	}
 	else
 	{
 
 		// As background_controller2.v: the X position wraps within a row
 		float column = mod(floor((TexCoord.x*800.0 + tilemap_x - 16.0)/tile_size), row_tiles);
-		float addrm = tilemap_addr*2 + (floor((TexCoord.y*525.0 + tilemap_y)/tile_size)*row_tiles);
+		float addrm = tilemap_addr*2.0 + (floor((TexCoord.y*525.0 + tilemap_y)/tile_size)*row_tiles);
 		addrm += column;
 
 		vec2 tm = vec2(fract(floor(addrm)/256.0), floor(addrm/256.0)/512.0);
@@ -53,14 +53,14 @@ void main()
 
 			vec2 t = vec2(fract(floor(addr) / 256.0), floor(addr/256.0) / 256.0);
 			
-			float val = 0;
-			if ((0 < frac) && (frac <= 1))
+			float val = 0.0;
+			if ((0.0 < frac) && (frac <= 1.0))
 				val = texture(mem_4bpp, t).a;
-			else if ((1 < frac) && (frac <= 2))
+			else if ((1.0 < frac) && (frac <= 2.0))
 				val = texture(mem_4bpp, t).b;
-			else if ((2 < frac) && (frac <= 3))
+			else if ((2.0 < frac) && (frac <= 3.0))
 				val = texture(mem_4bpp, t).g;
-			else if ((3 < frac) && (frac <= 4))
+			else if ((3.0 < frac) && (frac <= 4.0))
 				val = texture(mem_4bpp, t).r;
 
 			if (val != 0.0)

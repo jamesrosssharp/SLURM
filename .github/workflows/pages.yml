@@ -1,0 +1,76 @@
+# Builds slurmemu-ng for WebAssembly and publishes it, with a choice of
+# prebuilt ROMs (slurmemu-ng/web/roms.json), to GitHub Pages.
+#
+# The ROMs are the flash images committed under games_n_demos/*/build; the
+# boot ROM is assembled here from games_n_demos/bootloader.
+#
+# One-time setup: Settings > Pages > Build and deployment > Source: GitHub Actions.
+
+name: Web emulator (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'slurmemu-ng/src/**'
+      - 'slurmemu-ng/web/**'
+      - 'common/host/ELF/**'
+      - 'games_n_demos/bootloader/**'
+      - 'games_n_demos/*/build/*.bin'
+      - 'slurmasm/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; let one in progress finish
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  EMSDK_VERSION: 7.0.3
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the assembler's build tools
+        run: sudo apt-get update && sudo apt-get install -y flex bison libfl-dev
+
+      - name: Build the boot ROM
+        run: |
+          make -C slurmasm
+          make -C games_n_demos/bootloader
+
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: ${{ env.EMSDK_VERSION }}
+          actions-cache-folder: emsdk-cache
+
+      - name: Build slurmemu-ng for WebAssembly
+        run: |
+          embuilder build sdl2
+          make -C slurmemu-ng/web -j"$(nproc)"
+
+      - name: Assemble the site
+        run: make -C slurmemu-ng/web site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: slurmemu-ng/web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

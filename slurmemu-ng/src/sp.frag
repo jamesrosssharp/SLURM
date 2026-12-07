@@ -32,9 +32,16 @@ const float kSpriteDataChannelEndY 	= 6.5 / 9.0;
 const float kSpriteDataChannelAddress 	= 7.5 / 9.0;
 const float kSpriteDataChannel5bpp 	= 8.5 / 9.0;
 
+// WebGL 2 (GLSL ES) has no storage buffers: there the collisions are found
+// on the CPU (web/SpriteCollision.cpp)
+#ifndef GL_ES
 layout(binding=0) buffer SSBOBlock {
    int collide[256]; 
 };
+#define COLLIDE(spr, prev) atomicOr(collide[int(spr * 256.0)], 1 << prev)
+#else
+#define COLLIDE(spr, prev)
+#endif
 
 void main()
 {
@@ -42,7 +49,7 @@ void main()
 
 	int prevSp = 15;
 
-	for (float spr = 0.0; spr < 1.0; spr += 1/256.0)
+	for (float spr = 0.0; spr < 1.0; spr += 1.0/256.0)
 	{
 
 		float en = texture(sp_dat, vec2(kSpriteDataChannelEn, spr)).r;
@@ -73,14 +80,14 @@ void main()
 
 					vec2 t = vec2(fract(floor(addr) / 256.0), floor(addr/256.0) / 256.0);
 					
-					float val = 0;
-					if ((0 < frac) && (frac <= 1))
+					float val = 0.0;
+					if ((0.0 < frac) && (frac <= 1.0))
 						val = texture(mem_4bpp, t).a;
-					else if ((1 < frac) && (frac <= 2))
+					else if ((1.0 < frac) && (frac <= 2.0))
 						val = texture(mem_4bpp, t).b;
-					else if ((2 < frac) && (frac <= 3))
+					else if ((2.0 < frac) && (frac <= 3.0))
 						val = texture(mem_4bpp, t).g;
-					else if ((3 < frac) && (frac <= 4))
+					else if ((3.0 < frac) && (frac <= 4.0))
 						val = texture(mem_4bpp, t).r;
 
 					if (val != 0.0)
@@ -88,7 +95,7 @@ void main()
 						color.r = (floor(val * 15.0) / 255.0) + (pal_hi / 16.0);
 						if (prevSp != 15)
 						{
-							atomicOr(collide[int(spr * 256.0)], 1 << prevSp);
+							COLLIDE(spr, prevSp);
 						}
 						prevSp = int(spr*16.0);
 					}	
@@ -109,12 +116,12 @@ void main()
 
 					vec2 t = vec2(fract(floor(addr) / 256.0), floor(addr/256.0) / 256.0);
 					
-					float val = 0;
-					if ((0 < frac) && (frac < 1))
+					float val = 0.0;
+					if ((0.0 < frac) && (frac < 1.0))
 						val = texture(mem_5bpp, t).r;
-					else if ((1 <= frac) && (frac < 2))
+					else if ((1.0 <= frac) && (frac < 2.0))
 						val = texture(mem_5bpp, t).g;
-					else if ((2 <= frac) && (frac < 3))
+					else if ((2.0 <= frac) && (frac < 3.0))
 						val = texture(mem_5bpp, t).b;
 
 					if (val != 0.0)
@@ -123,7 +130,7 @@ void main()
 						color.r = (floor(val * 31.5) / 255.0) + (floor(pal_hi / 2.0) / 8.0);
 						if (prevSp != 15)
 						{
-							atomicOr(collide[int(spr * 256.0)], 1 << prevSp);
+							COLLIDE(spr, prevSp);
 						}
 						prevSp = int(spr*16.0);
 					}
