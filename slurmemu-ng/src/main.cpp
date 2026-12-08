@@ -60,6 +60,7 @@ SOFTWARE.
 #include "Renderer.h"
 
 #include "ElfDebug.h"
+#include "GodMode.h"
 
 /*
  * The emulator runs on its own thread, paced by the clock at the speed of the
@@ -120,6 +121,8 @@ struct EmulatorInput {
     std::vector<std::pair<GpioEnum, bool>> buttons;     /* pushed (true) or released */
     std::uint32_t collisions[256];
     bool newCollisions = false;
+    std::uint16_t traceRead = 0;                        /* god mode: what the trace port reads */
+    bool newTraceRead = false;
 };
 
 static void emulate(Slurm16SoC* soc, ElfDebug* edbg, AudioSDL2* aud, FrameExchange* frames,
@@ -136,6 +139,8 @@ static void emulate(Slurm16SoC* soc, ElfDebug* edbg, AudioSDL2* aud, FrameExchan
     while (*running)
     {
         bool newCollisions = false;
+        bool newTraceRead = false;
+        std::uint16_t traceRead = 0;
         {
             std::lock_guard<std::mutex> lock(input->mutex);
             buttons.swap(input->buttons);
@@ -145,7 +150,15 @@ static void emulate(Slurm16SoC* soc, ElfDebug* edbg, AudioSDL2* aud, FrameExchan
                 input->newCollisions = false;
                 newCollisions = true;
             }
+            if (input->newTraceRead)
+            {
+                traceRead = input->traceRead;
+                input->newTraceRead = false;
+                newTraceRead = true;
+            }
         }
+        if (newTraceRead)
+            soc->setTraceRead(traceRead);
         for (auto& b : buttons)
         {
             if (b.second)
@@ -233,6 +246,8 @@ int main(int argc, char** argv)
         input.buttons.emplace_back(b, pushed);
     };
 
+    GodMode god;
+
     int drawnFrames = 0;
     float renderMs = 0;
     auto statsTime = std::chrono::steady_clock::now();
@@ -245,6 +260,14 @@ int main(int argc, char** argv)
             if (Event.type == SDL_KEYDOWN || Event.type == SDL_KEYUP)
             {
                 bool down = Event.type == SDL_KEYDOWN;
+
+                if (down && !Event.key.repeat && god.key(Event.key.keysym.sym))
+                {
+                    std::lock_guard<std::mutex> lock(input.mutex);
+                    input.traceRead = god.traceValue();
+                    input.newTraceRead = true;
+                    printf("God mode %s\n", god.on() ? "on" : "off");
+                }
 
                 switch (Event.key.keysym.sym)
                 {
@@ -329,7 +352,7 @@ int main(int argc, char** argv)
             s << "slurmemu-ng : " << std::fixed << std::setprecision(1)
               << emuFrames.exchange(0) / secs << " FPS (" << drawnFrames / secs << " drawn), PC = "
               << std::hex << std::setw(4) << std::setfill('0') << pc.load()
-              << std::dec << " R: " << renderMs << " ms";
+              << std::dec << " R: " << renderMs << " ms" << (god.on() ? " GOD MODE" : "");
 
             SDL_SetWindowTitle(window, s.str().c_str());
 

@@ -61,6 +61,8 @@ class Slurm16SoC {
 
         const PortController& get_pcon() { return m_pcon; }
 
+        void setTraceRead(std::uint16_t v) { m_pcon.setTraceRead(v); }
+
     private:
 
         Slurm16CPU      m_cpu;

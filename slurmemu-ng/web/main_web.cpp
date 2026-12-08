@@ -32,6 +32,7 @@ Copyright 2023 J.R.Sharp
 #include "Renderer.h"
 #include "ElfDebug.h"
 #include "SpriteCollision.h"
+#include "GodMode.h"
 
 static constexpr double kClockHz = 25000000.0;
 static constexpr double kFrameMs = TOTAL_X * TOTAL_Y / kClockHz * 1000.0;   /* 16.8 ms */
@@ -52,6 +53,7 @@ struct Emulator {
     double last = 0, owed = 0;
     unsigned frames = 0;
     std::uint32_t collisions[256];
+    GodMode god;                /* "I AM A GOD": the trace port reads 0x30dd */
 };
 
 Emulator g;
@@ -75,6 +77,13 @@ void handleEvents()
             continue;
 
         bool down = e.type == SDL_KEYDOWN;
+
+        if (down && !e.key.repeat && g.god.key(e.key.keysym.sym))
+        {
+            if (g.soc)
+                g.soc->setTraceRead(g.god.traceValue());
+            std::printf("God mode %s\n", g.god.on() ? "on" : "off");
+        }
 
         switch (e.key.keysym.sym)
         {
@@ -177,6 +186,7 @@ EMSCRIPTEN_KEEPALIVE int slurm_load(const char* flashImage)
     {
         g.soc.reset();
         g.soc = std::make_unique<Slurm16SoC>(kBootRom, flashImage);
+        g.soc->setTraceRead(g.god.traceValue());
     }
     catch (const std::exception& e)
     {

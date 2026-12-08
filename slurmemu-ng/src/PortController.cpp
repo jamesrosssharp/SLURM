@@ -50,6 +50,7 @@ PortController::~PortController()
 #define PORT_AUDIO      0x3000
 #define PORT_SPI_FLASH  0x4000
 #define PORT_GFX        0x5000
+#define PORT_TRACE      0x6000
 #define PORT_INTC       0x7000 
 #define PORT_SCRATCH    0x8000 
 #define PORT_TIMER      0x9000 
@@ -103,6 +104,8 @@ uint16_t PortController::port_rd(uint16_t port)
             return m_flash.port_op(port, false, 0);
         case PORT_GFX: /* GFX CORE */
             return m_gfx.port_op(port, false, 0);
+        case PORT_TRACE: /* TRACE: reads what setTraceRead() set (god mode) */
+            return m_traceRead;
         case PORT_INTC: /* INTERRUPT CONTROLLER */
             return m_intcon.port_op(port, false, 0);
          case PORT_SCRATCH: /* SCRATCHPAD RAM */

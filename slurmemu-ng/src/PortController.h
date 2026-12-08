@@ -56,6 +56,10 @@ class PortController {
 
         const GPIO& getGPIO() const { return m_gpio; }
 
+        /* What the trace port (0x6000) reads: on the hardware, 0. The
+         * emulator's god mode (GodMode.h) sets it. */
+        void setTraceRead(std::uint16_t v) { m_traceRead = v; }
+
     private:
 
         void    uart_wr(std::uint16_t port, std::uint16_t value);
@@ -68,5 +72,6 @@ class PortController {
         AudioCore m_audio;
         ScratchPad m_scratch;
         GPIO m_gpio;
+        std::uint16_t m_traceRead = 0;
 };
 
