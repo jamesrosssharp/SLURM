@@ -73,6 +73,7 @@ def field_at(offset):
 
 STRUCT_VADDR = _header_define("ENEMYED_VADDR")
 TRACE_PORT = _header_define("ENEMYED_TRACE_PORT")
+SOUND_PORT = _header_define("ENEMYED_SOUND_PORT")
 MAX_RAM = 0xfffe - 2 - STRUCT_VADDR		# RAM ends below ENEMYVM_RETURN
 
 

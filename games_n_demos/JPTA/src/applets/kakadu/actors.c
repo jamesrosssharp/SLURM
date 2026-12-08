@@ -15,6 +15,12 @@
  *   poo        falls, and lands as a mushroom cloud
  *   cockatoos  fly back and forth, and at John when he's near
  *
+ * Their scripts' sounds (enemyed_sound(): a wombat's fart as it drops its
+ * poo, the poo's explosion, a cockatoo's squawk as it comes for John) are
+ * the sound effects of song.h, played over the music (sfx_play(),
+ * music.h); so are a coin's clink and a heart's beat when John gets them,
+ * his "Ow!" when he's hurt, and the "zhut" of an enemy beaten.
+ *
  * Touching one costs John a heart. He hits one (ENEMYED_HIT, in its next
  * loop) by landing on it (and bounces off), with his 10% GST ray, or by
  * touching it while he has a star; what it does then is up to its script.
@@ -167,10 +173,18 @@ static short floor_below(short x, short y)
 	return y;
 }
 
+/* An enemy's port writes: enemyed_sound(n) plays sound effect n */
+static void enemy_out(uint16_t port, uint16_t v)
+{
+	if (port == ENEMYED_SOUND_PORT && v < SFX_COUNT)
+		sfx_play(v);
+}
+
 void actors_start(void)
 {
 	short i;
 
+	enemyvm_out = enemy_out;
 	for (i = 0; i < MAX_ACTORS; i++)
 		actors[i].type = A_NONE;
 	for (i = 0; i < ENEMY_SLOTS; i++)
@@ -529,6 +543,7 @@ static void hurt_john(fx_t x)
 {
 	short jx = PX(john.x) + JOHN_W / 2;
 
+	sfx_play(SFX_OW);
 	health--;
 	hurt = HURT_TIME;
 	john.climbing = 0;
@@ -580,9 +595,11 @@ static void meet_john(struct actor* a)
 	switch (a->type)
 	{
 	case A_COIN:
+		sfx_play(SFX_COIN);
 		beaten(a, 10);
 		break;
 	case A_HEART:
+		sfx_play(SFX_HEART);
 		if (health < MAX_HEALTH)
 		{
 			health++;
@@ -645,6 +662,7 @@ static void enemy_step(struct enemy* e)
 			struct box sh;
 			enemy_shape(e, &sh);
 			puff(FX(sh.l + sh.r) / 2, FX(sh.t + sh.b) / 2);
+			sfx_play(SFX_ZHUT);
 			score += star ? 200 : 100;
 		}
 		take(e->spawn);

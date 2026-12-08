@@ -20,7 +20,9 @@
  *     setup and it faults: make it start at zero and set it in setup);
  *   - there's no library: no printf, malloc or floats. Division, modulo,
  *     32 bit (long) and 64 bit maths work. enemyed_trace(v) prints a number
- *     in the editor's output.
+ *     in the editor's output;
+ *   - enemyed_sound(n) asks the game to play its sound effect n (the game
+ *     says which are which: JPTA's are SFX_* in its assets/song.h).
  *
  * Each frame the game:
  *   1. sets the inputs: flags, player_x/y, w, h, frame, ticks
@@ -111,6 +113,7 @@ struct enemyed {
 #define ENEMYED_SIZE		52		/* sizeof(struct enemyed) */
 #define ENEMYED_VADDR		0x8000		/* where it is in the virtual slurm16 */
 #define ENEMYED_TRACE_PORT	0x6000		/* enemyed_trace() writes here */
+#define ENEMYED_SOUND_PORT	0x6010		/* and enemyed_sound() here */
 
 _Static_assert(sizeof(struct enemyed) == ENEMYED_SIZE, "struct enemyed changed: fix ENEMYED_SIZE");
 
@@ -131,6 +134,16 @@ static inline void enemyed_trace(int16_t v)
 }
 #else
 void enemyed_trace(int16_t v);		/* a script built for the host: the host's */
+#endif
+
+/* Play the game's sound effect n (the editor shows it in its output) */
+#if defined(__slurm16__)
+static inline void enemyed_sound(int16_t n)
+{
+	__asm__ volatile("out [%0, 0], %1" : : "r"((uint16_t)ENEMYED_SOUND_PORT), "r"(n) : "memory");
+}
+#else
+void enemyed_sound(int16_t n);		/* a script built for the host: the host's */
 #endif
 
 #endif

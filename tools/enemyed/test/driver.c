@@ -25,6 +25,11 @@ void enemyed_trace(int16_t v)
 	printf("trace %d\n", v);
 }
 
+void enemyed_sound(int16_t n)
+{
+	printf("out %04x %04x\n", ENEMYED_SOUND_PORT, (uint16_t)n);	/* as the VM's */
+}
+
 static struct enemyed en;
 static struct enemyed* s = &en;
 #define SETUP()		(setup(s), 0)

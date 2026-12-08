@@ -905,6 +905,8 @@ class EnemyEd:
 		ticks = self.actor.ticks if self.actor else 0
 		if port == scriptc.TRACE_PORT:
 			self.log("frame %d: trace %d" % (ticks, s16(v)), "trace")
+		elif port == scriptc.SOUND_PORT:
+			self.log("frame %d: sound %d" % (ticks, s16(v)), "trace")
 		else:
 			self.log("frame %d: out 0x%04x, 0x%04x" % (ticks, port, v), "trace")
 
@@ -969,6 +971,8 @@ class EnemyEd:
 		ticks = self.actor.ticks if self.actor else 0
 		if port == scriptc.TRACE_PORT:
 			self.log("frame %d: bullet: trace %d" % (ticks, s16(v)), "trace")
+		elif port == scriptc.SOUND_PORT:
+			self.log("frame %d: bullet: sound %d" % (ticks, s16(v)), "trace")
 
 	def _end(self, why, tag):
 		self.ended = why

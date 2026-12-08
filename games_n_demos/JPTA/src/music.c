@@ -21,6 +21,12 @@
  *
  * While it plays, the player has the flash: flash_copy() fits other reads
  * in between its own.
+ *
+ * The sound effects (sfx_play()) are on a channel of their own after the
+ * song's, SFX_CHAN, mixed and read like theirs, but at a fixed step of half
+ * a byte a sample (sfx.py makes them at half the rate) and SFX_VOL, so its
+ * buffer is half the size. sfx_play() asks for one; the next block starts
+ * it, after it has worked out where the last one left the channels.
  */
 
 #include <game_io.h>
@@ -45,6 +51,11 @@
 #define INT_FLASH	8
 
 #define BUF_BYTES	MUSIC_PAD	/* more than a block reads */
+#define SFX_CHAN	MUSIC_CHANNELS	/* the sound effects' channel */
+#define N_CHANS		(MUSIC_CHANNELS + 1)
+#define SFX_STEP	0x8000		/* half a byte a sample: step_frac */
+#define SFX_BUF_BYTES	136		/* more than a block reads at SFX_STEP */
+#define SFX_VOL		63
 #define EV_HALF		256		/* bytes in each half of the events' buffer */
 #define COPY_CHUNK	1024		/* words flash_copy() reads at once: 0.7 ms */
 
@@ -60,15 +71,15 @@ struct mix_chan {
 	short vol;			/* 0 - 63 */
 	short active;
 };
-struct mix_chan mix_chans[MUSIC_CHANNELS];
-const short mix_n_chans = MUSIC_CHANNELS;
+struct mix_chan mix_chans[N_CHANS];
+const short mix_n_chans = N_CHANS;
 
 /* the flash reads for the next block: flash_handler (music.asm) starts
  * each after the one before */
 struct dma {
 	unsigned short lo, hi, dest, count;
 };
-struct dma dma_q[MUSIC_CHANNELS + 2];	/* the channels, and the events' */
+struct dma dma_q[N_CHANS + 2];		/* the channels, and the events' */
 volatile short dma_n, dma_i;		/* reads queued, and the one going */
 volatile short dma_busy;
 unsigned short music_overruns;		/* reads not done in time */
@@ -77,19 +88,26 @@ static struct chan {
 	const struct music_sample* s;
 	unsigned long pos;		/* sample byte for the next block */
 	unsigned long fetched;		/* sample byte at the start of the buffer */
-} chans[MUSIC_CHANNELS];
+} chans[N_CHANS];
 
-static unsigned char bufs[MUSIC_CHANNELS][BUF_BYTES] MUSICBUF __attribute__((aligned(2)));
+/* each channel's buffer, BUF(c): the song's BUF_BYTES, then the sound
+ * effects' SFX_BUF_BYTES */
+static unsigned char bufs[MUSIC_CHANNELS * BUF_BYTES + SFX_BUF_BYTES] MUSICBUF __attribute__((aligned(2)));
+#define BUF(c)	(bufs + (c) * BUF_BYTES)
 static unsigned char evbuf[2 * EV_HALF] MUSICBUF __attribute__((aligned(2)));
 static const struct music_song* song;	/* the one playing, or last played */
 static unsigned short ev_i;		/* the next byte in evbuf */
 static unsigned short ev_next;		/* the song's byte to read into the next half */
 static unsigned char ev_wait;
 static volatile short playing;
+static volatile short sfx_next;		/* the sound effect to start, + 1 */
+static short sfx_now;			/* the one playing, or last played */
 
-/* The volume, all channels: 0 - FULL_VOL, in 1/256ths. A fade takes it
- * down by fade_step each block, to silence. */
-#define FULL_VOL	(64 << 8)
+/* The song's volume, all its channels: 0 - FULL_VOL, in 1/256ths of the
+ * channels' 0 - 64 (it is under 64, so that the sound effects, at SFX_VOL,
+ * stand out over it). A fade takes it down by fade_step each block, to
+ * silence. */
+#define FULL_VOL	(36 << 8)
 static unsigned short master = FULL_VOL;
 static volatile unsigned short fade_step;
 static unsigned char song_vol[MUSIC_CHANNELS];	/* each channel's, as the song has it */
@@ -226,14 +244,14 @@ static void play_block(void)
 	short c;
 
 	/* where the block left each channel */
-	for (c = 0; c < MUSIC_CHANNELS; c++)
+	for (c = 0; c < N_CHANS; c++)
 	{
 		struct chan* ch = &chans[c];
 		const struct music_sample* s = ch->s;
 
 		if (!mix_chans[c].active)
 			continue;
-		ch->pos = ch->fetched + (unsigned short)(mix_chans[c].ptr - bufs[c]);
+		ch->pos = ch->fetched + (unsigned short)(mix_chans[c].ptr - BUF(c));
 		if (s->loop_start < s->loop_end)
 		{
 			while (ch->pos >= s->loop_end)
@@ -274,8 +292,23 @@ static void play_block(void)
 	else
 		follow_song();
 
+	if (sfx_next)
+	{
+		struct mix_chan* m = &mix_chans[SFX_CHAN];
+
+		sfx_now = sfx_next - 1;
+		sfx_next = 0;
+		chans[SFX_CHAN].s = &SFX_SAMPLES[sfx_now];
+		chans[SFX_CHAN].pos = 0;
+		m->frac = 0;
+		m->step_int = 0;
+		m->step_frac = SFX_STEP;
+		m->vol = SFX_VOL;
+		m->active = 1;
+	}
+
 	/* the reads for the next block */
-	for (c = 0; c < MUSIC_CHANNELS; c++)
+	for (c = 0; c < N_CHANS; c++)
 	{
 		struct chan* ch = &chans[c];
 		struct mix_chan* m = &mix_chans[c];
@@ -289,9 +322,9 @@ static void play_block(void)
 		/* the block reads up to (256 steps + the fraction) past pos */
 		bytes = skip + (m->step_int << 8) +
 			(unsigned short)(((unsigned long)m->step_frac * 256 + m->frac) >> 16) + 2;
-		queue(ch->s->flash + (start >> 1), WORD_ADDR(bufs[c]), (bytes + 1) >> 1);
+		queue(ch->s->flash + (start >> 1), WORD_ADDR(BUF(c)), (bytes + 1) >> 1);
 		ch->fetched = start;
-		m->ptr = bufs[c] + skip;
+		m->ptr = BUF(c) + skip;
 	}
 }
 
@@ -349,7 +382,8 @@ static void start(short n)
 	ev_i = 0;
 	ev_next = 2 * EV_HALF;
 	ev_wait = 0;
-	for (i = 0; i < MUSIC_CHANNELS; i++)
+	sfx_next = 0;
+	for (i = 0; i < N_CHANS; i++)
 		mix_chans[i].active = 0;
 	master = FULL_VOL;
 	fade_step = 0;
@@ -429,6 +463,15 @@ void music_fade(short frames)
 {
 	cycle_n = 0;		/* no next tune after it */
 	fade_out(frames);
+}
+
+void sfx_play(short n)
+{
+	/* not over a later one (song.h), still playing or about to */
+	if ((sfx_next || mix_chans[SFX_CHAN].active) && n < sfx_now)
+		return;
+	sfx_now = n;
+	sfx_next = n + 1;
 }
 
 void music_stop(void)

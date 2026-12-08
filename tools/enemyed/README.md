@@ -31,7 +31,8 @@ The editor
   click to start it somewhere else. The struct is shown live: double click a
   field to change it. Faults (a bad address, writing the program, more than
   4000 instructions) stop it and show where. `enemyed_trace(v)` prints to
-  Output. The status line shows each call's instruction count and how much
+  Output, and so does `enemyed_sound(n)`, which in the game plays its sound
+  effect `n` (JPTA's are `SFX_*` in its `assets/song.h`). The status line shows each call's instruction count and how much
   of the stack it used.
 * **Bullet…**: another enemy's XML, which this one fires. Each frame
   `loop()` leaves `s->state` at `ENEMYED_SHOOT`, the bullet is set up centred

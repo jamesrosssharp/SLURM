@@ -10,7 +10,7 @@
  * that loading an applet leaves them be.
  */
 
-STACK_SIZE = 0x400;	/* it has been seen to use about 0x9a */
+STACK_SIZE = 0x300;	/* it has been seen to use about 0xf4 (the Kakadu level, 2026-12-08) */
 
 MEMORY {
 	bootloader (wx) : ORIGIN = 0x0000, LENGTH = 0x200

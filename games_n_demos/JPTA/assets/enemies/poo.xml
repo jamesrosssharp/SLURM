@@ -8,6 +8,11 @@
  * struct enemyed and the ENEMYED_ names are in include/enemyed.h. */
 
 #define SPEED	8	/* 1/16 pixels a frame */
+
+/* The game's sound effects (enemyed_sound()): SFX_* in assets/song.h */
+#define SFX_SQUAWK	0
+#define SFX_FART	1
+#define SFX_EXPLOSION	2
 ]]></shared>
     <setup><![CDATA[/* Once, when the enemy appears: s->x and s->y are where. */
 void setup(struct enemyed* s)
@@ -23,6 +28,8 @@ void loop(struct enemyed* s, uint16_t gravity)
 
 	if (s->flags & ENEMYED_HIT || s->flags & ENEMYED_ON_GROUND)
 	{
+		if (s->state != ENEMYED_DIE)
+			enemyed_sound(SFX_EXPLOSION);
 		s->state = ENEMYED_DIE;
 		s->anim = ENEMYED_DIE + ENEMYED_RIGHT;
 		
@@ -41,20 +48,21 @@ void loop(struct enemyed* s, uint16_t gravity)
 }
 ]]></loop>
   </source>
-  <program arch="slurm16" struct="0x8000" struct-size="52" ram="116" bss="0" stack="64" setup="0x0054" loop="0x0004" code-end="102">
-    <image words="51">
-      0054 0004 1001 a414 1001 3511 3c10 1001
-      400c 3015 d41e d41c 1002 4e04 c41c 3c15
-      1003 410c 1001 c410 1fff 311f 1001 d410
-      3c10 1003 410c 1fff 301f d41c c41a 2115
-      2021 3922 c434 c456 2131 2252 d434 d456
-      d41a 0100 1001 3018 1001 d410 3018 d418
-      3010 d41e 0100
+  <program arch="slurm16" struct="0x8000" struct-size="52" ram="116" bss="0" stack="64" setup="0x0062" loop="0x0004" code-end="116">
+    <image words="58">
+      0062 0004 c41c 1001 a424 1001 3521 3c20
+      1002 400c 3c15 1002 4002 1601 3010 3022
+      f120 3015 d41e d41c 1003 4e02 3c15 1004
+      410a 1001 c410 1fff 311f 1001 d410 3c10
+      1004 410a 1fff 301f d41c c41a 2115 2021
+      3922 c434 c456 2131 2252 d434 d456 d41a
+      0100 1001 3018 1001 d410 3018 d418 3010
+      d41e 0100
     </image>
     <symbols>
       <symbol name="enemyed_header" addr="0x0000"/>
       <symbol name="loop" addr="0x0004"/>
-      <symbol name="setup" addr="0x0054"/>
+      <symbol name="setup" addr="0x0062"/>
     </symbols>
   </program>
 </enemy>

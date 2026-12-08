@@ -9,6 +9,11 @@
  * struct enemyed and the ENEMYED_ names are in include/enemyed.h. */
 
 #define SPEED	8	/* 1/16 pixels a frame */
+
+/* The game's sound effects (enemyed_sound()): SFX_* in assets/song.h */
+#define SFX_SQUAWK	0
+#define SFX_FART	1
+#define SFX_EXPLOSION	2
 ]]></shared>
     <setup><![CDATA[/* Once, when the enemy appears: s->x and s->y are where. */
 void setup(struct enemyed* s)
@@ -46,6 +51,7 @@ void loop(struct enemyed* s, uint16_t gravity)
 		if (s->vars[0] == 60)
 		{
 			s->state = ENEMYED_SHOOT;
+			enemyed_sound(SFX_FART);
 			s->vars[0]--;
 		}
 		else {
@@ -57,9 +63,9 @@ void loop(struct enemyed* s, uint16_t gravity)
 }
 ]]></loop>
   </source>
-  <program arch="slurm16" struct="0x8000" struct-size="52" ram="116" bss="0" stack="64" setup="0x012a" loop="0x0004" code-end="322">
-    <image words="161">
-      012a 0004 1001 c414 2021 3522 3c20 1002
+  <program arch="slurm16" struct="0x8000" struct-size="52" ram="116" bss="0" stack="64" setup="0x0136" loop="0x0004" code-end="334">
+    <image words="167">
+      0136 0004 1001 c414 2021 3522 3c20 1002
       4104 2021 3524 3c20 1002 410a c428 3c20
       1003 4100 3028 1002 4e0e 1fff 3028 d428
       1001 3510 3c10 1005 4002 1001 c410 1fff
@@ -68,23 +74,23 @@ void loop(struct enemyed* s, uint16_t gravity)
       4c04 3050 c436 1001 c46e 2c63 1007 4902
       3010 2c63 1007 400a 2051 c430 2062 3962
       c412 2132 2216 356a d46e d430 d412 3551
-      3c50 1012 4108 1001 c458 1001 c42a 2093
+      3c50 1013 4104 1001 c458 1001 c42a 2093
       1ff6 3190 2071 1fff 327f 3061 2c27 3081
       100b 4906 3080 2c59 100b 4c0e 3060 2c27
       100c 4006 2068 100a 3130 3210 3561 3c60
-      1012 4108 3061 2c53 3031 100e 4500 3030
+      1013 4104 3061 2c53 3031 100e 4500 3030
       2c21 100e 4b08 3060 2c21 100f 4000 2036
-      3531 3c30 1012 4108 1002 c414 1003 3c1c
-      1011 4100 3013 d41c 1003 302b 1012 4e04
-      3020 d42c 1fff 311f 1003 302c 3c10 1012
-      4004 2021 1002 d424 0100 3015 1001 d410
-      3018 d418 1003 301c 1002 d414 3010 d41e
-      0100
+      3531 3c30 1013 4104 1002 c424 1003 3c2c
+      1011 410c 3013 d41c 1601 3010 3021 f120
+      1002 c414 1fff 311f 1013 4e00 3010 d41c
+      1fff 312f 1003 301c 3c20 1013 4000 2012
+      1002 d414 0100 3015 1001 d410 3018 d418
+      1003 301c 1002 d414 3010 d41e 0100
     </image>
     <symbols>
       <symbol name="enemyed_header" addr="0x0000"/>
       <symbol name="loop" addr="0x0004"/>
-      <symbol name="setup" addr="0x012a"/>
+      <symbol name="setup" addr="0x0136"/>
     </symbols>
   </program>
 </enemy>

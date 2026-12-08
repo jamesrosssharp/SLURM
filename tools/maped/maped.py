@@ -395,6 +395,8 @@ class Sim:
 	def _port(self, label, port, v):
 		if port == scriptc.TRACE_PORT:
 			self.ed.log("frame %d: %s: trace %d" % (self.frame, label, enemyhost.s16(v)), "trace")
+		elif port == scriptc.SOUND_PORT:
+			self.ed.log("frame %d: %s: sound %d" % (self.frame, label, enemyhost.s16(v)), "trace")
 
 	def _fire(self, e, centre):
 		"""e fires its bullet: a new enemy, as enemyed.h says."""

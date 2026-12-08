@@ -44,4 +44,9 @@ void music_fade(short frames);
 /* Stop it, and the audio core */
 void music_stop(void);
 
+/* Play sound effect n (SFX_*, song.h) over the music, from the next audio
+ * block, unless a later one is playing: one at a time, so it cuts off one
+ * before it. Only while the music plays (a fade's silence too). */
+void sfx_play(short n);
+
 #endif

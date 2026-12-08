@@ -20,6 +20,7 @@
 #	                the title screen's sprites          loaded by DMA for the title
 #	                the music's events and samples      left in flash, streamed
 #	                (INTRO.IT, and JPTE_1.IT's tunes)   by the music player
+#	                the sound effects (sfx.py)          the same
 #	                the opening crawl: its tables and   loaded by DMA for the
 #	                text, "A long time ago...", and     crawl
 #	                its picture with the stars
@@ -40,7 +41,8 @@
 #	  title.h     the title screen's sprites (sprites/title_sheet.xml): where they are
 #	              and their palettes
 #	  song.h      the music (SONGS, by it2stream.py): where their
-#	              events and samples are in flash
+#	              events and samples are in flash; and the sound
+#	              effects (SFX_*, sfx.py)
 #	  crawl.h     the opening crawl (in the font from Captor, Font.png):
 #	              where its tables, text and picture are
 #	  ranger.h    the Kakadu level's intro screen (ranger.png, with words
@@ -63,6 +65,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tmx2bg
 import it2stream
+import sfx
 import tileclass
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "enemyed"))
@@ -1135,6 +1138,15 @@ for name, path, firsts in SONGS:
 	modules.append((name, path, music, tunes, table))
 MUSIC_CHANNELS = max(m["channels"] for _, _, m, _, _ in modules)
 
+# The sound effects (sfx.py), after the music: each followed by PAD bytes
+# of silence, which the player reads past its end
+sounds = []				# (name, offset, length)
+for name, data in sfx.make():
+	if len(bundle) & 1:
+		bundle += b"\0"		# on a word
+	sounds.append((name, len(bundle), len(data)))
+	bundle += data + bytes(it2stream.PAD)
+
 with open("bundle.bin", "wb") as f:
 	f.write(bundle)
 
@@ -1380,6 +1392,15 @@ with open("song.h", "w") as f:
 	for name, path, music, tunes, table in modules:
 		for off, t in tunes:
 			f.write("\t{ 0x%xUL, %d, MUSIC_SAMPLES_%s },\n" % (flash_word(off), t["loop"], name))
+	f.write("};\n\n")
+	f.write("/* The sound effects (sfx.py), for sfx_play(): one cuts in on another\n")
+	f.write(" * unless that one's number is higher */\n")
+	for i, (name, off, ln) in enumerate(sounds):
+		f.write("#define SFX_%s\t%d\t/* %.2f s */\n" % (name.upper(), i, ln / sfx.RATE))
+	f.write("#define SFX_COUNT\t%d\n\n" % len(sounds))
+	f.write("static const struct music_sample SFX_SAMPLES[SFX_COUNT] = {\n")
+	for name, off, ln in sounds:
+		f.write("\t{ 0x%xUL, %dUL, %dUL, %dUL },\n" % (flash_word(off), ln, ln, ln))
 	f.write("};\n\n#endif\n")
 
 # The crawl's memory (word addresses): its picture at the top of

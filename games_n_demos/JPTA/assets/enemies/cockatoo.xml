@@ -8,6 +8,12 @@
  * struct enemyed and the ENEMYED_ names are in include/enemyed.h. */
 
 #define SPEED	8	/* 1/16 pixels a frame */
+
+/* The game's sound effects (enemyed_sound()): SFX_* in assets/song.h */
+#define SFX_SQUAWK	0
+#define SFX_FART	1
+#define SFX_EXPLOSION	2
+#define SQUAWK_AGAIN	120	/* frames away before it squawks again (vars[1] counts them) */
 ]]></shared>
     <setup><![CDATA[/* Once, when the enemy appears: s->x and s->y are where. */
 void setup(struct enemyed* s)
@@ -30,6 +36,11 @@ void loop(struct enemyed* s, uint16_t gravity)
 	
 	if (d < 10000)
 	{
+		/* it swoops at him, squawking (if it hasn't just now) */
+		if (!s->vars[1])
+			enemyed_sound(SFX_SQUAWK);
+		s->vars[1] = SQUAWK_AGAIN;
+
 		if (a < 0) s->vx = 2*SPEED;
 		else if (a > 0) s->vx = -2*SPEED;
 		
@@ -40,6 +51,8 @@ void loop(struct enemyed* s, uint16_t gravity)
 	else 
 	{
 		s->vy = 0;
+		if (s->vars[1])
+			s->vars[1]--;
 		if (s->flags & ENEMYED_WALL_LEFT)
 			s->vx = SPEED;
 		else if (s->flags & ENEMYED_WALL_RIGHT)
@@ -58,35 +71,38 @@ void loop(struct enemyed* s, uint16_t gravity)
 }
 ]]></loop>
   </source>
-  <program arch="slurm16" struct="0x8000" struct-size="52" ram="116" bss="0" stack="64" setup="0x014a" loop="0x0004" code-end="346">
-    <image words="173">
-      014a 0004 33de ddfc ddaa ddb8 ddc6 1001
-      c488 c410 1001 c49a c4b2 dd14 2318 ddb2
-      24b9 2031 283b 20c1 2ecc 21c3 21c3 1001
-      c42c c464 1001 c47e c456 2036 dd20 2332
-      20a5 24a7 2023 282a 20f3 2eff 21f2 21f2
-      2811 2833 2131 22fc 3011 1002 3cf7 30c1
-      1006 4d06 30c0 10ff 3c3f 1007 4d00 3010
-      1002 3cf7 cd34 1007 400c 201c 3511 3c10
-      100a 4100 3cb0 100d 4804 2783 cdb2 279b
-      2698 1fff 3010 3c90 100d 410a 100d 4e0c
-      3010 d41a 1001 c414 2021 3522 3c20 100c
-      410a 3514 3c10 cdb2 1010 4104 c418 3c10
-      1010 410a 3018 1010 4e08 3018 d418 cdb2
-      1010 4e0a 1001 3010 cdb2 d418 1fff 3caf
-      100f 490a cd10 2716 2775 2671 3c70 1010
-      400a 1fff 3010 100f 4e0e 1001 3010 d41a
-      1010 4e0a 1fff 3018 d418 1001 a414 1001
-      3510 3c10 1011 400e 1fff 301f d41c c41a
-      2021 3922 2161 2252 c418 2021 3922 2131
-      22b2 d4b2 d430 d456 d464 352a d42e cdfc
-      cdaa cdb8 cdc6 31de 0100 3011 1001 d410
-      3018 d418 3010 d41e 0100
+  <program arch="slurm16" struct="0x8000" struct-size="52" ram="116" bss="0" stack="64" setup="0x0174" loop="0x0004" code-end="388">
+    <image words="194">
+      0174 0004 33de ddfc ddaa ddb8 ddc6 1001
+      c418 c430 1001 c49a c472 2063 dd10 2361
+      20b7 24b9 2016 281b 20c6 2ecc 21c1 21c1
+      1001 c48c c454 1001 c4fe c426 2015 dd84
+      2318 20a2 ddf2 24af 2081 288a 20f1 2eff
+      21f8 21f8 2866 2811 2116 22fc 3061 1002
+      3cf7 30c1 1006 4d0a 30c0 10ff 3c1f 1007
+      4d04 3060 1002 3cf7 1007 400e 206c 3561
+      3c60 100b 410c 1002 c416 3c10 1009 4108
+      1601 3010 3060 f160 1007 3018 1002 d416
+      3cb0 100f 4806 cd10 2731 2779 2673 1fff
+      3010 3c70 100f 410a 100f 4e0c 3010 d41a
+      1002 c416 3c10 100d 4002 1fff 311f 1002
+      d416 1001 c414 2021 3522 3c20 100f 4100
+      3514 3c10 1012 4106 c418 3c10 1012 410c
+      3018 1012 4e0a 1001 3010 d418 1fff 3caf
+      1011 490c cd14 2751 cd12 2721 2625 3c20
+      1012 400c 1fff 3010 1012 4e00 1001 3010
+      d41a 1012 4e0c 1fff 3018 d418 1001 a414
+      1001 3510 3c10 1014 4000 1fff 301f d41c
+      c414 c426 c43a 2053 3952 2113 2252 c420
+      c432 c468 2076 3972 2126 2237 d420 d432
+      d414 d456 357a d47e cdfc cdaa cdb8 cdc6
+      31de 0100 3011 1001 d410 3018 d418 3010
+      d41e 0100
     </image>
     <symbols>
       <symbol name="enemyed_header" addr="0x0000"/>
       <symbol name="loop" addr="0x0004"/>
-      <symbol name="setup" addr="0x014a"/>
+      <symbol name="setup" addr="0x0174"/>
     </symbols>
   </program>
 </enemy>

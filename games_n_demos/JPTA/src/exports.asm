@@ -30,6 +30,7 @@
 	.extern music_stop
 	.extern music_fade
 	.extern music_cycle
+	.extern sfx_play
 
 exports:
 	// top.asm, interrupt.asm (game_io.h)
@@ -55,11 +56,12 @@ exports:
 	dw vsync
 	dw last_score
 
-	// music.c (music.h): the music, and flash reads
+	// music.c (music.h): the music, the sound effects, and flash reads
 	dw music_start
 	dw music_stop
 	dw music_fade
 	dw music_cycle
 	dw flash_copy
+	dw sfx_play
 
 	.end
