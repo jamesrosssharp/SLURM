@@ -48,6 +48,7 @@
 #	  ranger.h    the Kakadu level's intro screen (ranger.png, with words
 #	              over it): its tiles, maps and palettes
 #	  gameover.h  the game over screen (gameover.png), the same
+#	  tally.h     the tally screen after a stage (tally.png), the same
 #
 #	The bottom 64 rows of the second tile set (tiles 448-511) are left free
 #	for John: the program copies the frame on show there by DMA. The
@@ -894,9 +895,10 @@ if CRAWL_TEXT_ROWS * Z_UNIT + crawl_zt[0] + 2000 > 32767:
 crawl_data = crawl_zt + crawl_tab + nib_table + crawl_index
 #
 #	Pictures for the whole screen: the Kakadu level's intro screen
-#	(src/applets/ranger: ranger.png, painted by paint-ranger.py) and the
+#	(src/applets/ranger: ranger.png, painted by paint-ranger.py), the
 #	game over screen (src/applets/gameover: gameover.png, by
-#	paint-gameover.py), each with words written over it, drawn as the two
+#	paint-gameover.py) and the tally screen after a stage (src/applets/tally:
+#	tally.png, by paint-tally.py), each with words written over it, drawn as the two
 #	background layers. A layer has 16 colours (0 see-through) and 256
 #	tiles, so each tile of the picture goes on the layer whose colours
 #	suit it best (the top on one, the bottom on the other, mostly), each
@@ -911,7 +913,8 @@ GLOW = (136, 255, 85)
 
 # For each: its name, its picture, the words over it (text, y, scale,
 # colour: in the middle across, or from x if a fifth), the colours each
-# layer keeps, and the rows of tiles on layer 0 to start with
+# layer keeps, the rows of tiles on layer 0 to start with, and the numbers
+# the program writes (name, first tile's column and row, digits)
 SCREENS = [
 	dict(name="ranger", png="ranger.png", rows0=9,
 	     words=[("LEVEL 1:", 8, 2, YELLOW),
@@ -920,14 +923,28 @@ SCREENS = [
 		    ("FROM UNFAIR SALES TAXES", 224, 1, (255, 255, 255))],
 	     keep=[[(0, 0, 0), YELLOW, GLOW],
 		   [(0, 0, 0), (255, 255, 255), GLOW, (187, 255, 119)]]),
-	# The score goes in five tiles on layer 1, on black: the program puts
-	# digit tiles there (GAMEOVER_DIGIT0 is '0', and on to '9')
+	# A number goes in tiles on layer 1, on black, a digit a tile: the
+	# program puts digit tiles there (GAMEOVER_DIGIT0 is '0', and on to
+	# '9', then GAMEOVER_BLANK, black)
 	dict(name="gameover", png="gameover.png", rows0=8,
 	     words=[("GAME OVER", 24, 4, (255, 85, 51)),
 		    ("SCORE", 192, 2, YELLOW, 64)],
 	     keep=[[(0, 0, 0), (255, 85, 51), GLOW],
 		   [(0, 0, 0), YELLOW, GLOW, (187, 255, 119)]],
-	     score=(10, 12)),		# the score's first tile: column, row
+	     numbers=[("SCORE", 10, 12, 5)]),
+	# The words on the black under the escarpment line up with the
+	# numbers' rows of tiles
+	dict(name="tally", png="tally.png", rows0=5,
+	     words=[("STAGE 1 COMPLETE:", 12, 2, (255, 255, 255)),
+		    ("TALLY", 34, 4, YELLOW),
+		    ("WOMBATS:", 96, 2, (255, 255, 255), 16),
+		    ("COCKATOOS:", 128, 2, (255, 255, 255), 16),
+		    ("GST REVENUE:", 160, 2, (255, 255, 255), 16),
+		    ("TOTAL SCORE:", 192, 2, YELLOW, 16)],
+	     keep=[[(0, 0, 0), YELLOW, (255, 255, 255)],
+		   [(0, 0, 0), YELLOW, (255, 255, 255)]],
+	     numbers=[("WOMBATS", 16, 6, 3), ("COCKATOOS", 16, 8, 3),
+		      ("GST", 16, 10, 3), ("SCORE", 14, 12, 5)]),
 ]
 
 def screen_picture(sc):
@@ -966,7 +983,7 @@ def screen_tiles(sc):
 	pic = screen_picture(sc)
 	cells = [(cx, cy) for cy in range(15) for cx in range(20)]
 	tile = {c: pic[c[1] * 16:c[1] * 16 + 16, c[0] * 16:c[0] * 16 + 16].reshape(-1, 3) for c in cells}
-	score = [(sc["score"][0] + i, sc["score"][1]) for i in range(5)] if "score" in sc else []
+	score = [(x + i, y) for _, x, y, n in sc.get("numbers", []) for i in range(n)]
 	side = {c: 0 if c[1] < sc["rows0"] else 1 for c in cells}	# to start with
 	for it in range(6):
 		pals = []
@@ -992,11 +1009,12 @@ def screen_tiles(sc):
 		maps[l][cy * 32 + cx] = seen[l][idx]
 	digit0 = None
 	if score:
-		# '0' to '9', twice the font's size, yellow on black, on layer 1
+		# '0' to '9', twice the font's size, yellow on black, on layer 1,
+		# then a blank
 		cols = [tuple(c) for c in pals[1]]
 		black, ink = cols.index(to444((0, 0, 0))) + 1, cols.index(to444(YELLOW)) + 1
 		digit0 = len(out[1])
-		for d in "0123456789":
+		for d in "0123456789 ":
 			g = glyph(d)
 			out[1].append(tuple(ink if g[y // 2][x // 2] else black for y in range(16) for x in range(16)))
 		for c in score:
@@ -1426,10 +1444,14 @@ for sc in SCREENS:
 			f.write("#define %s_TILES%d_FLASH\t0x%xUL\n#define %s_TILES%d_WORDS\t%d\n"
 				% (NAME, l, flash_word(off), NAME, l, len(data) // 2))
 		if sc["digit0"] is not None:
-			f.write("\n/* The score: five tiles of layer 1's map from column %s_SCORE_X, row\n" % NAME)
-			f.write(" * %s_SCORE_Y; the tiles of the digits from %s_DIGIT0 ('0') */\n" % (NAME, NAME))
-			f.write("#define %s_SCORE_X\t%d\n#define %s_SCORE_Y\t%d\n#define %s_DIGIT0\t%d\n"
-				% (NAME, sc["score"][0], NAME, sc["score"][1], NAME, sc["digit0"]))
+			f.write("\n/* The numbers: each _DIGITS tiles of layer 1's map from column _X,\n")
+			f.write(" * row _Y; the tiles of the digits from %s_DIGIT0 ('0'), and a black\n" % NAME)
+			f.write(" * one, %s_BLANK */\n" % NAME)
+			for num, x, y, n in sc["numbers"]:
+				f.write("#define %s_%s_X\t%d\n#define %s_%s_Y\t%d\n#define %s_%s_DIGITS\t%d\n"
+					% (NAME, num, x, NAME, num, y, NAME, num, n))
+			f.write("#define %s_DIGIT0\t%d\n#define %s_BLANK\t%d\n"
+				% (NAME, sc["digit0"], NAME, sc["digit0"] + 10))
 		f.write("\n/* The colours of each layer: 0xRGB, 0 see-through */\n")
 		for l in (0, 1):
 			f.write(c_array("%s_palette%d" % (name, l), sc["pals"][l]))

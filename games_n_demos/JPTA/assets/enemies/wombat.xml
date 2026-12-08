@@ -11,9 +11,10 @@
 #define SPEED	8	/* 1/16 pixels a frame */
 
 /* The game's sound effects (enemyed_sound()): SFX_* in assets/song.h */
-#define SFX_SQUAWK	0
-#define SFX_FART	1
-#define SFX_EXPLOSION	2
+#define SFX_LASER	0
+#define SFX_SQUAWK	1
+#define SFX_FART	2
+#define SFX_EXPLOSION	3
 ]]></shared>
     <setup><![CDATA[/* Once, when the enemy appears: s->x and s->y are where. */
 void setup(struct enemyed* s)

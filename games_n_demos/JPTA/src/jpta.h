@@ -91,8 +91,14 @@ void picture_on(const unsigned char* map0, const unsigned char* map1);	/* from t
 void picture_off(void);
 void picture_colours(const unsigned short* pal0, const unsigned short* pal1, short level);
 
-/* The resident program's (loader.c): the score at the end of the last game */
+/* The resident program's (loader.c): the score at the end of the last game,
+ * and what he beat and got in the last stage, for the tally screen */
 extern unsigned short last_score;
+#define TALLY_WOMBATS	0
+#define TALLY_COCKATOOS	1
+#define TALLY_COINS	2
+#define TALLY_N		3
+extern unsigned short tally[TALLY_N];
 
 /* kakadu.c */
 short solid(short x0, short y0, short x1, short y1);

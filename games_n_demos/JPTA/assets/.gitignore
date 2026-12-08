@@ -10,4 +10,5 @@ song.h
 crawl.h
 ranger.h
 gameover.h
+tally.h
 enemies.h

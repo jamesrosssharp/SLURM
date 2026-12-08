@@ -191,10 +191,32 @@ def zhut(rnd):
 	return out
 
 
+def laser(rnd):
+	"""John's 10% GST ray: "pew", a reedy pulse wave that swoops down fast,
+	with a little ring of a fifth above it, short, as he fires it again and
+	again."""
+	n = secs(0.16)
+	out, ph, ph2 = [], 0.0, 0.0
+	for i in range(n):
+		t = i / RATE
+		f = 300 + 2200 * math.exp(-t / 0.035)
+		ph += f / RATE
+		ph -= math.floor(ph)
+		ph2 += 1.5 * f / RATE
+		ph2 -= math.floor(ph2)
+		duty = 0.25 + 0.2 * t / (n / RATE)		# thickening as it falls
+		pulse = 1.0 if ph < duty else -1.0
+		ring = math.sin(2 * math.pi * ph2)
+		a = min(1.0, t / 0.002) * math.exp(-t / 0.07)
+		out.append(a * (0.8 * pulse + 0.3 * ring))
+	return lowpass(out, 4500)
+
+
 # (name, made by, how loud: of the most a byte can be), the most important
-# last (above). Add new ones after explosion: the enemy scripts use the
-# numbers of the first three.
+# last (above). The enemy scripts use the numbers of the first four: add new
+# ones after explosion.
 SOUNDS = [
+	("laser", laser, 0.6),
 	("squawk", squawk, 0.85),
 	("fart", fart, 0.95),
 	("explosion", explosion, 1.0),

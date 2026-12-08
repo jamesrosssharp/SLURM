@@ -19,13 +19,15 @@
  * poo, the poo's explosion, a cockatoo's squawk as it comes for John) are
  * the sound effects of song.h, played over the music (sfx_play(),
  * music.h); so are a coin's clink and a heart's beat when John gets them,
- * his "Ow!" when he's hurt, and the "zhut" of an enemy beaten.
+ * his "Ow!" when he's hurt, the "pew" of his GST ray and the "zhut" of
+ * an enemy beaten.
  *
  * Touching one costs John a heart. He hits one (ENEMYED_HIT, in its next
  * loop) by landing on it (and bounces off), with his 10% GST ray, or by
  * touching it while he has a star; what it does then is up to its script.
  * One that goes (ENEMYED_GONE) in the loop it was hit in is beaten: 100
- * points, 200 with a star.
+ * points, 200 with a star. The wombats and cockatoos beaten, and the coins
+ * got, are counted in tally[] (jpta.h), for the tally screen.
  *
  * The power ups:
  *
@@ -50,6 +52,7 @@
  * them when they first come near it.
  */
 
+#include <game_io.h>
 #include "jpta.h"
 #include "kakadu.h"
 #include "music.h"
@@ -190,6 +193,8 @@ void actors_start(void)
 	for (i = 0; i < ENEMY_SLOTS; i++)
 		enemies[i].type = 0;
 	score = 0;
+	for (i = 0; i < TALLY_N; i++)
+		tally[i] = 0;
 	health = MAX_HEALTH;
 	hurt = star = 0;
 }
@@ -539,12 +544,19 @@ static void enemy_shape(const struct enemy* e, struct box* b)
 	b->b = b->t + k->h - 1;
 }
 
+/* God mode: the emulator's trace port reads GOD_MODE once "I AM A GOD" is
+ * typed in its window (slurmemu-ng), and then John loses no hearts. The
+ * hardware's reads 0. */
+#define TRACE_PORT	0x6000
+#define GOD_MODE	0x30dd
+
 static void hurt_john(fx_t x)
 {
 	short jx = PX(john.x) + JOHN_W / 2;
 
 	sfx_play(SFX_OW);
-	health--;
+	if (__in(TRACE_PORT) != GOD_MODE)
+		health--;
 	hurt = HURT_TIME;
 	john.climbing = 0;
 	john.vy = -48;
@@ -596,6 +608,7 @@ static void meet_john(struct actor* a)
 	{
 	case A_COIN:
 		sfx_play(SFX_COIN);
+		tally[TALLY_COINS]++;
 		beaten(a, 10);
 		break;
 	case A_HEART:
@@ -664,6 +677,10 @@ static void enemy_step(struct enemy* e)
 			puff(FX(sh.l + sh.r) / 2, FX(sh.t + sh.b) / 2);
 			sfx_play(SFX_ZHUT);
 			score += star ? 200 : 100;
+			if (e->type->prog == &enemy_wombat)
+				tally[TALLY_WOMBATS]++;
+			else if (e->type->prog == &enemy_cockatoo)
+				tally[TALLY_COCKATOOS]++;
 		}
 		take(e->spawn);
 		e->type = 0;
@@ -694,7 +711,10 @@ void actors_shoot(short x, short y, short dir)
 		return;
 	a = new_actor(A_SHOT, FX(x), FX(y));
 	if (a)
+	{
 		a->vx = dir * SHOT_SPEED;
+		sfx_play(SFX_LASER);
+	}
 }
 
 static void move_shot(struct actor* s)

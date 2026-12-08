@@ -3,7 +3,7 @@
  * up, then loads and runs the applets in turn: the opening crawl, then the
  * title screen, then the Kakadu level's intro screen and the level as the
  * player chose; when he is out of hearts, the game over screen, and back
- * to the title screen (straight back, if he clears the stage).
+ * to the title screen (by the tally screen, if he clears the stage).
  *
  * Loading reads flash with flash_copy() (music.c), which shares it with
  * the music player, so the music carries on through it: the crawl starts
@@ -18,6 +18,7 @@
 #include <game_io.h>
 #include "applet.h"
 #include "music.h"
+#include "jpta.h"
 
 extern void load_sprite_x(short sprite, short x);
 
@@ -28,6 +29,10 @@ volatile short flash_complete;
 /* The score at the end of the last game: the level leaves it for the game
  * over screen */
 unsigned short last_score;
+
+/* What he beat and got in the last stage (TALLY_*, jpta.h): the level
+ * counts them for the tally screen */
+unsigned short tally[TALLY_N];
 
 #define SPI_FLASH_ADDR_LO	0x4000
 #define SPI_FLASH_ADDR_HI	0x4001
@@ -78,8 +83,10 @@ int main(void)
 		player = flags & APPLET_PETE ? PLAYER_PETE : PLAYER_JOHN;
 		run(APPLET_RANGER, player);
 		/* until he's out of hearts, or clears the stage: then
-		 * straight back to the title */
-		if (!(run(APPLET_KAKADU, player) & APPLET_CLEARED))
+		 * the tally, and back to the title */
+		if (run(APPLET_KAKADU, player) & APPLET_CLEARED)
+			run(APPLET_TALLY, 0);
+		else
 			run(APPLET_GAMEOVER, 0);
 	}
 	return 0;
