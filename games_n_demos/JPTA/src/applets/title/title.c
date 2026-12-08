@@ -2,14 +2,19 @@
  * The title screen (an applet, applet.h): the GST shield tiled over the background and swaying
  * about on a sine wave in x and y (as the SlurmDemo intro's background
  * does), and a chain turning up each side. The chains fly in, the
- * left one from the left and the right one from the right, then the title art falls slowly in from above and comes
- * gently to rest, while John and Pete, in their boxing gear, rise up
- * under it. Left and right choose which of them to be in a one player
- * game: the one chosen is in full colour, bobbing on his toes, the other
- * darker and still, and his name over his head, under "CHOOSE PLAYER".
- * A or B starts the game as him (pressed before the title
- * is down, it skips to the end of that): the screen and the music fade
- * out, and it ends, with APPLET_PETE if it's Pete.
+ * left one from the left and the right one from the right, then the title
+ * art falls slowly in from above and comes gently to rest. Under it the
+ * credits fly in from the right a card at a time, stop, and fly out to
+ * the left, round and round, under the chains, while "PRESS A" flashes.
+ *
+ * A (or B) brings John and Pete up from below, in their boxing gear. Left
+ * and right choose which of them to be in a one player game: the one
+ * chosen is in full colour, bobbing on his toes, the other darker and
+ * still, and his name over his head, under "CHOOSE PLAYER". A or B again
+ * starts the game as him: the screen and the music fade out, and it ends,
+ * with APPLET_PETE if it's Pete. Pressed while something is still on its
+ * way (the title falling, the boxers rising), A or B skips to the end of
+ * that.
  *
  * All are 5 bpp sprites (assets/title.h). They use memory the game fills
  * later: the shield, the chain and the boxers go where the enemies will (KAKADU_RAM),
@@ -54,6 +59,16 @@
 #define NAME_ABOVE	14		/* the chosen one's name */
 #define BOB_STEP	6		/* the chosen one's bob, along the sine table */
 #define FADE_OUT	48		/* frames to fade the screen and music out */
+#define RISE		60		/* frames for the boxers to rise, once A is pressed */
+
+/* The credits, a card of a line or two at a time, around CREDIT_Y */
+#define CREDIT_Y	120
+#define LINE_GAP	12		/* from one line to the next */
+#define CREDIT_OFF	260		/* how far right they fly in from, and left out to */
+#define CREDIT_FLY	40		/* frames to fly in, and out */
+#define CREDIT_HOLD	150		/* frames to stay */
+#define CREDIT_TIME	(CREDIT_FLY + CREDIT_HOLD + CREDIT_FLY)
+#define PRESS_Y		200		/* "PRESS A" */
 
 /* sin(i * 2 pi / 256) * 64, the SlurmDemo intro's */
 static const signed char sine[256] = {
@@ -108,6 +123,12 @@ static short ease_out(short from, short to, short i, short n)
 	return to - (short)((long)(to - from) * d * d / ((long)n * n));
 }
 
+/* From 'from' at frame 0 to 'to' at frame n, slow then faster */
+static short ease_in(short from, short to, short i, short n)
+{
+	return from + (short)((long)(to - from) * i * i / ((long)n * n));
+}
+
 /* A picture wider than a sprite, as sprites side by side */
 static void draw_wide(unsigned short addr, short x, short y, short w, short h, short pal)
 {
@@ -129,6 +150,9 @@ short applet_main(short arg)
 	unsigned char sway_x = 0, sway_y = 0;
 	unsigned char bob = 0;
 	short fade = 0;		/* frames into the fade out; 0: not yet */
+	short choosing = 0;	/* A pressed: choosing a player */
+	short rise = 0;		/* frames since, up to RISE */
+	short card = 0, card_t = 0;	/* the credits' card, and frames into it */
 
 	__out(0x5d22, title_palette[0]);	/* the screen's background */
 	load_palette((const short*)title_palette, PAL_TITLE * 16, 32);
@@ -147,26 +171,32 @@ short applet_main(short arg)
 		prev_keys = keys;
 		if (fade)
 			pressed = 0;	/* chosen */
-		if (pressed & KEY_LEFT)
+		if (choosing && (pressed & KEY_LEFT))
 			player = PLAYER_JOHN;
-		if (pressed & KEY_RIGHT)
+		if (choosing && (pressed & KEY_RIGHT))
 			player = PLAYER_PETE;
 		if (pressed & (KEY_A | KEY_B))
 		{
-			if (clock == INTRO_END)
+			if (clock < INTRO_END)
+				clock = INTRO_END;	/* the title down */
+			else if (!choosing)
+				choosing = 1;		/* up come the boxers */
+			else if (rise < RISE)
+				rise = RISE;		/* up already */
+			else
 			{
 				fade = 1;
 				music_fade(FADE_OUT);
 			}
-			clock = INTRO_END;
 		}
 
 		chain_x = ease_out(CHAIN_FROM, CHAIN_X, clock, CHAIN_IN);
 		title_y = clock < TITLE_START ? -TITLE_H - SCREEN_H :	/* not yet */
 			  ease_out(-TITLE_H, TITLE_Y, clock - TITLE_START, TITLE_FALL);
-		/* the boxers rise as the title falls */
-		boxer_y = clock < TITLE_START ? SCREEN_H :
-			  ease_out(SCREEN_H, BOXER_Y, clock - TITLE_START, TITLE_FALL);
+		/* the boxers rise once A is pressed */
+		boxer_y = ease_out(SCREEN_H, BOXER_Y, rise, RISE);
+		if (choosing && rise < RISE)
+			rise++;
 		if (clock < INTRO_END)
 			clock++;
 
@@ -180,18 +210,46 @@ short applet_main(short arg)
 		/* the chosen one bobs up from where he stands, 0-4 pixels */
 		bob_y = boxer_y - ((sine[bob] + 64) >> 5);
 		bob += BOB_STEP;
-		sprite_raw(JOHN_BOXER_ADDR, JOHN_BOXER_X, player == PLAYER_JOHN ? bob_y : boxer_y,
-			   JOHN_BOXER_W, JOHN_BOXER_H, player == PLAYER_JOHN ? PAL_TITLE : PAL_SHIELD);
-		sprite_raw(PETE_BOXER_ADDR, PETE_BOXER_X, player == PLAYER_PETE ? bob_y : boxer_y,
-			   PETE_BOXER_W, PETE_BOXER_H, player == PLAYER_PETE ? PAL_TITLE : PAL_SHIELD);
-		draw_wide(WORD_CHOOSE_ADDR, MIDDLE - WORD_CHOOSE_W / 2, boxer_y - CHOOSE_ABOVE,
-			  WORD_CHOOSE_W, WORD_H, PAL_TITLE);
-		if (player == PLAYER_JOHN)
-			sprite_raw(WORD_JOHN_ADDR, JOHN_BOXER_X + (JOHN_BOXER_W - WORD_JOHN_W) / 2,
-				   boxer_y - NAME_ABOVE, WORD_JOHN_W, WORD_H, PAL_TITLE);
-		else
-			sprite_raw(WORD_PETE_ADDR, PETE_BOXER_X + (PETE_BOXER_W - WORD_PETE_W) / 2,
-				   boxer_y - NAME_ABOVE, WORD_PETE_W, WORD_H, PAL_TITLE);
+		if (choosing)
+		{
+			sprite_raw(JOHN_BOXER_ADDR, JOHN_BOXER_X, player == PLAYER_JOHN ? bob_y : boxer_y,
+				   JOHN_BOXER_W, JOHN_BOXER_H, player == PLAYER_JOHN ? PAL_TITLE : PAL_SHIELD);
+			sprite_raw(PETE_BOXER_ADDR, PETE_BOXER_X, player == PLAYER_PETE ? bob_y : boxer_y,
+				   PETE_BOXER_W, PETE_BOXER_H, player == PLAYER_PETE ? PAL_TITLE : PAL_SHIELD);
+			draw_wide(WORD_CHOOSE_ADDR, MIDDLE - WORD_CHOOSE_W / 2, boxer_y - CHOOSE_ABOVE,
+				  WORD_CHOOSE_W, WORD_H, PAL_TITLE);
+			if (player == PLAYER_JOHN)
+				sprite_raw(WORD_JOHN_ADDR, JOHN_BOXER_X + (JOHN_BOXER_W - WORD_JOHN_W) / 2,
+					   boxer_y - NAME_ABOVE, WORD_JOHN_W, WORD_H, PAL_TITLE);
+			else
+				sprite_raw(WORD_PETE_ADDR, PETE_BOXER_X + (PETE_BOXER_W - WORD_PETE_W) / 2,
+					   boxer_y - NAME_ABOVE, WORD_PETE_W, WORD_H, PAL_TITLE);
+		}
+		else if (clock == INTRO_END)
+		{
+			/* the credits' card: in from the right, a while, out to the
+			 * left (under the chains, drawn after) */
+			short first = credit_first[card], n = credit_first[card + 1] - first, i, dx;
+
+			if (card_t < CREDIT_FLY)
+				dx = ease_out(CREDIT_OFF, 0, card_t, CREDIT_FLY);
+			else if (card_t < CREDIT_FLY + CREDIT_HOLD)
+				dx = 0;
+			else
+				dx = ease_in(0, -CREDIT_OFF, card_t - CREDIT_FLY - CREDIT_HOLD, CREDIT_FLY);
+			for (i = 0; i < n; i++)
+				draw_wide(credit_addr[first + i], MIDDLE - credit_w[first + i] / 2 + dx,
+					  CREDIT_Y - n * LINE_GAP / 2 + i * LINE_GAP, credit_w[first + i], WORD_H, PAL_TITLE);
+			if (++card_t == CREDIT_TIME)
+			{
+				card_t = 0;
+				if (++card == CREDIT_CARDS)
+					card = 0;
+			}
+			/* and "PRESS A", flashing */
+			if (t < CHAIN_SPEED * CHAIN_FRAMES * 2 / 3)
+				draw_wide(WORD_PRESS_ADDR, MIDDLE - WORD_PRESS_W / 2, PRESS_Y, WORD_PRESS_W, WORD_H, PAL_TITLE);
+		}
 		for (y0 = 0; y0 < SCREEN_H; y0 += CHAIN_H)
 		{
 			sprite_raw(CHAIN_ADDR + frame * CHAIN_FRAME_WORDS, chain_x, y0, CHAIN_W, CHAIN_H, PAL_TITLE);

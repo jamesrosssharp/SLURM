@@ -550,7 +550,8 @@ for name, f in kframes:
 #	("title", walk right), and the two boxers to choose from for a one
 #	player game ("JohnBoxer" and "PeteBoxer", walk right), with words
 #	about them in the font (Font.png, see the crawl below): "CHOOSE PLAYER"
-#	and their names. All are 5 bpp sprites.
+#	and their names; and "PRESS A", and the credits (TITLE_CREDITS), which
+#	fly across before A is pressed. All are 5 bpp sprites.
 #
 #	The shield is the background, tiled across the screen: a copy of the
 #	title's palette, darkened so the title reads over it. It and the chain
@@ -665,34 +666,59 @@ if bx > SHEET_WORDS * 3:
 # The words, one under another below the boxers, each in the colour of the
 # sheet's nearest to white with a shadow (its nearest to black) a pixel
 # down and right, so they read over the shields
-TITLE_WORDS = [("CHOOSE", "CHOOSE PLAYER"), ("JOHN", "JOHN"), ("PETE", "PETE")]
+TITLE_WORDS = [("CHOOSE", "CHOOSE PLAYER"), ("JOHN", "JOHN"), ("PETE", "PETE"), ("PRESS", "PRESS A")]
 def nearest(rgb):
 	return min(range(1, len(title_rgb)), key=lambda i: sum((a - b) ** 2 for a, b in zip(title_rgb[i], rgb)))
 WORD_INK, WORD_SHADOW = nearest((255, 255, 255)), nearest((0, 0, 0))
 WORD_H = 9			# rows: 8 of glyph and the shadow's
+
+def word_pic(text):
+	"""text in the font, WORD_H rows, its shadow a pixel down and right"""
+	ww = 8 * len(text) + 1
+	pic = [[0] * ww for _ in range(WORD_H)]
+	for shadow, ink in ((1, WORD_SHADOW), (0, WORD_INK)):
+		for k, ch in enumerate(text):
+			g = glyph(ch)
+			for y in range(8):
+				for x in range(8):
+					if g[y][x]:
+						pic[y + shadow][k * 8 + x + shadow] = ink
+	return pic
+
 word_at = {}
 wy = CHAIN_H + max(len(f) for _, f in boxers)
 for name, text in TITLE_WORDS:
-	ww = 8 * len(text) + 1
+	pic = word_pic(text)
+	ww = len(pic[0])
 	if SHIELD_WORDS * 3 + ww > SHEET_WORDS * 3 or wy + WORD_H > len(sheet):
 		tmx2bg.fail("the title's words don't fit in the sheet: %r" % text)
-	pic = [[0] * ww for _ in range(WORD_H)]
-	for k, ch in enumerate(text):
-		g = glyph(ch)
-		for y in range(8):
-			for x in range(8):
-				if g[y][x]:
-					pic[y + 1][k * 8 + x + 1] = WORD_SHADOW
-	for k, ch in enumerate(text):
-		g = glyph(ch)
-		for y in range(8):
-			for x in range(8):
-				if g[y][x]:
-					pic[y][k * 8 + x] = WORD_INK
 	for y, row in enumerate(pic):
 		sheet[wy + y] = sheet[wy + y][:SHIELD_WORDS * 3] + row
 	word_at[name] = (wy, ww)
 	wy += WORD_H
+
+# The credits, which fly across the title screen a card at a time, each
+# card a line or two: under the shield's strip, a line a row of the sheet
+# (so a line is at most a row's pixels, less one for the shadow)
+TITLE_CREDITS = [
+	["JOHN AND PETE'S", "TAXCELLENT ADVENTURE"],
+	["A GAME ABOUT TAX REFORM"],
+	["CODE BY CLAUDE"],
+	["MUSIC BY J. SHARP"],
+	["GFX BY R. SHARP"],
+]
+credit_lines = []			# (row in the sheet, width)
+credit_first = [0]			# each card's first line, and after the last
+for card in TITLE_CREDITS:
+	for text in card:
+		pic = word_pic(text)
+		if len(pic[0]) > SHEET_WORDS * 3:
+			tmx2bg.fail("the credit %r is too long: %d characters at most" % (text, (SHEET_WORDS * 3 - 1) // 8))
+		credit_lines.append((len(sheet), len(pic[0])))
+		sheet += pic
+	credit_first.append(len(credit_lines))
+if len(sheet) > KAKADU_ROWS:
+	tmx2bg.fail("the title's sheet is %d rows, more than the %d there are" % (len(sheet), KAKADU_ROWS))
 title_bg_data = pack_rows(sheet, SHEET_WORDS)
 TITLE_BG_RAM = KAKADU_RAM + KAKADU_ROWS * SHEET_WORDS - len(title_bg_data)
 title_art_data = pack_rows(title_rows, SHEET_WORDS)
@@ -1382,6 +1408,13 @@ with open("title.h", "w") as f:
 	for name, (y, ww) in word_at.items():
 		f.write("#define WORD_%s_ADDR\t0x%04x\n#define WORD_%s_W\t%d\n"
 			% (name, TITLE_BG_RAM + y * SHEET_WORDS + SHIELD_WORDS, name, ww))
+	f.write("\n/* The credits: CREDIT_CARDS cards, card k lines credit_first[k] to\n")
+	f.write(" * credit_first[k + 1] - 1; each line in title_palette, WORD_H rows, at\n")
+	f.write(" * credit_addr[] and credit_w[] pixels wide */\n")
+	f.write("#define CREDIT_CARDS\t%d\n" % len(TITLE_CREDITS))
+	f.write(c_array("credit_first", credit_first, 16, "unsigned char"))
+	f.write(c_array("credit_addr", [TITLE_BG_RAM + y * SHEET_WORDS for y, _ in credit_lines], 8))
+	f.write(c_array("credit_w", [w for _, w in credit_lines], 16, "unsigned char"))
 	f.write("\n/* The title art */\n")
 	f.write("#define TITLE_W\t\t%d\n#define TITLE_H\t\t%d\n\n" % (TITLE_W, TITLE_H))
 	f.write("/* 0xRGB, 4 bits a channel; colour 0 is see-through (and title_palette[0]\n")
