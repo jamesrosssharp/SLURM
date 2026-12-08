@@ -25,9 +25,11 @@
  * the ground, the stage is cleared: the keys do nothing, the view stops,
  * and he runs off the screen to the right while STAGE CLEARED flashes;
  * then the level ends (APPLET_CLEARED). Out of hearts, it ends
- * (APPLET_DIED), and the death music starts (SONG_DEATH), for the game
- * over screen. Either way it leaves its score in last_score. It fades in
- * from black each time. Its music is the surface's (SONG_SURFACE, from the
+ * (APPLET_DIED): first the death music starts (SONG_DEATH, on through the
+ * game over screen), and he hops up and falls down off the screen through
+ * whatever is under him, hurt, the view and the enemies stopped. Either
+ * way it leaves its score in last_score. It fades in from black each
+ * time. Its music is the surface's (SONG_SURFACE, from the
  * intro screen), or the underground's (SONG_UNDERGROUND) while John's feet
  * are in the map's underground_y row or below (UNDERGROUND_Y, level.h);
  * each starts from the beginning when he goes there. All the level's
@@ -636,7 +638,9 @@ static void level_palettes(short level)
 	load_palette_dim(kakadu_palette, PAL_KAKADU * 16, 32, level);
 }
 
-short applet_main(short player)
+/* Small rather than fast (the applet is nearly full): the work each frame is
+ * in the functions it calls */
+__attribute__((minsize)) short applet_main(short player)
 {
 	short facing_left = 0;
 	short walk = 0, walked = 0;
@@ -646,6 +650,7 @@ short applet_main(short player)
 	short fade = 0;			/* frames into the fade in */
 	short cam_x = 0, cam_y = 0;
 	short clearing = 0;		/* frames since the stage was cleared: 0, not yet */
+	short dying = 0;		/* out of hearts: he falls off the screen */
 
 	me = &looks[player];
 
@@ -674,6 +679,8 @@ short applet_main(short player)
 		if (clearing)
 			keys = 0;	/* he runs on his own */
 #endif
+		if (dying)
+			keys = 0;
 		if (keys & KEY_LEFT)
 			dx--;
 		if (keys & KEY_RIGHT)
@@ -691,15 +698,16 @@ short applet_main(short player)
 			dx = 1;
 			john.vx = MAX_SPEED;
 			john.x += MAX_SPEED;
-			if (PX(john.x) - cam_x >= SCREEN_W + CLEAR_AFTER)
-			{
-				last_score = score;
-				blank();
-				return APPLET_CLEARED;
-			}
 		}
 		else
 #endif
+		if (dying)
+		{
+			/* through the floor, and off the bottom of the screen */
+			john.vy += GRAVITY;
+			john.y += john.vy;
+		}
+		else
 		update_john(&john, dx, dy, (keys & KEY_B) && !(prev_keys & KEY_B), (keys & KEY_B) != 0);
 #if STAGE_CLEAR_X
 		/* at the end of the stage, on the ground */
@@ -711,23 +719,34 @@ short applet_main(short player)
 		}
 #endif
 
-		/* the surface's music or the underground's, by where his feet are
-		 * (music_start() lets the one playing play on) */
+		/* the surface's music or the underground's, by where his feet are,
+		 * or the death music (music_start() lets the one playing play on) */
 #if UNDERGROUND_Y
-		music_start(PX(john.y) + JOHN_H > UNDERGROUND_Y * 16 ? SONG_UNDERGROUND : SONG_SURFACE);
+		music_start(dying ? SONG_DEATH : PX(john.y) + JOHN_H > UNDERGROUND_Y * 16 ? SONG_UNDERGROUND : SONG_SURFACE);
+#else
+		music_start(dying ? SONG_DEATH : SONG_SURFACE);
 #endif
 
 		/* the view follows John, up to the edges of the level, and the
 		 * map window follows the view, before anything else moves; once
-		 * the stage is cleared it stays */
+		 * the stage is cleared, or he is dying, it stays */
 		x = PX(john.x);
 		y = PX(john.y);
-		if (!clearing)
+		if (!clearing && !dying)
 		{
 			cam_x = camera_x();
 			cam_y = camera_y();
 		}
 		follow_camera(cam_x, cam_y);
+
+		/* off the screen: the end of the level (the score for the
+		 * tally or the game over screen) */
+		if ((clearing && x - cam_x >= SCREEN_W + CLEAR_AFTER) || (dying && y - cam_y >= SCREEN_H))
+		{
+			last_score = score;
+			blank();
+			return dying ? APPLET_DIED : APPLET_CLEARED;
+		}
 
 		if (reload)
 			reload--;
@@ -741,14 +760,12 @@ short applet_main(short player)
 			reload = SHOT_GAP;
 		}
 		prev_keys = keys;
-		/* the enemies stop when the stage is cleared */
-		if (!clearing && !actors_update(cam_x, cam_y))
+		/* the enemies stop when the stage is cleared, or he is dying */
+		if (!clearing && !dying && !actors_update(cam_x, cam_y))
 		{
-			/* out of hearts */
-			music_start(SONG_DEATH);
-			last_score = score;	/* for the game over screen */
-			blank();
-			return APPLET_DIED;
+			/* out of hearts: a hop, then he falls */
+			dying = 1;
+			john.vy = -64;
 		}
 
 		if (dx < 0)
@@ -758,7 +775,7 @@ short applet_main(short player)
 
 		/* walking and climbing keep pace with how far he goes; the rest
 		 * play by time */
-		hurting = me->hurt_n && hurt > HURT_TIME - HURT_SHOW;
+		hurting = me->hurt_n && (dying || hurt > HURT_TIME - HURT_SHOW);
 		if (hurting)
 			frame = animate(me->hurt, me->hurt_n, me->hurt_loop);	/* round, as the sprite file says */
 		else if (john.climbing)
