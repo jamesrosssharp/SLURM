@@ -81,10 +81,13 @@ int main(void)
 	{
 		flags = run(APPLET_TITLE, 0);
 		player = flags & APPLET_PETE ? PLAYER_PETE : PLAYER_JOHN;
-		run(APPLET_RANGER, player);
+		/* TEMPORARY, for testing Middle Australia: the Kakadu
+		 * level (APPLET_RANGER, then APPLET_KAKADU) is left out,
+		 * and level 2 is played in its place */
+		run(APPLET_SUBURB, player);
 		/* until he's out of hearts, or clears the stage: then
 		 * the tally, and back to the title */
-		if (run(APPLET_KAKADU, player) & APPLET_CLEARED)
+		if (run(APPLET_MIDDLE, player) & APPLET_CLEARED)
 			run(APPLET_TALLY, 0);
 		else
 			run(APPLET_GAMEOVER, 0);

@@ -12,3 +12,5 @@ ranger.h
 gameover.h
 tally.h
 enemies.h
+level2.h
+suburb.h

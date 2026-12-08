@@ -1,6 +1,6 @@
 #
-#	tileclass.py: what the tiles of tiles1.png are, for gen-assets.py
-#	(collision) and genmap.py (making a level).
+#	tileclass.py: what the tiles of tiles1.png and tiles2.png are, for
+#	gen-assets.py (collision) and genmap.py (making a level, tiles1's).
 #
 #	Tile numbers here are from 0 (a Tiled gid less one).
 #
@@ -21,6 +21,34 @@ LADDERS = gids((207, 216), (219, 226), (274, 277), (286, 288))
 
 # Open to walk through: the floor at the foot of a ladder is the tile below it
 OPEN = DECOR | LADDERS
+
+# tiles2.png (Middle Australia, level2.tmx). Decoration, open: the tree, the
+# post box, the traffic cone and the road barrier (above the ground) and
+# the tunnel's lamps
+TILES2_DECOR = {0, 1, 2, 3, 5, 16, 19, 20, 21, 22, 37, 38, 39, 40, 41, 45, 46, 51, 52, 53, 54,
+		61, 62, 64, 119, 120, 135, 136, 150, 151, 164, 165, 166, 167, 148, 149,
+		176, 177, 178, 179, 204, 205}
+# Ladders: the shaft's rungs (the left one even), and its top in the
+# pavement; its foot in the tunnel floor (226, 224) is floor
+TILES2_LADDERS = {210, 211, 212, 213, 227, 228}
+# The dirt the earth is filled with: open, a background (the surface, the
+# tunnels' floors and ceilings and the shaft's walls are what's solid)
+TILES2_BACKGROUND = {244}
+
+# By tile set (the .tsx's name): decoration, ladders and the rest that's open
+TILESETS = {
+	"tiles1": (DECOR, LADDERS, set()),
+	"tiles2": (TILES2_DECOR, TILES2_LADDERS, TILES2_BACKGROUND),
+}
+
+def tileset_classes(tsx):
+	"""A tile set's (decoration, ladders, open tiles), by its .tsx's name"""
+	import os
+	name = os.path.splitext(os.path.basename(tsx))[0]
+	if name not in TILESETS:
+		raise SystemExit("tileclass.py: nothing known of tile set %s (add it to TILESETS)" % name)
+	decor, ladders, background = TILESETS[name]
+	return decor, ladders, decor | ladders | background
 
 SKY, CAVE, DIRT = "S", "C", "D"
 
@@ -52,14 +80,15 @@ def terrain(img, t):
 			n[pixel_kind(pal[3 * i:3 * i + 3])] += 1
 	return max(n, key=n.get)
 
-def solid_mask(img, t):
+def solid_mask(img, t, open_tiles=OPEN):
 	"""Collision: tile t as a 4x4 grid of 4x4 pixel blocks, bit (by * 4 + bx)
 	set where at least half the block's pixels are solid (unless the tile
 	set says otherwise: mask_overrides()). Sky and the cave
 	background are open, and so are the trees and bushes, which are only
 	decoration, and the ladders (the floor at the foot of a ladder is the
-	tile below it). Tiles past the end of the image are open."""
-	if t in OPEN or (t // 16) * 16 >= img.height:
+	tile below it). Tiles past the end of the image are open. open_tiles:
+	the tile set's open ones (tileset_classes()), tiles1's if not given."""
+	if t in open_tiles or (t // 16) * 16 >= img.height:
 		return 0
 	pal = img.getpalette()
 	px = img.load()

@@ -24,14 +24,17 @@
 #	                the opening crawl: its tables and   loaded by DMA for the
 #	                text, "A long time ago...", and     crawl
 #	                its picture with the stars
-#	  level.h     where the maps are in flash, the tile palette and the
+#	  level.h     level 1 (and level2.h, level 2, Middle Australia, the
+#	              same): where the maps are in flash, the tile palette and the
 #	              collision tables, where John starts, where the
 #	              enemies and power ups are in flash (the map's 'actors'
 #	              objects), where the stage is cleared (its clear_x), and
 #	              where underground starts (its underground_y)
 #
-#	The level is the map named by $LEVEL (the Makefile's LEVEL), or
-#	level1_3.tmx.
+#	Level 1 is the map named by $LEVEL (the Makefile's LEVEL), or
+#	level1_3.tmx; level 2 is level2.tmx. Level 1's tile set is at the
+#	start of the bundle (the boot loader copies it); level 2's is with its
+#	maps.
 #	  john.h      the players' frames: flash address, size and palette
 #	              (sprites/john_right_*_sheet.xml, sprites/peter_sheet.xml)
 #	  kakadu.h    the enemy and power up frames: where they are and their size
@@ -48,6 +51,8 @@
 #	              where its tables, text and picture are
 #	  ranger.h    the Kakadu level's intro screen (ranger.png, with words
 #	              over it): its tiles, maps and palettes
+#	  suburb.h    Middle Australia's (level 2's) intro screen (suburb.png),
+#	              the same
 #	  gameover.h  the game over screen (gameover.png), the same
 #	  tally.h     the tally screen after a stage (tally.png), the same
 #
@@ -93,56 +98,67 @@ def rgb444(img, n):
 	return [(pal[i] >> 4) << 8 | (pal[i + 1] >> 4) << 4 | (pal[i + 2] >> 4) for i in range(0, 3 * n, 3)]
 
 #
-#	The level
+#	The levels
 #
 
+# The levels: (the header the program includes, the map). The first is
+# level 1, whose tiles the boot loader copies (at the start of the bundle);
+# each level copies its own when it starts anyway.
 LEVEL = os.environ.get("LEVEL") or "level1_3.tmx"
-w, h, firstgid, tsx, layers = tmx2bg.load_map(LEVEL)
-# Where the stage is cleared: the map's int property clear_x, a column (0:
-# never)
-CLEAR_X = 0
-for prop in tmx2bg.ET.parse(LEVEL).getroot().findall("properties/property"):
-	if prop.get("name") == "clear_x":
-		CLEAR_X = int(prop.get("value"))
-if not 0 <= CLEAR_X < w:
-	tmx2bg.fail("%s: clear_x is %d, outside the map" % (LEVEL, CLEAR_X))
-# Where underground starts, for the music: the map's int property
-# underground_y, a row (0: all of it is the surface)
-UNDERGROUND_Y = 0
-for prop in tmx2bg.ET.parse(LEVEL).getroot().findall("properties/property"):
-	if prop.get("name") == "underground_y":
-		UNDERGROUND_Y = int(prop.get("value"))
-if not 0 <= UNDERGROUND_Y < h:
-	tmx2bg.fail("%s: underground_y is %d, outside the map" % (LEVEL, UNDERGROUND_Y))
-if w < WINDOW_W or w % 2:
-	tmx2bg.fail("the map must be an even number of tiles wide, and at least %d, not %d" % (WINDOW_W, w))
-tiles = tmx2bg.tileset_image(tsx)
-N_TILES = tiles.height // 16 * 16		# the tile set's tiles, a whole row of 16 at a time
-if N_TILES > FIRST_SPRITE_TILE:
-	tmx2bg.fail("the tile set has %d tiles: tiles %d and up are kept for John's sprite"
-		    % (N_TILES, FIRST_SPRITE_TILE))
-for name, gids in layers:
-	for i, gid in enumerate(gids):
-		if gid and gid - firstgid >= N_TILES:
-			tmx2bg.fail("layer '%s' x=%d y=%d: tile %d is past the end of the tile set"
-				    % (name, i % w, i // w, gid - firstgid))
-# Video memory from the end of the tile set to John's: free for the enemy
-# frames that don't fit in KAKADU_RAM
-KAKADU_VRAM = TILESET1 + max(N_TILES - 256, 0) * 64
-bg = tmx2bg.split(w, h, firstgid, layers, tiles)
+LEVELS = [("level.h", LEVEL), ("level2.h", "level2.tmx")]
 
-#
-#	Collision: each tile is a 4x4 grid of 4x4 pixel blocks, solid where
-#	at least half the pixels are (tileclass.solid_mask), or as the tile set
-#	says, for tiles with a "solid_mask" (set in tools/maped).
-#
+def map_property(path, name):
+	"""the map's int property name (0 if it hasn't one)"""
+	for prop in tmx2bg.ET.parse(path).getroot().findall("properties/property"):
+		if prop.get("name") == name:
+			return int(prop.get("value"))
+	return 0
 
-LADDERS = tileclass.LADDERS
-mask_overrides = tileclass.mask_overrides(tsx)
-tile_mask = [mask_overrides.get(t, tileclass.solid_mask(tiles, t)) for t in range(512)]
-ladder_bits = [0] * 32
-for t in LADDERS:
-	ladder_bits[t // 16] |= 1 << (t % 16)
+def load_level(header, path):
+	lv = dict(header=header, path=path)
+	w, h, firstgid, tsx, layers = tmx2bg.load_map(path)
+	lv.update(w=w, h=h, tsx=tsx)
+	# Where the stage is cleared: the map's int property clear_x, a
+	# column (0: never)
+	lv["clear_x"] = map_property(path, "clear_x")
+	if not 0 <= lv["clear_x"] < w:
+		tmx2bg.fail("%s: clear_x is %d, outside the map" % (path, lv["clear_x"]))
+	# Where underground starts, for the music: the map's int property
+	# underground_y, a row (0: all of it is the surface)
+	lv["underground_y"] = map_property(path, "underground_y")
+	if not 0 <= lv["underground_y"] < h:
+		tmx2bg.fail("%s: underground_y is %d, outside the map" % (path, lv["underground_y"]))
+	if w < WINDOW_W or w % 2:
+		tmx2bg.fail("%s: the map must be an even number of tiles wide, and at least %d, not %d" % (path, WINDOW_W, w))
+	# Pixels are shorts in the program: the last column must end by 32768
+	if w * 16 > 32768:
+		tmx2bg.fail("%s: the map is %d tiles wide, more than %d" % (path, w, 32768 // 16))
+	tiles = tmx2bg.tileset_image(tsx)
+	n_tiles = tiles.height // 16 * 16	# the tile set's tiles, a whole row of 16 at a time
+	if n_tiles > FIRST_SPRITE_TILE:
+		tmx2bg.fail("%s has %d tiles: tiles %d and up are kept for John's sprite"
+			    % (tsx, n_tiles, FIRST_SPRITE_TILE))
+	for name, gids in layers:
+		for i, gid in enumerate(gids):
+			if gid and gid - firstgid >= n_tiles:
+				tmx2bg.fail("%s: layer '%s' x=%d y=%d: tile %d is past the end of the tile set"
+					    % (path, name, i % w, i // w, gid - firstgid))
+	lv.update(tiles=tiles, n_tiles=n_tiles, bg=tmx2bg.split(w, h, firstgid, layers, tiles))
+	# Collision: each tile is a 4x4 grid of 4x4 pixel blocks, solid where
+	# at least half the pixels are (tileclass.solid_mask), or as the tile
+	# set says, for tiles with a "solid_mask" (set in tools/maped).
+	decor, ladders, open_tiles = tileclass.tileset_classes(tsx)
+	overrides = tileclass.mask_overrides(tsx)
+	lv["tile_mask"] = [overrides.get(t, tileclass.solid_mask(tiles, t, open_tiles)) for t in range(512)]
+	lv["ladder_bits"] = [0] * 32
+	for t in ladders:
+		lv["ladder_bits"][t // 16] |= 1 << (t % 16)
+	return lv
+
+levels = [load_level(header, path) for header, path in LEVELS]
+# Video memory from the end of the biggest tile set to John's: free for
+# the enemy frames that don't fit in KAKADU_RAM
+KAKADU_VRAM = TILESET1 + max(max(lv["n_tiles"] for lv in levels) - 256, 0) * 64
 
 #
 #	Sprite sheets (made with tools/spriter): the frames and the palette as
@@ -958,6 +974,12 @@ SCREENS = [
 		    ("FROM UNFAIR SALES TAXES", 224, 1, (255, 255, 255))],
 	     keep=[[(0, 0, 0), YELLOW, GLOW],
 		   [(0, 0, 0), (255, 255, 255), GLOW, (187, 255, 119)]]),
+	# Middle Australia's (level 2's) intro screen
+	dict(name="suburb", png="suburb.png", rows0=9,
+	     words=[("LEVEL 2:", 8, 2, YELLOW),
+		    ("MIDDLE AUSTRALIA", 28, 2, YELLOW)],
+	     keep=[[(0, 0, 0), YELLOW, GLOW],
+		   [(0, 0, 0), (255, 255, 255), GLOW]]),
 	# A number goes in tiles on layer 1, on black, a digit a tile: the
 	# program puts digit tiles there (GAMEOVER_DIGIT0 is '0', and on to
 	# '9', then GAMEOVER_BLANK, black)
@@ -1077,7 +1099,8 @@ for sc in SCREENS:
 #	Bundle and headers
 #
 
-bundle = tmx2bg.pack4(tiles, 0) + tmx2bg.pack4(tiles, 256)
+bundle = tmx2bg.pack4(levels[0]["tiles"], 0) + tmx2bg.pack4(levels[0]["tiles"], 256)
+levels[0]["tiles_offset"] = 0
 player_offsets = []
 for pl in players:
 	player_offsets.append(len(bundle))
@@ -1089,9 +1112,6 @@ for v in kak_data:
 kakv_offset = len(bundle)
 for v in kakv_data:
 	bundle += bytes((v & 0xff, v >> 8))
-map_offset = len(bundle)
-bundle += bg[0] + bg[1]
-
 # The enemies and power ups: the map's objects, in chunks of the map
 # SPAWN_CHUNK tiles square, row by row of chunks, and in each chunk by
 # column then row. For each chunk, the number of the first in it (and
@@ -1106,46 +1126,61 @@ POWER_UPS = ["coin", "heart", "star", "spike"]
 SPAWN_CHUNK = 16
 SPAWN_CHUNK_MAX = 10		# the most in a chunk: the program reads a row of chunks at a time
 WIN_H = 24			# rows of the map the program has in memory (kakadu.c)
-if h < WIN_H:
-	tmx2bg.fail("the map must be at least %d tiles high, not %d" % (WIN_H, h))
-chunks_w, chunks_h = (w + SPAWN_CHUNK - 1) // SPAWN_CHUNK, (h + SPAWN_CHUNK - 1) // SPAWN_CHUNK
-john_start = None
-spawns = []
-for kind, ox, oy, ow, oh in tmx2bg.load_objects(LEVEL):
-	col, row = int(ox) // 16, int(oy) // 16
-	if kind == "john":
-		john_start = (int(ox), int(oy + oh))
-		continue
-	if kind in POWER_UPS:
-		x = int(ox + ow / 2) if kind == "spike" else col * 16 + 8
-		x, y, kind = x, row * 16 + 8, POWER_UPS.index(kind) + 1
-	elif kind in ENEMY_NAMES:
-		x, y, kind = int(ox + ow / 2), int(oy + max(oh, 1)), ENEMY_SPAWN + ENEMY_NAMES.index(kind)
-		col, row = x // 16, (y - 1) // 16
-	else:
-		tmx2bg.fail("%s: an object of type %r at %d, %d: not one of john, %s, or an enemy (%s)"
-			    % (LEVEL, kind, ox, oy, ", ".join(POWER_UPS), ", ".join(ENEMY_NAMES)))
-	if not (0 <= col < w and 0 <= row < h):
-		tmx2bg.fail("%s: a %s outside the map, at %d, %d" % (LEVEL, kind, ox, oy))
-	spawns.append(((row // SPAWN_CHUNK) * chunks_w + col // SPAWN_CHUNK, col, row, kind, x, y))
-if john_start is None:
-	tmx2bg.fail("%s: no object of type 'john', for where he starts" % LEVEL)
-spawns.sort()
-spawn_index = []
-for c in range(chunks_w * chunks_h + 1):
-	spawn_index.append(sum(1 for sp in spawns if sp[0] < c) if c < chunks_w * chunks_h else len(spawns))
-for c in range(chunks_w * chunks_h):
-	if spawn_index[c + 1] - spawn_index[c] > SPAWN_CHUNK_MAX:
-		tmx2bg.fail("%s: %d enemies and power ups in the %d tiles square at column %d, row %d: %d at most"
-			    % (LEVEL, spawn_index[c + 1] - spawn_index[c], SPAWN_CHUNK, c % chunks_w * SPAWN_CHUNK,
-			       c // chunks_w * SPAWN_CHUNK, SPAWN_CHUNK_MAX))
-spawn_index_offset = len(bundle)
-for v in spawn_index:
-	bundle += bytes((v & 0xff, v >> 8))
-spawn_offset = len(bundle)
-for _, col, row, kind, x, y in spawns:
-	for v in (kind, x, y):
+
+def level_spawns(lv):
+	"""where John starts, and the enemies and power ups, as above, into lv"""
+	path, w, h = lv["path"], lv["w"], lv["h"]
+	if h < WIN_H:
+		tmx2bg.fail("%s: the map must be at least %d tiles high, not %d" % (path, WIN_H, h))
+	chunks_w, chunks_h = (w + SPAWN_CHUNK - 1) // SPAWN_CHUNK, (h + SPAWN_CHUNK - 1) // SPAWN_CHUNK
+	john_start = None
+	spawns = []
+	for kind, ox, oy, ow, oh in tmx2bg.load_objects(path):
+		col, row = int(ox) // 16, int(oy) // 16
+		if kind == "john":
+			john_start = (int(ox), int(oy + oh))
+			continue
+		if kind in POWER_UPS:
+			x = int(ox + ow / 2) if kind == "spike" else col * 16 + 8
+			x, y, kind = x, row * 16 + 8, POWER_UPS.index(kind) + 1
+		elif kind in ENEMY_NAMES:
+			x, y, kind = int(ox + ow / 2), int(oy + max(oh, 1)), ENEMY_SPAWN + ENEMY_NAMES.index(kind)
+			col, row = x // 16, (y - 1) // 16
+		else:
+			tmx2bg.fail("%s: an object of type %r at %d, %d: not one of john, %s, or an enemy (%s)"
+				    % (path, kind, ox, oy, ", ".join(POWER_UPS), ", ".join(ENEMY_NAMES)))
+		if not (0 <= col < w and 0 <= row < h):
+			tmx2bg.fail("%s: a %s outside the map, at %d, %d" % (path, kind, ox, oy))
+		spawns.append(((row // SPAWN_CHUNK) * chunks_w + col // SPAWN_CHUNK, col, row, kind, x, y))
+	if john_start is None:
+		tmx2bg.fail("%s: no object of type 'john', for where he starts" % path)
+	spawns.sort()
+	spawn_index = []
+	for c in range(chunks_w * chunks_h + 1):
+		spawn_index.append(sum(1 for sp in spawns if sp[0] < c) if c < chunks_w * chunks_h else len(spawns))
+	for c in range(chunks_w * chunks_h):
+		if spawn_index[c + 1] - spawn_index[c] > SPAWN_CHUNK_MAX:
+			tmx2bg.fail("%s: %d enemies and power ups in the %d tiles square at column %d, row %d: %d at most"
+				    % (path, spawn_index[c + 1] - spawn_index[c], SPAWN_CHUNK, c % chunks_w * SPAWN_CHUNK,
+				       c // chunks_w * SPAWN_CHUNK, SPAWN_CHUNK_MAX))
+	lv.update(john_start=john_start, spawns=spawns, spawn_index=spawn_index, chunks_w=chunks_w)
+
+# Each level: its tiles (level 1's are at the start), its two maps, and
+# its enemies and power ups
+for lv in levels:
+	if "tiles_offset" not in lv:
+		lv["tiles_offset"] = len(bundle)
+		bundle += tmx2bg.pack4(lv["tiles"], 0) + tmx2bg.pack4(lv["tiles"], 256)
+	lv["map_offset"] = len(bundle)
+	bundle += lv["bg"][0] + lv["bg"][1]
+	level_spawns(lv)
+	lv["spawn_index_offset"] = len(bundle)
+	for v in lv["spawn_index"]:
 		bundle += bytes((v & 0xff, v >> 8))
+	lv["spawn_offset"] = len(bundle)
+	for _, col, row, kind, x, y in lv["spawns"]:
+		for v in (kind, x, y):
+			bundle += bytes((v & 0xff, v >> 8))
 title_bg_offset = len(bundle)
 for v in title_bg_data:
 	bundle += bytes((v & 0xff, v >> 8))
@@ -1206,49 +1241,51 @@ with open("bundle.bin", "wb") as f:
 def flash_word(offset):
 	return FLASH_IMAGE_WORD + (BUNDLE_OFFSET + offset) // 2
 
-with open("level.h", "w") as f:
-	f.write("/* level.h: generated from %s by gen-assets.py, do not edit */\n\n" % LEVEL)
-	f.write("#define LEVEL_W\t\t%d\t/* tiles */\n" % w)
-	f.write("#define LEVEL_H\t\t%d\n" % h)
-	f.write("#define TILESET0\t0x%04x\t/* word address of tiles 0-255 */\n" % TILESET0)
-	f.write("#define TILESET1\t0x%04x\t/* word address of tiles 256-511 */\n\n" % TILESET1)
-	f.write("/* The two background maps, one byte per tile, row by row, 0xff where the\n")
-	f.write(" * other background has the tile: LEVEL_MAP_WORDS words each in flash at\n")
-	f.write(" * LEVEL_FLASH0 and LEVEL_FLASH1 (word addresses), for the program to\n")
-	f.write(" * copy the part it needs to memory by DMA */\n")
-	f.write("#define LEVEL_FLASH0\t0x%xUL\n" % flash_word(map_offset))
-	f.write("#define LEVEL_FLASH1\t0x%xUL\n" % flash_word(map_offset + w * h))
-	f.write("#define LEVEL_MAP_WORDS\t%d\n\n" % (w * h // 2))
-	f.write("/* The tile set, as the boot loader copied it to TILESET0 and TILESET1:\n")
-	f.write(" * copy it again from TILES_FLASH0 and TILES_FLASH1, TILES_WORDS0 and\n")
-	f.write(" * TILES_WORDS1 words (to the end of the tile set: after it, KAKADU_VRAM) */\n")
-	f.write("#define TILES_FLASH0\t0x%xUL\n#define TILES_WORDS0\t%d\n" % (flash_word(0), 256 * 64))
-	f.write("#define TILES_FLASH1\t0x%xUL\n#define TILES_WORDS1\t%d\n\n" % (flash_word(256 * 256 // 2), KAKADU_VRAM - TILESET1))
-	f.write("/* Where John starts: the left of his sprite, and his feet (pixels) */\n")
-	f.write("#define JOHN_START_X\t%d\n#define JOHN_START_FEET\t%d\n\n" % john_start)
-	f.write("/* The stage is cleared when John gets to this column (the map's clear_x):\n")
-	f.write(" * 0, never */\n")
-	f.write("#define STAGE_CLEAR_X\t%d\n\n" % CLEAR_X)
-	f.write("/* John is underground with his feet in this row or below (the map's\n")
-	f.write(" * underground_y), for the music: 0, never */\n")
-	f.write("#define UNDERGROUND_Y\t%d\n\n" % UNDERGROUND_Y)
-	f.write("/* The enemies and power ups (struct spawn, actors.c), N_SPAWNS of them, in\n")
-	f.write(" * flash at SPAWN_FLASH, SPAWN_WORDS words each, in chunks of the map\n")
-	f.write(" * SPAWN_CHUNK tiles square, SPAWN_CHUNKS_W of them across, row by row. At\n")
-	f.write(" * SPAWN_INDEX_FLASH, a word for each chunk: the number of its first (and\n")
-	f.write(" * one more, after the last chunk); at most SPAWN_CHUNK_MAX in a chunk */\n")
-	f.write("#define N_SPAWNS\t%d\n#define SPAWN_WORDS\t3\n" % len(spawns))
-	f.write("#define SPAWN_FLASH\t0x%xUL\n#define SPAWN_INDEX_FLASH\t0x%xUL\n" % (flash_word(spawn_offset), flash_word(spawn_index_offset)))
-	f.write("#define SPAWN_CHUNK\t%d\n#define SPAWN_CHUNKS_W\t%d\n#define SPAWN_CHUNK_MAX\t%d\n\n"
-		% (SPAWN_CHUNK, chunks_w, SPAWN_CHUNK_MAX))
-	f.write("/* 0xRGB, 4 bits a channel */\n")
-	f.write(c_array("tiles_palette", rgb444(tiles, 16)))
-	f.write("\n/* Collision, for tiles 0-511: bit (y * 4 + x) is set where the 4x4 pixel\n")
-	f.write(" * block x, y of the tile is solid */\n")
-	f.write(c_array("tile_solid", tile_mask))
-	f.write("\n/* Ladders: bit (t %% 16) of word t / 16 is set for a ladder tile t; the\n")
-	f.write(" * left hand tile of each ladder is the even one */\n")
-	f.write(c_array("tile_ladder", ladder_bits))
+for lv in levels:
+	w, h, tiles = lv["w"], lv["h"], lv["tiles"]
+	with open(lv["header"], "w") as f:
+		f.write("/* %s: generated from %s by gen-assets.py, do not edit */\n\n" % (lv["header"], lv["path"]))
+		f.write("#define LEVEL_W\t\t%d\t/* tiles */\n" % w)
+		f.write("#define LEVEL_H\t\t%d\n" % h)
+		f.write("#define TILESET0\t0x%04x\t/* word address of tiles 0-255 */\n" % TILESET0)
+		f.write("#define TILESET1\t0x%04x\t/* word address of tiles 256-511 */\n\n" % TILESET1)
+		f.write("/* The two background maps, one byte per tile, row by row, 0xff where the\n")
+		f.write(" * other background has the tile: LEVEL_MAP_WORDS words each in flash at\n")
+		f.write(" * LEVEL_FLASH0 and LEVEL_FLASH1 (word addresses), for the program to\n")
+		f.write(" * copy the part it needs to memory by DMA */\n")
+		f.write("#define LEVEL_FLASH0\t0x%xUL\n" % flash_word(lv["map_offset"]))
+		f.write("#define LEVEL_FLASH1\t0x%xUL\n" % flash_word(lv["map_offset"] + w * h))
+		f.write("#define LEVEL_MAP_WORDS\t%d\n\n" % (w * h // 2))
+		f.write("/* The tile set, for TILESET0 and TILESET1 (level 1's the boot loader copies):\n")
+		f.write(" * copy it again from TILES_FLASH0 and TILES_FLASH1, TILES_WORDS0 and\n")
+		f.write(" * TILES_WORDS1 words (to the end of the tile set) */\n")
+		f.write("#define TILES_FLASH0\t0x%xUL\n#define TILES_WORDS0\t%d\n" % (flash_word(lv["tiles_offset"]), 256 * 64))
+		f.write("#define TILES_FLASH1\t0x%xUL\n#define TILES_WORDS1\t%d\n\n" % (flash_word(lv["tiles_offset"] + 256 * 256 // 2), max(lv["n_tiles"] - 256, 16) * 64))
+		f.write("/* Where John starts: the left of his sprite, and his feet (pixels) */\n")
+		f.write("#define JOHN_START_X\t%d\n#define JOHN_START_FEET\t%d\n\n" % lv["john_start"])
+		f.write("/* The stage is cleared when John gets to this column (the map's clear_x):\n")
+		f.write(" * 0, never */\n")
+		f.write("#define STAGE_CLEAR_X\t%d\n\n" % lv["clear_x"])
+		f.write("/* John is underground with his feet in this row or below (the map's\n")
+		f.write(" * underground_y), for the music: 0, never */\n")
+		f.write("#define UNDERGROUND_Y\t%d\n\n" % lv["underground_y"])
+		f.write("/* The enemies and power ups (struct spawn, actors.c), N_SPAWNS of them, in\n")
+		f.write(" * flash at SPAWN_FLASH, SPAWN_WORDS words each, in chunks of the map\n")
+		f.write(" * SPAWN_CHUNK tiles square, SPAWN_CHUNKS_W of them across, row by row. At\n")
+		f.write(" * SPAWN_INDEX_FLASH, a word for each chunk: the number of its first (and\n")
+		f.write(" * one more, after the last chunk); at most SPAWN_CHUNK_MAX in a chunk */\n")
+		f.write("#define N_SPAWNS\t%d\n#define SPAWN_WORDS\t3\n" % len(lv["spawns"]))
+		f.write("#define SPAWN_FLASH\t0x%xUL\n#define SPAWN_INDEX_FLASH\t0x%xUL\n" % (flash_word(lv["spawn_offset"]), flash_word(lv["spawn_index_offset"])))
+		f.write("#define SPAWN_CHUNK\t%d\n#define SPAWN_CHUNKS_W\t%d\n#define SPAWN_CHUNK_MAX\t%d\n\n"
+			% (SPAWN_CHUNK, lv["chunks_w"], SPAWN_CHUNK_MAX))
+		f.write("/* 0xRGB, 4 bits a channel */\n")
+		f.write(c_array("tiles_palette", rgb444(tiles, 16)))
+		f.write("\n/* Collision, for tiles 0-511: bit (y * 4 + x) is set where the 4x4 pixel\n")
+		f.write(" * block x, y of the tile is solid */\n")
+		f.write(c_array("tile_solid", lv["tile_mask"]))
+		f.write("\n/* Ladders: bit (t %% 16) of word t / 16 is set for a ladder tile t; the\n")
+		f.write(" * left hand tile of each ladder is the even one */\n")
+		f.write(c_array("tile_ladder", lv["ladder_bits"]))
 
 def bright_of(pal):
 	"""colours half way to white: for flashing while he has a star"""

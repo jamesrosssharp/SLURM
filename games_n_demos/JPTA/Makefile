@@ -12,7 +12,8 @@
 # Each applet is the sources in its folder, with screen.c and header.asm
 # (src/applets) and the clang runtime routines it uses. The Kakadu level
 # also has common/enemyvm, to run its enemies' scripts (assets/enemies,
-# made with tools/enemyed).
+# made with tools/enemyed). Middle Australia (level 2, the middle applet)
+# is the Kakadu level's code again, built with level 2's map.
 
 GAMES_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))..
 include $(GAMES_DIR)/../common/clang.mk
@@ -24,10 +25,10 @@ LEVEL    ?= level1_3.tmx
 BUILD_DIR = build
 TARGET    = $(BUILD_DIR)/$(NAME).bin
 BUNDLE    = assets/bundle.bin
-ASSET_H   = assets/level.h assets/john.h assets/kakadu.h assets/enemies.h assets/title.h assets/song.h assets/crawl.h assets/ranger.h assets/gameover.h assets/tally.h
+ASSET_H   = assets/level.h assets/john.h assets/kakadu.h assets/enemies.h assets/title.h assets/song.h assets/crawl.h assets/ranger.h assets/gameover.h assets/tally.h assets/level2.h assets/suburb.h
 
 # In the order of their slots: APPLET_CRAWL, ... in src/applet.h
-APPLETS = crawl title kakadu ranger gameover tally
+APPLETS = crawl title kakadu ranger gameover tally middle suburb
 
 # Must match src/applet.h
 BUNDLE_OFFSET = 65024
@@ -110,9 +111,22 @@ $(BUILD_DIR)/applets/kakadu/enemyvm.o: $(ENEMYVM_C) $(GAMES_DIR)/../include/enem
 
 EXTRA_OBJ_kakadu = $(BUILD_DIR)/applets/kakadu/enemyvm.o
 
-# An applet's objects: its folder's sources, and any others it has
-applet_obj = $(patsubst src/applets/%.c,$(BUILD_DIR)/applets/%.o,$(wildcard src/applets/$(1)/*.c)) \
-             $(patsubst src/applets/%.asm,$(BUILD_DIR)/applets/%.asmo,$(wildcard src/applets/$(1)/*.asm)) \
+# Middle Australia: kakadu's sources with level 2's header (assets/level2.h,
+# see src/jpta.h), into build/applets/middle, small as the Kakadu level's.
+# Its map is 2048 tiles across, pixels 0-32767: the tests for past its right
+# hand edge can't be true, which the compiler would say
+SOURCES_middle   = kakadu
+EXTRA_OBJ_middle = $(BUILD_DIR)/applets/kakadu/enemyvm.o
+
+$(BUILD_DIR)/applets/middle/%.o: src/applets/kakadu/%.c $(HEADERS) $(ASSET_H)
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -Os -DLEVEL_HEADER='"level2.h"' -Wno-tautological-constant-out-of-range-compare -c -o $@ $<
+
+# An applet's objects: its sources' folder's (its own, or SOURCES_<applet>),
+# and any others it has
+applet_src = $(or $(SOURCES_$(1)),$(1))
+applet_obj = $(patsubst src/applets/$(call applet_src,$(1))/%.c,$(BUILD_DIR)/applets/$(1)/%.o,$(wildcard src/applets/$(call applet_src,$(1))/*.c)) \
+             $(patsubst src/applets/$(call applet_src,$(1))/%.asm,$(BUILD_DIR)/applets/$(1)/%.asmo,$(wildcard src/applets/$(call applet_src,$(1))/*.asm)) \
              $(EXTRA_OBJ_$(1))
 
 define applet_rules
@@ -149,7 +163,7 @@ $(TARGET): $(RES_BIN) $(BUNDLE) $(APPLET_BINS) $(APPLET_FLASH_H)
 	@grep "ram offset" $(BUILD_DIR)/link.log
 	@for a in $(APPLETS); do echo "$$a: $$(grep 'applet offset' $(BUILD_DIR)/applets/$$a.log)"; done
 
-ASSETS_SRC = assets/$(LEVEL) assets/tiles1.tsx assets/tiles1.png assets/sprites/john_right_walk_still_sheet.xml assets/sprites/john_right_jump_duck_turn_sheet.xml assets/sprites/john.xml assets/sprites/kakadu_sheet.xml assets/sprites/wombat.xml assets/sprites/poo.xml assets/sprites/cockatoo.xml assets/sprites/coin.xml assets/sprites/numbers.xml assets/sprites/health-up.xml assets/sprites/star.xml assets/sprites/bullet2.xml assets/sprites/spike1.xml assets/sprites/title_sheet.xml assets/sprites/chain.xml assets/sprites/JohnBoxer.xml assets/sprites/PeteBoxer.xml assets/sprites/title.spr assets/sprites/FRUIT.PCX $(wildcard assets/enemies/*.xml) assets/INTRO.IT assets/JPTE_1.IT assets/Font.png assets/ranger.png assets/gameover.png assets/tally.png
+ASSETS_SRC = assets/$(LEVEL) assets/tiles1.tsx assets/tiles1.png assets/sprites/john_right_walk_still_sheet.xml assets/sprites/john_right_jump_duck_turn_sheet.xml assets/sprites/john.xml assets/sprites/kakadu_sheet.xml assets/sprites/wombat.xml assets/sprites/poo.xml assets/sprites/cockatoo.xml assets/sprites/coin.xml assets/sprites/numbers.xml assets/sprites/health-up.xml assets/sprites/star.xml assets/sprites/bullet2.xml assets/sprites/spike1.xml assets/sprites/title_sheet.xml assets/sprites/chain.xml assets/sprites/JohnBoxer.xml assets/sprites/PeteBoxer.xml assets/sprites/title.spr assets/sprites/FRUIT.PCX $(wildcard assets/enemies/*.xml) assets/INTRO.IT assets/JPTE_1.IT assets/Font.png assets/ranger.png assets/gameover.png assets/tally.png assets/level2.tmx assets/tiles2.tsx assets/tiles2.png assets/suburb.png
 
 $(BUNDLE) $(ASSET_H): $(ASSETS_SRC) assets/gen-assets.py assets/sfx.py assets/tmx2bg.py assets/tileclass.py assets/it2stream.py ../../tools/spriter/sheet.py ../../tools/spriter/sprfile.py ../../tools/enemyed/enemyxml.py
 	cd assets; LEVEL=$(LEVEL) python3 gen-assets.py

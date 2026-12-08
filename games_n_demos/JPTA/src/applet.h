@@ -47,6 +47,8 @@
 #define APPLET_RANGER		3	/* the Kakadu level's intro screen */
 #define APPLET_GAMEOVER		4
 #define APPLET_TALLY		5	/* after a stage cleared: what he beat and got */
+#define APPLET_MIDDLE		6	/* Middle Australia, level 2: the Kakadu level's code, level 2's map */
+#define APPLET_SUBURB		7	/* Middle Australia's intro screen */
 
 /* What an applet's main returns */
 #define APPLET_SKIPPED		0x0001	/* crawl: A or B cut it short */

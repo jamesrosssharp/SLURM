@@ -8,13 +8,25 @@
 #ifndef JPTA_H
 #define JPTA_H
 
-#include "level.h"
+/* The level's map, tiles and collision (gen-assets.py): level 1's, or for
+ * the same level code built as another level's applet (the Makefile), that
+ * level's header */
+#ifndef LEVEL_HEADER
+#define LEVEL_HEADER "level.h"
+#endif
+#include LEVEL_HEADER
 #include "john.h"
 
 #define SCREEN_W	320	/* 320x240 mode */
 #define SCREEN_H	240
 
+/* A map 2048 tiles across is 32768 pixels, one more than a short holds:
+ * then the width is a long (the pixels themselves, 0-32767, still fit) */
+#if LEVEL_W * 16L > 32767
+#define LEVEL_PX_W	(LEVEL_W * 16L)
+#else
 #define LEVEL_PX_W	(LEVEL_W * 16)
+#endif
 #define LEVEL_PX_H	(LEVEL_H * 16)
 
 /* Positions are in 1/16 pixels, in a long: the level is more pixels
