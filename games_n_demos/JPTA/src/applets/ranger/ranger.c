@@ -8,7 +8,8 @@
  * 16 colours (gen-assets.py, ranger.h; screen.c shows it). Its tiles go where the level's
  * are, so the level copies its own back when it starts (kakadu.c).
  *
- * The level's music starts here, and plays on into it.
+ * The level's music starts here, the surface's (John starts there), and
+ * plays on into it.
  */
 
 #include <game_io.h>
@@ -26,7 +27,7 @@ short applet_main(short player)
 	short t;
 
 	(void)player;
-	music_cycle(SONG_KAKADU, SONG_KAKADU_TUNES, 2);
+	music_start(SONG_SURFACE);
 	picture_colours(ranger_palette0, ranger_palette1, 0);
 	flash_copy(RANGER_TILES0_FLASH, TILESET0, RANGER_TILES0_WORDS);
 	flash_copy(RANGER_TILES1_FLASH, TILESET1, RANGER_TILES1_WORDS);

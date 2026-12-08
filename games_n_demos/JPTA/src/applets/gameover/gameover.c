@@ -2,9 +2,10 @@
  * The game over screen (an applet, applet.h): "GAME OVER", a radioactive
  * wombat getting away, and the score (assets/gameover.png,
  * paint-gameover.py). The level leaves its score in last_score (loader.c)
- * when John is out of hearts. It fades in, and the music out; after a
- * while, or when A or B is pressed, it fades out, and the loader goes back
- * to the title screen.
+ * when John is out of hearts, and starts the death music (SONG_DEATH),
+ * which plays on here. It fades in; after a while, or when A or B is
+ * pressed, it fades out with the music, and the loader goes back to the
+ * title screen.
  *
  * The picture is the two background layers (gen-assets.py, gameover.h;
  * screen.c shows it). The score is five tiles of layer 1's map, so the map
@@ -29,7 +30,6 @@ short applet_main(short arg)
 	short i, t;
 
 	(void)arg;
-	music_fade(FADE + SHOW / 2);
 	picture_colours(gameover_palette0, gameover_palette1, 0);
 	flash_copy(GAMEOVER_TILES0_FLASH, TILESET0, GAMEOVER_TILES0_WORDS);
 	flash_copy(GAMEOVER_TILES1_FLASH, TILESET1, GAMEOVER_TILES1_WORDS);
@@ -57,6 +57,7 @@ short applet_main(short arg)
 			break;
 		prev_keys = keys;
 	}
+	music_fade(FADE);
 	for (t = FADE - 1; t >= 0; t--)
 	{
 		frame_end();

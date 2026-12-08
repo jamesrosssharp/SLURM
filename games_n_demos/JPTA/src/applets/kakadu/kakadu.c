@@ -25,9 +25,12 @@
  * the ground, the stage is cleared: the keys do nothing, the view stops,
  * and he runs off the screen to the right while STAGE CLEARED flashes;
  * then the level ends (APPLET_CLEARED). Out of hearts, it ends
- * (APPLET_DIED). Either way it leaves its score in
- * last_score, and the loader shows the game over screen, then the title. It fades in from black each time. Its music goes round the
- * tunes of JPTE_1.IT, each twice then faded out, on through that. All the level's
+ * (APPLET_DIED), and the death music starts (SONG_DEATH), for the game
+ * over screen. Either way it leaves its score in last_score. It fades in
+ * from black each time. Its music is the surface's (SONG_SURFACE, from the
+ * intro screen), or the underground's (SONG_UNDERGROUND) while John's feet
+ * are in the map's underground_y row or below (UNDERGROUND_Y, level.h);
+ * each starts from the beginning when he goes there. All the level's
  * flash reads go through flash_copy() (music.h), between the music's.
  *
  * Video memory (word addresses): tiles 0-255 at 0x8000 and tiles 256 on
@@ -651,8 +654,6 @@ short applet_main(short player)
 	flash_copy(TILES_FLASH0, TILESET0, TILES_WORDS0);
 	flash_copy(TILES_FLASH1, TILESET1, TILES_WORDS1);
 
-	/* the title's stops; round JPTE_1.IT's tunes, on after a death */
-	music_cycle(SONG_KAKADU, SONG_KAKADU_TUNES, 2);
 	flash_copy(KAKADU_FLASH, KAKADU_RAM, KAKADU_WORDS);
 #if KAKADU_VWORDS
 	/* the frames that don't fit there: after the tiles, copied above */
@@ -710,6 +711,12 @@ short applet_main(short player)
 		}
 #endif
 
+		/* the surface's music or the underground's, by where his feet are
+		 * (music_start() lets the one playing play on) */
+#if UNDERGROUND_Y
+		music_start(PX(john.y) + JOHN_H > UNDERGROUND_Y * 16 ? SONG_UNDERGROUND : SONG_SURFACE);
+#endif
+
 		/* the view follows John, up to the edges of the level, and the
 		 * map window follows the view, before anything else moves; once
 		 * the stage is cleared it stays */
@@ -738,6 +745,7 @@ short applet_main(short player)
 		if (!clearing && !actors_update(cam_x, cam_y))
 		{
 			/* out of hearts */
+			music_start(SONG_DEATH);
 			last_score = score;	/* for the game over screen */
 			blank();
 			return APPLET_DIED;

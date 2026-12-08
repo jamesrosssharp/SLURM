@@ -27,7 +27,8 @@
 #	  level.h     where the maps are in flash, the tile palette and the
 #	              collision tables, where John starts, where the
 #	              enemies and power ups are in flash (the map's 'actors'
-#	              objects), and where the stage is cleared (its clear_x)
+#	              objects), where the stage is cleared (its clear_x), and
+#	              where underground starts (its underground_y)
 #
 #	The level is the map named by $LEVEL (the Makefile's LEVEL), or
 #	level1_3.tmx.
@@ -105,6 +106,14 @@ for prop in tmx2bg.ET.parse(LEVEL).getroot().findall("properties/property"):
 		CLEAR_X = int(prop.get("value"))
 if not 0 <= CLEAR_X < w:
 	tmx2bg.fail("%s: clear_x is %d, outside the map" % (LEVEL, CLEAR_X))
+# Where underground starts, for the music: the map's int property
+# underground_y, a row (0: all of it is the surface)
+UNDERGROUND_Y = 0
+for prop in tmx2bg.ET.parse(LEVEL).getroot().findall("properties/property"):
+	if prop.get("name") == "underground_y":
+		UNDERGROUND_Y = int(prop.get("value"))
+if not 0 <= UNDERGROUND_Y < h:
+	tmx2bg.fail("%s: underground_y is %d, outside the map" % (LEVEL, UNDERGROUND_Y))
 if w < WINDOW_W or w % 2:
 	tmx2bg.fail("the map must be an even number of tiles wide, and at least %d, not %d" % (WINDOW_W, w))
 tiles = tmx2bg.tileset_image(tsx)
@@ -1194,6 +1203,9 @@ with open("level.h", "w") as f:
 	f.write("/* The stage is cleared when John gets to this column (the map's clear_x):\n")
 	f.write(" * 0, never */\n")
 	f.write("#define STAGE_CLEAR_X\t%d\n\n" % CLEAR_X)
+	f.write("/* John is underground with his feet in this row or below (the map's\n")
+	f.write(" * underground_y), for the music: 0, never */\n")
+	f.write("#define UNDERGROUND_Y\t%d\n\n" % UNDERGROUND_Y)
 	f.write("/* The enemies and power ups (struct spawn, actors.c), N_SPAWNS of them, in\n")
 	f.write(" * flash at SPAWN_FLASH, SPAWN_WORDS words each, in chunks of the map\n")
 	f.write(" * SPAWN_CHUNK tiles square, SPAWN_CHUNKS_W of them across, row by row. At\n")
