@@ -149,7 +149,8 @@ def load_level(header, path):
 	# set says, for tiles with a "solid_mask" (set in tools/maped).
 	decor, ladders, open_tiles = tileclass.tileset_classes(tsx)
 	overrides = tileclass.mask_overrides(tsx)
-	lv["tile_mask"] = [overrides.get(t, tileclass.solid_mask(tiles, t, open_tiles)) for t in range(512)]
+	open_rgb = tileclass.tileset_open_rgb(tsx)
+	lv["tile_mask"] = [overrides.get(t, tileclass.solid_mask(tiles, t, open_tiles, open_rgb)) for t in range(512)]
 	lv["ladder_bits"] = [0] * 32
 	for t in ladders:
 		lv["ladder_bits"][t // 16] |= 1 << (t % 16)

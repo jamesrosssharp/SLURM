@@ -34,11 +34,15 @@ TILES2_LADDERS = {210, 211, 212, 213, 227, 228}
 # The dirt the earth is filled with: open, a background (the surface, the
 # tunnels' floors and ceilings and the shaft's walls are what's solid)
 TILES2_BACKGROUND = {244}
+# The dark back wall of the tunnels and the building (206, 83, and behind
+# the floors' slabs and the ladders): open, like the sky
+TILES2_OPEN_RGB = {(63, 59, 55), (38, 38, 44), (83, 83, 83)}
 
-# By tile set (the .tsx's name): decoration, ladders and the rest that's open
+# By tile set (the .tsx's name): decoration, ladders, the rest that's open,
+# and the colours that are open besides the sky and the cave's
 TILESETS = {
-	"tiles1": (DECOR, LADDERS, set()),
-	"tiles2": (TILES2_DECOR, TILES2_LADDERS, TILES2_BACKGROUND),
+	"tiles1": (DECOR, LADDERS, set(), set()),
+	"tiles2": (TILES2_DECOR, TILES2_LADDERS, TILES2_BACKGROUND, TILES2_OPEN_RGB),
 }
 
 def tileset_classes(tsx):
@@ -47,8 +51,13 @@ def tileset_classes(tsx):
 	name = os.path.splitext(os.path.basename(tsx))[0]
 	if name not in TILESETS:
 		raise SystemExit("tileclass.py: nothing known of tile set %s (add it to TILESETS)" % name)
-	decor, ladders, background = TILESETS[name]
+	decor, ladders, background, _ = TILESETS[name]
 	return decor, ladders, decor | ladders | background
+
+def tileset_open_rgb(tsx):
+	"""A tile set's colours that are open besides the sky and the cave's"""
+	import os
+	return TILESETS[os.path.splitext(os.path.basename(tsx))[0]][3]
 
 SKY, CAVE, DIRT = "S", "C", "D"
 
@@ -61,8 +70,8 @@ def pixel_kind(rgb):
 		return CAVE
 	return DIRT
 
-def is_open(rgb):
-	return pixel_kind(rgb) != DIRT
+def is_open(rgb, open_rgb=()):
+	return tuple(rgb) in open_rgb or pixel_kind(rgb) != DIRT
 
 def terrain(img, t):
 	"""What most of tile t is: SKY, CAVE or DIRT (trees: SKY; ladders:
@@ -80,14 +89,15 @@ def terrain(img, t):
 			n[pixel_kind(pal[3 * i:3 * i + 3])] += 1
 	return max(n, key=n.get)
 
-def solid_mask(img, t, open_tiles=OPEN):
+def solid_mask(img, t, open_tiles=OPEN, open_rgb=()):
 	"""Collision: tile t as a 4x4 grid of 4x4 pixel blocks, bit (by * 4 + bx)
 	set where at least half the block's pixels are solid (unless the tile
 	set says otherwise: mask_overrides()). Sky and the cave
 	background are open, and so are the trees and bushes, which are only
 	decoration, and the ladders (the floor at the foot of a ladder is the
 	tile below it). Tiles past the end of the image are open. open_tiles:
-	the tile set's open ones (tileset_classes()), tiles1's if not given."""
+	the tile set's open ones (tileset_classes()), tiles1's if not given;
+	open_rgb: colours open besides sky and cave (tileset_open_rgb())."""
 	if t in open_tiles or (t // 16) * 16 >= img.height:
 		return 0
 	pal = img.getpalette()
@@ -99,7 +109,7 @@ def solid_mask(img, t, open_tiles=OPEN):
 			for y in range(4):
 				for x in range(4):
 					i = px[(t % 16) * 16 + bx * 4 + x, (t // 16) * 16 + by * 4 + y]
-					n += not is_open(pal[3 * i:3 * i + 3])
+					n += not is_open(pal[3 * i:3 * i + 3], open_rgb)
 			if n >= 8:
 				mask |= 1 << (by * 4 + bx)
 	return mask
