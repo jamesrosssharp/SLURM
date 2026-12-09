@@ -55,11 +55,18 @@ void flash_dma(unsigned long from, unsigned short to, unsigned short words)
 }
 
 /* Load applet n over the last one and run it, with arg; its flags back */
-static short run(short n, short arg)
+static __attribute__((noinline)) short run(short n, short arg)
 {
 	flash_copy(APPLET_FLASH(n), APPLET_BASE / 2, APPLET_WORDS);
 	return (*(const applet_main_t*)APPLET_BASE)(arg);
 }
+
+/* The levels in order: each one's intro screen, then the level */
+#define N_LEVELS	2
+static const unsigned char levels[N_LEVELS][2] = {
+	{ APPLET_RANGER, APPLET_KAKADU },
+	{ APPLET_SUBURB, APPLET_MIDDLE },
+};
 
 int main(void)
 {
@@ -81,16 +88,19 @@ int main(void)
 	{
 		flags = run(APPLET_TITLE, 0);
 		player = flags & APPLET_PETE ? PLAYER_PETE : PLAYER_JOHN;
-		/* TEMPORARY, for testing Middle Australia: the Kakadu
-		 * level (APPLET_RANGER, then APPLET_KAKADU) is left out,
-		 * and level 2 is played in its place */
-		run(APPLET_SUBURB, player);
-		/* until he's out of hearts, or clears the stage: then
-		 * the tally, and back to the title */
-		if (run(APPLET_MIDDLE, player) & APPLET_CLEARED)
+		/* each level, after its intro, until he's out of hearts
+		 * (game over, and back to the title) or clears the stage
+		 * (the tally, and on to the next) */
+		for (i = 0; i < N_LEVELS; i++)
+		{
+			run(levels[i][0], player);
+			if (!(run(levels[i][1], player) & APPLET_CLEARED))
+			{
+				run(APPLET_GAMEOVER, 0);
+				break;
+			}
 			run(APPLET_TALLY, 0);
-		else
-			run(APPLET_GAMEOVER, 0);
+		}
 	}
 	return 0;
 }
