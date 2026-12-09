@@ -168,9 +168,9 @@ ASSETS_SRC = assets/$(LEVEL) assets/tiles1.tsx assets/tiles1.png assets/sprites/
 $(BUNDLE) $(ASSET_H): $(ASSETS_SRC) assets/gen-assets.py assets/sfx.py assets/tmx2bg.py assets/tileclass.py assets/it2stream.py ../../tools/spriter/sheet.py ../../tools/spriter/sprfile.py ../../tools/enemyed/enemyxml.py
 	cd assets; LEVEL=$(LEVEL) python3 gen-assets.py
 
-# Middle Australia's music: OZZY.IT in the player's 4 channels
+# Middle Australia's music: OZZY.IT in 8 channels
 assets/ozzy_squeeze.it: assets/OZZY.IT assets/squeeze-it.py assets/it2stream.py
-	cd assets; python3 squeeze-it.py OZZY.IT ozzy_squeeze.it
+	cd assets; python3 squeeze-it.py OZZY.IT ozzy_squeeze.it 8
 
 clean:
 	rm -rf $(BUILD_DIR)

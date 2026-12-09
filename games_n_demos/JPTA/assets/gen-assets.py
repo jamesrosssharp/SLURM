@@ -1216,7 +1216,7 @@ for block in (crawl_data, intro_data, fb_init, crawl_text):
 SONGS = [
 	("INTRO", "INTRO.IT", [0]),	# the crawl and the title screen
 	("KAKADU", "JPTE_1.IT", None),	# the Kakadu level: music_cycle() goes round them
-	("MIDDLE", "ozzy_squeeze.it", [0]),	# Middle Australia: OZZY.IT in 4 channels (squeeze-it.py), straight through
+	("MIDDLE", "ozzy_squeeze.it", [0]),	# Middle Australia: OZZY.IT in 8 channels (squeeze-it.py), straight through
 ]
 modules = []				# (name, path, converted, [(events offset, tune)], sample table)
 for name, path, firsts in SONGS:
