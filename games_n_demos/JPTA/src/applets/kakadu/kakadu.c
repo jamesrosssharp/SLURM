@@ -387,7 +387,7 @@ short solid(short x0, short y0, short x1, short y1)
 			short t = tile_at(x, y);
 			if (t == OUTSIDE)
 				return 1;
-			if ((tile_solid[t] >> (((y & 15) >> 2) * 4 + ((x & 15) >> 2))) & 1)
+			if ((tile_masks[tile_solid[t]] >> (((y & 15) >> 2) * 4 + ((x & 15) >> 2))) & 1)
 				return 1;
 		}
 	return 0;

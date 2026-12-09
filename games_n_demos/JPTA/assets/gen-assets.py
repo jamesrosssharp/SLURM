@@ -86,10 +86,10 @@ FIRST_SPRITE_TILE = 448			# tiles from here on are John's
 SPRITE_RAM = TILESET1 + (FIRST_SPRITE_TILE - 256) // 16 * 16 * 64
 WINDOW_W = 32				# tiles: the program shows the map through a window this wide
 
-def c_array(name, values, per_line=16, ctype="unsigned short"):
+def c_array(name, values, per_line=16, ctype="unsigned short", fmt="0x%04x"):
 	s = "static const %s %s[%d] = {\n" % (ctype, name, len(values))
 	for i in range(0, len(values), per_line):
-		s += "\t" + ", ".join("0x%04x" % v for v in values[i:i + per_line]) + ",\n"
+		s += "\t" + ", ".join(fmt % v for v in values[i:i + per_line]) + ",\n"
 	return s + "};\n"
 
 def rgb444(img, n):
@@ -1280,9 +1280,14 @@ for lv in levels:
 			% (SPAWN_CHUNK, lv["chunks_w"], SPAWN_CHUNK_MAX))
 		f.write("/* 0xRGB, 4 bits a channel */\n")
 		f.write(c_array("tiles_palette", rgb444(tiles, 16)))
-		f.write("\n/* Collision, for tiles 0-511: bit (y * 4 + x) is set where the 4x4 pixel\n")
-		f.write(" * block x, y of the tile is solid */\n")
-		f.write(c_array("tile_solid", lv["tile_mask"]))
+		# Few tiles differ in their masks: a byte a tile, the number of its
+		# mask in a table of the different ones
+		masks = sorted(set(lv["tile_mask"]))
+		assert len(masks) <= 256, "%s: %d collision masks, a byte holds 256" % (header, len(masks))
+		f.write("\n/* Collision: bit (y * 4 + x) of tile_masks[tile_solid[t]] is set where the\n")
+		f.write(" * 4x4 pixel block x, y of tile t (0-511) is solid */\n")
+		f.write(c_array("tile_masks", masks))
+		f.write(c_array("tile_solid", [masks.index(m) for m in lv["tile_mask"]], ctype="unsigned char", fmt="0x%02x"))
 		f.write("\n/* Ladders: bit (t %% 16) of word t / 16 is set for a ladder tile t; the\n")
 		f.write(" * left hand tile of each ladder is the even one */\n")
 		f.write(c_array("tile_ladder", lv["ladder_bits"]))
