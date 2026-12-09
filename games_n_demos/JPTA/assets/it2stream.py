@@ -118,6 +118,64 @@ def decompress8(d, pos, length, it215):
 			n += 1
 	return bytes(out)
 
+def decompress16(d, pos, length, it215):
+	"""IT 2.14 / 2.15 compressed 16 bit sample data: signed 16 bit values"""
+	out = []
+	while len(out) < length:
+		blklen = min(0x4000, length - len(out))
+		clen = struct.unpack_from("<H", d, pos)[0]
+		pos += 2
+		block = d[pos:pos + clen]
+		pos += clen
+		bitpos = 0
+
+		def bits(n):
+			nonlocal bitpos
+			v = 0
+			for i in range(n):
+				byte = block[(bitpos + i) >> 3] if (bitpos + i) >> 3 < len(block) else 0
+				v |= ((byte >> ((bitpos + i) & 7)) & 1) << i
+			bitpos += n
+			return v
+
+		width, d1, d2, n = 17, 0, 0, 0
+		while n < blklen:
+			value = bits(width)
+			if width < 7:
+				if value == 1 << (width - 1):
+					value = bits(4) + 1
+					width = value if value < width else value + 1
+					continue
+			elif width < 17:
+				border = (0xffff >> (17 - width)) - 8
+				if border < value <= border + 16:
+					value -= border
+					width = value if value < width else value + 1
+					continue
+			elif width == 17:
+				if value & 0x10000:
+					width = (value + 1) & 0xff
+					continue
+			else:
+				raise ITError("bad compressed sample data")
+			if width < 16:
+				shift = 16 - width
+				v = (value << shift) & 0xffff
+				v = (v - 65536 if v > 32767 else v) >> shift
+			else:
+				v = value & 0xffff
+				v = v - 65536 if v > 32767 else v
+			d1 = (d1 + v) & 0xffff
+			d2 = (d2 + d1) & 0xffff
+			r = d2 if it215 else d1
+			out.append(r - 65536 if r > 32767 else r)
+			n += 1
+	return out
+
+def to8(values):
+	"""signed 16 bit values as signed bytes (their top 8 bits, rounded)"""
+	return bytes((min(127, (v + 128) >> 8)) & 0xff for v in values)
+
 def read_it(path):
 	d = open(path, "rb").read()
 	if d[:4] != b"IMPM":
@@ -144,9 +202,15 @@ def read_it(path):
 		if not sflags & 1 or length == 0:
 			samples.append(None)
 			continue
-		if sflags & 2:
-			raise ITError("16 bit samples are not supported")
-		if sflags & 8:
+		if sflags & 4:
+			raise ITError("stereo samples are not supported")
+		if sflags & 2:			# 16 bit: played as 8
+			if sflags & 8:
+				data = to8(decompress16(d, ptr, length, cmwt >= 0x215 and cvt & 4))
+			else:
+				v = struct.unpack_from("<%dh" % length if cvt & 1 else "<%dH" % length, d, ptr)
+				data = to8(v if cvt & 1 else [x - 32768 for x in v])
+		elif sflags & 8:
 			data = decompress8(d, ptr, length, cmwt >= 0x215 and cvt & 4)
 		else:
 			data = d[ptr:ptr + length]

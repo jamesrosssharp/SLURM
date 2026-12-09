@@ -103,10 +103,8 @@ void picture_on(const unsigned char* map0, const unsigned char* map1);	/* from t
 void picture_off(void);
 void picture_colours(const unsigned short* pal0, const unsigned short* pal1, short level);
 
-/* The Kakadu level's music (JPTE_1.IT, song.h): its songs 1, 2 and 4 */
-#define SONG_SURFACE	(SONG_KAKADU + 0)
-#define SONG_UNDERGROUND	(SONG_KAKADU + 1)
-#define SONG_DEATH	(SONG_KAKADU + 3)
+/* The level's music (SONG_SURFACE, SONG_UNDERGROUND, SONG_DEATH) is in its
+ * header (LEVEL_HEADER), from gen-assets.py's LEVEL_SONGS */
 
 /* The resident program's (loader.c): the score at the end of the last game,
  * and what he beat and got in the last stage, for the tally screen */

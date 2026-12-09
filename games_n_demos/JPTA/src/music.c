@@ -96,6 +96,8 @@ static unsigned char bufs[MUSIC_CHANNELS * BUF_BYTES + SFX_BUF_BYTES] MUSICBUF _
 #define BUF(c)	(bufs + (c) * BUF_BYTES)
 static unsigned char evbuf[2 * EV_HALF] MUSICBUF __attribute__((aligned(2)));
 static const struct music_song* song;	/* the one playing, or last played */
+static struct music_sample samples[MUSIC_SAMPLES_MAX];
+static short samples_module = -1;
 static unsigned short ev_i;		/* the next byte in evbuf */
 static unsigned short ev_next;		/* the song's byte to read into the next half */
 static unsigned char ev_wait;
@@ -182,7 +184,7 @@ static void note_on(short c, unsigned long offset)
 	unsigned short step = ev_byte();	/* 2.14 */
 
 	step |= ev_byte() << 8;
-	chans[c].s = &song->samples[s];
+	chans[c].s = &samples[s];
 	chans[c].pos = offset;
 	mix_chans[c].frac = 0;
 	mix_chans[c].step_int = step >> 14;
@@ -377,7 +379,13 @@ static void start(short n)
 	times = 0;
 	next_tune = 0;
 	song = &MUSIC_SONG[n];
-	/* the start of the song, while the flash is still ours */
+	if (song->module != samples_module)
+	{
+		const struct music_module* m = &MUSIC_MODULE[song->module];
+
+		flash_dma(m->samples, WORD_ADDR(samples), m->n * (sizeof(struct music_sample) / 2));
+		samples_module = song->module;
+	}
 	flash_dma(song->flash, WORD_ADDR(evbuf), EV_HALF);
 	ev_i = 0;
 	ev_next = 2 * EV_HALF;

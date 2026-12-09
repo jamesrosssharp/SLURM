@@ -163,10 +163,14 @@ $(TARGET): $(RES_BIN) $(BUNDLE) $(APPLET_BINS) $(APPLET_FLASH_H)
 	@grep "ram offset" $(BUILD_DIR)/link.log
 	@for a in $(APPLETS); do echo "$$a: $$(grep 'applet offset' $(BUILD_DIR)/applets/$$a.log)"; done
 
-ASSETS_SRC = assets/$(LEVEL) assets/tiles1.tsx assets/tiles1.png assets/sprites/john_right_walk_still_sheet.xml assets/sprites/john_right_jump_duck_turn_sheet.xml assets/sprites/john.xml assets/sprites/kakadu_sheet.xml assets/sprites/wombat.xml assets/sprites/poo.xml assets/sprites/cockatoo.xml assets/sprites/coin.xml assets/sprites/numbers.xml assets/sprites/health-up.xml assets/sprites/star.xml assets/sprites/bullet2.xml assets/sprites/spike1.xml assets/sprites/title_sheet.xml assets/sprites/chain.xml assets/sprites/JohnBoxer.xml assets/sprites/PeteBoxer.xml assets/sprites/title.spr assets/sprites/FRUIT.PCX $(wildcard assets/enemies/*.xml) assets/INTRO.IT assets/JPTE_1.IT assets/Font.png assets/ranger.png assets/gameover.png assets/tally.png assets/level2.tmx assets/tiles2.tsx assets/tiles2.png assets/suburb.png
+ASSETS_SRC = assets/$(LEVEL) assets/tiles1.tsx assets/tiles1.png assets/sprites/john_right_walk_still_sheet.xml assets/sprites/john_right_jump_duck_turn_sheet.xml assets/sprites/john.xml assets/sprites/kakadu_sheet.xml assets/sprites/wombat.xml assets/sprites/poo.xml assets/sprites/cockatoo.xml assets/sprites/coin.xml assets/sprites/numbers.xml assets/sprites/health-up.xml assets/sprites/star.xml assets/sprites/bullet2.xml assets/sprites/spike1.xml assets/sprites/title_sheet.xml assets/sprites/chain.xml assets/sprites/JohnBoxer.xml assets/sprites/PeteBoxer.xml assets/sprites/title.spr assets/sprites/FRUIT.PCX $(wildcard assets/enemies/*.xml) assets/INTRO.IT assets/JPTE_1.IT assets/Font.png assets/ranger.png assets/gameover.png assets/tally.png assets/level2.tmx assets/tiles2.tsx assets/tiles2.png assets/suburb.png assets/ozzy_squeeze.it
 
 $(BUNDLE) $(ASSET_H): $(ASSETS_SRC) assets/gen-assets.py assets/sfx.py assets/tmx2bg.py assets/tileclass.py assets/it2stream.py ../../tools/spriter/sheet.py ../../tools/spriter/sprfile.py ../../tools/enemyed/enemyxml.py
 	cd assets; LEVEL=$(LEVEL) python3 gen-assets.py
+
+# Middle Australia's music: OZZY.IT in the player's 4 channels
+assets/ozzy_squeeze.it: assets/OZZY.IT assets/squeeze-it.py assets/it2stream.py
+	cd assets; python3 squeeze-it.py OZZY.IT ozzy_squeeze.it
 
 clean:
 	rm -rf $(BUILD_DIR)

@@ -19,7 +19,8 @@
 #	                                                    as the view moves
 #	                the title screen's sprites          loaded by DMA for the title
 #	                the music's events and samples      left in flash, streamed
-#	                (INTRO.IT, and JPTE_1.IT's tunes)   by the music player
+#	                (INTRO.IT, JPTE_1.IT's tunes, and   by the music player
+#	                ozzy_squeeze.it)
 #	                the sound effects (sfx.py)          the same
 #	                the opening crawl: its tables and   loaded by DMA for the
 #	                text, "A long time ago...", and     crawl
@@ -67,6 +68,7 @@
 import os
 import re
 import sys
+import struct
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -105,7 +107,13 @@ def rgb444(img, n):
 # level 1, whose tiles the boot loader copies (at the start of the bundle);
 # each level copies its own when it starts anyway.
 LEVEL = os.environ.get("LEVEL") or "level1_3.tmx"
+# Each level's music (song.h's SONG_*): on the surface, underground (when
+# the map has an underground_y), and when John dies
 LEVELS = [("level.h", LEVEL), ("level2.h", "level2.tmx")]
+LEVEL_SONGS = {
+	"level.h": dict(surface="SONG_KAKADU + 0", underground="SONG_KAKADU + 1", death="SONG_KAKADU + 3"),
+	"level2.h": dict(surface="SONG_MIDDLE", underground="SONG_MIDDLE", death="SONG_KAKADU + 3"),
+}
 
 def map_property(path, name):
 	"""the map's int property name (0 if it hasn't one)"""
@@ -1208,6 +1216,7 @@ for block in (crawl_data, intro_data, fb_init, crawl_text):
 SONGS = [
 	("INTRO", "INTRO.IT", [0]),	# the crawl and the title screen
 	("KAKADU", "JPTE_1.IT", None),	# the Kakadu level: music_cycle() goes round them
+	("MIDDLE", "ozzy_squeeze.it", [0]),	# Middle Australia: OZZY.IT in 4 channels (squeeze-it.py), straight through
 ]
 modules = []				# (name, path, converted, [(events offset, tune)], sample table)
 for name, path, firsts in SONGS:
@@ -1235,6 +1244,17 @@ for name, data in sfx.make():
 		bundle += b"\0"		# on a word
 	sounds.append((name, len(bundle), len(data)))
 	bundle += data + bytes(it2stream.PAD)
+
+# Each module's sample table (struct music_sample, song.h: four 32 bit
+# words, little end first), also in flash: the player copies the playing
+# song's into memory when it starts it
+module_tables = []			# (offset, samples)
+for name, path, music, tunes, table in modules:
+	if len(bundle) & 1:
+		bundle += b"\0"
+	module_tables.append((len(bundle), len(table)))
+	for (off, ln, lb, le) in table:
+		bundle += struct.pack("<4I", FLASH_IMAGE_WORD + (BUNDLE_OFFSET + off) // 2, ln, lb, le)
 
 with open("bundle.bin", "wb") as f:
 	f.write(bundle)
@@ -1270,6 +1290,10 @@ for lv in levels:
 		f.write("/* John is underground with his feet in this row or below (the map's\n")
 		f.write(" * underground_y), for the music: 0, never */\n")
 		f.write("#define UNDERGROUND_Y\t%d\n\n" % lv["underground_y"])
+		f.write("/* Its music (song.h): on the surface, underground, and when he dies */\n")
+		songs = LEVEL_SONGS[lv["header"]]
+		f.write("#define SONG_SURFACE\t(%s)\n#define SONG_UNDERGROUND\t(%s)\n#define SONG_DEATH\t(%s)\n\n"
+			% (songs["surface"], songs["underground"], songs["death"]))
 		f.write("/* The enemies and power ups (struct spawn, actors.c), N_SPAWNS of them, in\n")
 		f.write(" * flash at SPAWN_FLASH, SPAWN_WORDS words each, in chunks of the map\n")
 		f.write(" * SPAWN_CHUNK tiles square, SPAWN_CHUNKS_W of them across, row by row. At\n")
@@ -1485,19 +1509,24 @@ with open("song.h", "w") as f:
 	f.write("/* A sample: flash word address, length, loop (end == length: none) */\n")
 	f.write("struct music_sample {\n")
 	f.write("\tunsigned long flash;\n\tunsigned long length, loop_start, loop_end;\n};\n\n")
+	f.write("/* A module: its samples' table (struct music_sample each) in flash, at\n")
+	f.write(" * this word address, and how many; the player copies the playing one's\n")
+	f.write(" * into memory, which holds MUSIC_SAMPLES_MAX */\n")
+	f.write("struct music_module {\n\tunsigned long samples;\n\tunsigned short n;\n};\n\n")
+	f.write("#define MUSIC_MODULES\t%d\n" % len(modules))
+	f.write("#define MUSIC_SAMPLES_MAX\t%d\n\n" % max(n for _, n in module_tables))
+	f.write("static const struct music_module MUSIC_MODULE[MUSIC_MODULES] = {\n")
+	for (name, path, _, _, _), (off, n) in zip(modules, module_tables):
+		f.write("\t{ 0x%xUL, %d },\t/* %s */\n" % (flash_word(off), n, path))
+	f.write("};\n\n")
 	f.write("/* A song: its events' flash word address, the byte of them it loops\n")
-	f.write(" * back to at their end, and its module's samples */\n")
+	f.write(" * back to at their end, and its module (MUSIC_MODULE[]) */\n")
 	f.write("struct music_song {\n")
-	f.write("\tunsigned long flash;\n\tunsigned short loop;\n\tconst struct music_sample* samples;\n};\n\n")
-	for name, path, music, tunes, table in modules:
-		f.write("static const struct music_sample MUSIC_SAMPLES_%s[%d] = {\n" % (name, len(table)))
-		for (off, ln, lb, le) in table:
-			f.write("\t{ 0x%xUL, %dUL, %dUL, %dUL },\n" % (flash_word(off), ln, lb, le))
-		f.write("};\n\n")
+	f.write("\tunsigned long flash;\n\tunsigned short loop;\n\tunsigned short module;\n};\n\n")
 	f.write("static const struct music_song MUSIC_SONG[MUSIC_SONGS] = {\n")
-	for name, path, music, tunes, table in modules:
+	for m, (name, path, music, tunes, table) in enumerate(modules):
 		for off, t in tunes:
-			f.write("\t{ 0x%xUL, %d, MUSIC_SAMPLES_%s },\n" % (flash_word(off), t["loop"], name))
+			f.write("\t{ 0x%xUL, %d, %d },\n" % (flash_word(off), t["loop"], m))
 	f.write("};\n\n")
 	f.write("/* The sound effects (sfx.py), for sfx_play(): one cuts in on another\n")
 	f.write(" * unless that one's number is higher */\n")

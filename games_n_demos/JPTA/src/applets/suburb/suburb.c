@@ -9,7 +9,9 @@
  * 16 colours (gen-assets.py, suburb.h; screen.c shows it). Its tiles go
  * where the level's are, so the level copies its own back when it starts.
  *
- * The level's music starts here, the surface's, and plays on into it.
+ * The level's music starts here, the surface's (SONG_MIDDLE: level2.h's
+ * SONG_SURFACE, but this is built with level 1's header), and plays on
+ * into it.
  */
 
 #include <game_io.h>
@@ -27,7 +29,7 @@ short applet_main(short player)
 	short t;
 
 	(void)player;
-	music_start(SONG_SURFACE);
+	music_start(SONG_MIDDLE);
 	picture_colours(suburb_palette0, suburb_palette1, 0);
 	flash_copy(SUBURB_TILES0_FLASH, TILESET0, SUBURB_TILES0_WORDS);
 	flash_copy(SUBURB_TILES1_FLASH, TILESET1, SUBURB_TILES1_WORDS);
