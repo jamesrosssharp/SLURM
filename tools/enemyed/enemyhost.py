@@ -6,7 +6,8 @@ frame, ticks), calls loop(), stops the enemy at the level's solid boxes
 (zeroing the velocity that took it into one) and sets the flags for the
 next loop, then animates it: a frame of s->anim shows for its ticks + 1
 frames; changing s->anim starts it at its first frame; the script may
-choose the frame itself. It's gone when s->state is ENEMYED_GONE.
+choose the frame itself. It's gone when s->state is ENEMYED_GONE (or
+ENEMYED_BEATEN).
 
 A world is anything with rects(l, t, r, b): the solid boxes (pixels, right
 and bottom exclusive) that overlap that box.
@@ -27,6 +28,7 @@ FLAG_NAMES = [(F_GROUND, "ON_GROUND"), (F_WLEFT, "WALL_LEFT"), (F_WRIGHT, "WALL_
 	      (F_CEIL, "CEILING"), (F_HIT, "HIT"), (F_END, "ANIM_END"), (F_FACING_LEFT, "FACING_LEFT")]
 LEFT = 10			# ENEMYED_LEFT: anims from here face left
 GONE = -1
+BEATEN = -2			# ENEMYED_BEATEN: gone, and beaten
 SHOOT = 3			# ENEMYED_SHOOT: a state that fires the enemy's bullet
 MAX_BULLETS = 64		# the previews stop firing past this many
 VADDR = scriptc.STRUCT_VADDR
@@ -129,6 +131,7 @@ class Actor:
 		self.fault = None		# (function, error) when it faulted
 		self.setup_insns = self.loop_insns = self.loop_most = 0
 		self.shot = False		# it fired its bullet in the last step
+		self.beaten = False		# it went with ENEMYED_BEATEN
 
 	# the struct
 	def get(self, name):
@@ -228,8 +231,9 @@ class Actor:
 		self.flags = touching_flags(world, self.box16(w, h))
 		self._animate()
 		self.ticks += 1
-		if self.get("state") == GONE:
+		if self.get("state") in (GONE, BEATEN):
 			self.ended = "gone"
+			self.beaten = self.get("state") == BEATEN
 		elif fall_out is not None and self.get("y") >> 4 > fall_out:
 			self.ended = "fell"
 		else:

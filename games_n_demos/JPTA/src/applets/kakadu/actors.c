@@ -25,7 +25,8 @@
  * Touching one costs John a heart. He hits one (ENEMYED_HIT, in its next
  * loop) by landing on it (and bounces off), with his 10% GST ray, or by
  * touching it while he has a star; what it does then is up to its script.
- * One that goes (ENEMYED_GONE) in the loop it was hit in is beaten: 100
+ * One that goes (ENEMYED_GONE) in the loop it was hit in, or that goes
+ * with ENEMYED_BEATEN (after a death it plays), is beaten: 100
  * points, 200 with a star. The wombats and cockatoos beaten, and the coins
  * got, are counted in tally[] (jpta.h), for the tally screen.
  *
@@ -48,6 +49,10 @@
  * 0's; an enemy of another bank comes only when none of the bank in memory
  * is about, and its bank's frames are copied in first. So in Middle
  * Australia drunks and shoppers don't meet: put them apart in the map.
+ *
+ * Coins (a level whose enemies header defines ENEMY_COINS): a beaten enemy
+ * throws out enemy_coins[its type] coins, which bounce and come to rest
+ * where they land, to be picked up.
  *
  * Where they are is in the map (its 'actors' objects), and in flash
  * (gen-assets.py, level.h), in chunks of the map. Only the part of the map
@@ -87,6 +92,9 @@ struct actor {
 	short t;		/* frames: animation, and waiting */
 	short placed;		/* on its floor yet */
 	short spawn;		/* the spawn it came from, or -1 */
+#ifdef ENEMY_COINS
+	short vy;		/* a coin thrown out of an enemy, flying */
+#endif
 };
 
 /*
@@ -160,6 +168,9 @@ static struct actor* new_actor(short type, fx_t x, fx_t y)
 			a->y = y;
 			a->placed = 1;
 			a->vx = 0;
+#ifdef ENEMY_COINS
+			a->vy = 0;
+#endif
 			a->t = 0;
 			a->spawn = -1;
 			return a;
@@ -171,6 +182,73 @@ static void puff(fx_t x, fx_t y)
 {
 	new_actor(A_PUFF, x, y);
 }
+
+#ifdef ENEMY_COINS
+static short floor_below(short x, short y);
+
+/* n coins thrown up and out from x, y (pixels), fanned out across */
+static void throw_coins(short n, short x, short y)
+{
+	short i;
+
+	for (i = 0; i < n; i++)
+	{
+		struct actor* a = new_actor(A_COIN, FX(x), FX(y));
+		if (!a)
+			return;
+		a->vx = (2 * i - (n - 1)) * 10;
+		a->vy = -72 - (i & 1) * 16;
+		a->placed = 2;		/* flying */
+	}
+}
+
+/* A thrown coin (placed 2: flying), a frame: it falls, bounces off floors
+ * (less each time, and slowing) and walls, and comes to rest on a floor.
+ * Its box never goes into a solid: it moves a quarter of a frame's way at
+ * a time, at most 2 pixels */
+static short coin_in_solid(const struct actor* a)
+{
+	short x = PX(a->x), y = PX(a->y);
+	return solid(x - 6, y - 6, x + 6, y + 6);
+}
+
+static void fly_coin(struct actor* a)
+{
+	short i;
+
+	if (a->placed != 2)
+		return;
+	if (a->vy < 96)
+		a->vy += GRAVITY;
+	for (i = 0; i < 4; i++)		/* a quarter of the way each */
+	{
+		a->x += a->vx >> 2;
+		if (coin_in_solid(a))
+		{
+			a->x -= a->vx >> 2;
+			a->vx = -(a->vx >> 1);
+		}
+		a->y += a->vy >> 2;
+		if (coin_in_solid(a))
+		{
+			a->y -= a->vy >> 2;
+			if (a->vy < 0)
+				a->vy = 0;
+			else if ((a->vy = -(a->vy >> 1)) > -24)
+			{
+				/* at rest, on the floor */
+				a->y = FX(floor_below(PX(a->x), PX(a->y)) - 7);
+				a->placed = 1;
+				return;
+			}
+			else
+				a->vx >>= 1;
+		}
+	}
+	if (PX(a->y) >= LEVEL_PX_H)
+		a->type = A_NONE;
+}
+#endif
 
 static void take(short spawn)
 {
@@ -708,14 +786,17 @@ static void enemy_step(struct enemy* e)
 	animate(e);
 	e->ticks++;
 
-	if (s->state == ENEMYED_GONE)
+	if (s->state == ENEMYED_GONE || s->state == ENEMYED_BEATEN)
 	{
-		if (was_hit)
+		if (was_hit || s->state == ENEMYED_BEATEN)
 		{
 			/* beaten */
 			struct box sh;
 			enemy_shape(e, &sh);
 			puff(FX(sh.l + sh.r) / 2, FX(sh.t + sh.b) / 2);
+#ifdef ENEMY_COINS
+			throw_coins(enemy_coins[e->type - enemy_types], (sh.l + sh.r) / 2, (sh.t + sh.b) / 2);
+#endif
 			sfx_play(SFX_ZHUT);
 			score += star ? 200 : 100;
 			/* (a level's enemies header has ENEMY_<NAME>_RAM_WORDS for
@@ -875,6 +956,11 @@ short actors_update(short cam_x, short cam_y)
 			if (a->t >= HIT_TIME)
 				a->type = A_NONE;
 			continue;
+#ifdef ENEMY_COINS
+		case A_COIN:
+			fly_coin(a);
+			break;
+#endif
 		}
 		meet_john(a);
 	}

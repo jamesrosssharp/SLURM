@@ -326,11 +326,12 @@ _fpx = _font.load()
 ENEMY_SPAWN = 16		# spawn types from here are enemies (enemy_types[type - ENEMY_SPAWN])
 ENEMY_SLOTS = 8		# enemies and bullets at once (actors.c): their RAM
 
-def level_sprites(sheet_path, enemy_dir, KAKADU_VRAM, banks=()):
+def level_sprites(sheet_path, enemy_dir, KAKADU_VRAM, banks=(), coins={}):
 	"""A level's enemy and power up frames, from the sprite sheet at
 	sheet_path, and its enemies, from the XMLs in enemy_dir (none if it
 	isn't there). KAKADU_VRAM: where the level's video memory is free,
-	to John's frames. banks: lists of enemy names whose frames share the same
+	to John's frames. coins: enemy name -> the coins it throws out when
+	it's beaten. banks: lists of enemy names whose frames share the same
 	memory, one list at a time (see the packing below)"""
 	ksh = load_sheet(sheet_path, (4, 5))
 	KAKADU_VROWS = (SPRITE_RAM - KAKADU_VRAM) // 64
@@ -440,6 +441,9 @@ def level_sprites(sheet_path, enemy_dir, KAKADU_VRAM, banks=()):
 		if [x.c_name for x in enemies].count(e.c_name) > 1:
 			tmx2bg.fail("%s: another enemy is called %s" % (e.path, e.name))
 	ENEMY_NAMES = [e.name for e in enemies]
+	for n in coins:
+		if n not in ENEMY_NAMES:
+			tmx2bg.fail("%s: coins for %s, which isn't one of its enemies (%s)" % (enemy_dir, n, ", ".join(ENEMY_NAMES)))
 	bank_of = {}			# enemy name -> its bank
 	for b, names in enumerate(banks):
 		for n in names:
@@ -633,17 +637,20 @@ def level_sprites(sheet_path, enemy_dir, KAKADU_VRAM, banks=()):
 				     ENEMY_RAM_WORDS=ENEMY_RAM_WORDS, K_ENEMY=K_ENEMY, eframes=eframes,
 				     esprites=esprites, kak_data=kak_data, kakv_data=kakv_data,
 				     kframe_addr=kframe_addr, ktable=ktable, banks=list(banks), bank_of=bank_of,
-				     bank_data=bank_data, kbank_copy=kbank_copy, vram=KAKADU_VRAM, vrows=KAKADU_VROWS)
+				     bank_data=bank_data, kbank_copy=kbank_copy, vram=KAKADU_VRAM, vrows=KAKADU_VROWS,
+				     coins=coins)
 
 # Each level's sprite sheet and enemies, and the headers they go in
 LEVEL_SPRITES = {
 	"level.h": dict(sheet="sprites/kakadu_sheet.xml", enemies="enemies", header="kakadu.h", enemies_header="enemies.h"),
 	"level2.h": dict(sheet="sprites/level2_sheet.xml", enemies="enemies2", header="kakadu2.h", enemies_header="enemies2.h",
-			 banks=[["drunk"], ["shopper"]]),	# too big for both at once
+			 banks=[["drunk"], ["shopper"]],	# too big for both at once
+			 coins={"drunk": 5, "shopper": 3}),	# thrown out when they're beaten
 }
 for lv in levels:
 	lv["sprites"] = level_sprites(LEVEL_SPRITES[lv["header"]]["sheet"], LEVEL_SPRITES[lv["header"]]["enemies"],
-				      lv["kakadu_vram"], LEVEL_SPRITES[lv["header"]].get("banks", ()))
+				      lv["kakadu_vram"], LEVEL_SPRITES[lv["header"]].get("banks", ()),
+				      LEVEL_SPRITES[lv["header"]].get("coins", {}))
 
 #
 #	The title screen, from the sprite sheet sprites/title_sheet.xml (made
@@ -1518,6 +1525,11 @@ for lv in levels:
 		f.write("#define N_ENEMY_TYPES\t%d\n" % len(sp.enemies))
 		f.write("#define ENEMY_RAM_WORDS\t%d\t/* the most RAM an enemy needs */\n" % sp.ENEMY_RAM_WORDS)
 		f.write("#define ENEMY_SLOTS\t%d\t/* enemies and bullets at once */\n\n" % ENEMY_SLOTS)
+		if sp.coins:
+			f.write("/* The coins each enemy type throws out when it's beaten */\n")
+			f.write("#define ENEMY_COINS\n")
+			f.write("static const unsigned char enemy_coins[N_ENEMY_TYPES] = { %s };\n\n"
+				% ", ".join(str(sp.coins.get(e.name, 0)) for e in sp.enemies))
 		if sp.banks:
 			c = sp.kbank_copy
 			f.write("/* Banks: enemies whose frames share memory (%s), one bank's at a\n"

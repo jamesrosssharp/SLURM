@@ -34,7 +34,7 @@
  *      took it into one, and sets the flags for the next loop
  *   4. animates it: a frame of s->anim shows for its ticks + 1 frames, as
  *      the sprite says (changing s->anim starts it at its first frame)
- *   5. removes it if s->state is ENEMYED_GONE
+ *   5. removes it if s->state is ENEMYED_GONE or ENEMYED_BEATEN
  *   6. fires its bullet if s->state is ENEMYED_SHOOT (below)
  *
  * Bullets: an enemy may have a bullet, another enemy (its XML is chosen in
@@ -88,8 +88,12 @@
 #define ENEMYED_ANIM_END	0x0020	/* the animation is on its last frame */
 #define ENEMYED_FACING_LEFT	0x0040	/* a bullet's setup only: its shooter faced left */
 
-/* state: the script's own, but this one has the game take the enemy away */
+/* state: the script's own, but these have the game take the enemy away.
+ * GONE counts as beaten (points, and what the game gives for it) only in
+ * the loop the player hit it in; BEATEN always does: an enemy that plays a
+ * death after it's hit sets it when that's over */
 #define ENEMYED_GONE		(-1)
+#define ENEMYED_BEATEN		(-2)
 
 #define ENEMYED_FX(px)		((int32_t)((px) * 16))	/* pixels to 1/16 pixels */
 #define ENEMYED_PX(v)		((int32_t)(v) >> 4)

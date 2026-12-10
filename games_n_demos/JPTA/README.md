@@ -91,7 +91,11 @@ until they have gone.
 
 John hits an enemy (`ENEMYED_HIT` in its next loop) by landing on it, with
 his ray, or by touching it with a star; one that goes (`ENEMYED_GONE`) in
-the loop it was hit in is beaten, for 100 points. Touching one costs him a
+the loop it was hit in is beaten, for 100 points, and so is one that goes
+with `ENEMYED_BEATEN`, as the drunk and the shopper do when their deaths
+have played. In Middle Australia a beaten drunk throws out 5 coins and a
+shopper 3 (`coins` in `LEVEL_SPRITES`, `gen-assets.py`): they bounce, and
+lie where they land until John picks them up. Touching one costs him a
 heart.
 
 `make` builds them all into `build/jpta.bin`, with the applets in flash after

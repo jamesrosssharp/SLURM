@@ -54,7 +54,8 @@ The game's side
 the game. It says what the game does each frame: set the inputs (flags,
 player position, frame size), call `loop`, push the enemy out of the level
 and set its flags, animate it, and take it away when `state` is
-`ENEMYED_GONE`, and fire its bullet (if it has one) when `state` is
+`ENEMYED_GONE` or `ENEMYED_BEATEN` (gone, and beaten by the player: for an
+enemy that plays a death after it's hit), and fire its bullet (if it has one) when `state` is
 `ENEMYED_SHOOT`.
 
 `common/enemyvm/enemyvm.c` with `include/enemyvm.h` runs the scripts: add

@@ -934,7 +934,7 @@ class EnemyEd:
 		if a.ended == "fault":
 			self._fault()
 		elif a.ended == "gone":
-			self._end("gone (state = ENEMYED_GONE) after %d frames" % a.ticks, "ok")
+			self._end("gone (state = ENEMYED_%s) after %d frames" % ("BEATEN" if a.beaten else "GONE", a.ticks), "ok")
 		elif a.ended == "fell":
 			self._end("fell out of the level after %d frames" % a.ticks, "warning")
 		self.draw()
@@ -1126,8 +1126,8 @@ class EnemyEd:
 			return "not an animation (0 - 19)"
 		if name == "flags":
 			return " ".join(n for b, n in FLAG_NAMES if v & b)
-		if name == "state" and v == -1:
-			return "ENEMYED_GONE"
+		if name == "state" and v in (-1, -2):
+			return "ENEMYED_GONE" if v == -1 else "ENEMYED_BEATEN"
 		if name == "frame" and self.sprite and 0 <= self.actor.anim < sf.NUM_ANIMS:
 			return "of %d" % self.sprite.anims[self.actor.anim].num_frames
 		if name in ("w", "h"):

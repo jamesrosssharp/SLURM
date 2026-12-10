@@ -49,7 +49,7 @@ void loop(struct enemyed* s, uint16_t gravity)
 	else
 	{
 		if (s->flags & ENEMYED_ANIM_END)
-			s->state = ENEMYED_GONE;
+			s->state = ENEMYED_BEATEN;	/* dead: points and coins */
 	}
 }
 ]]></loop>
@@ -63,7 +63,7 @@ void loop(struct enemyed* s, uint16_t gravity)
       1fff 313f 1001 d430 3c30 1006 4102 3035
       306f 3c20 1005 480a 3065 d43c d46e 3020
       d428 c43c 3c35 1007 410c 1002 3510 3c10
-      1007 400a 1fff 301f d41c 0100 c410 2032
+      1007 400a 1fff 301e d41c 0100 c410 2032
       3932 c462 2112 2263 d410 d462 c41a 2115
       2021 3922 c454 c466 2151 2262 d454 d466
       d41a 353a d43e 0100 3015 1001 d410 3018
