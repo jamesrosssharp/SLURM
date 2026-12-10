@@ -14,7 +14,7 @@ void setup(struct enemyed* s)
 {
 	/* thrown the way the drunk faces */
 	s->vx = (s->flags & ENEMYED_FACING_LEFT) ? -SPEED : SPEED;
-	s->vy = -3*SPEED;
+	s->vy = -2*SPEED;
 	s->health = 1;
 	s->anim = ENEMYED_WALK + (s->vx < 0 ? ENEMYED_LEFT : ENEMYED_RIGHT);
 }
@@ -23,45 +23,53 @@ void setup(struct enemyed* s)
 void loop(struct enemyed* s, uint16_t gravity)
 {
 	if (s->flags & ENEMYED_WALL_LEFT)
-		s->vx = -((uint32_t)s->vx*64000) >> 16;
+		s->vx = -((uint32_t)s->vx*65553) >> 16;
 	else if (s->flags & ENEMYED_WALL_RIGHT)
-		s->vx = -((uint32_t)s->vx*64000) >> 16;
-	else if (s->vx == 0)
+		s->vx = -((uint32_t)s->vx*65553) >> 16;
+	
+	if (s->vx == 0 && s->vy == 0)
 		s->state = ENEMYED_GONE;
 
 	if (s->flags & ENEMYED_HIT)
 		s->state = ENEMYED_GONE;
 		
 	if (s->flags & ENEMYED_ON_GROUND)
-		s->vx = ((uint32_t)s->vx*64000) >> 16;		
+	{
+		s->vx = ((uint32_t)s->vx*65533) >> 16;		
+		s->vy = - ((uint32_t)s->vars[0]*40000) >> 16;
+		
+	}
 
 	s->vy += gravity;
 	s->x += s->vx;
 	s->y += s->vy;
 	s->anim = ENEMYED_WALK + (s->vx < 0 ? ENEMYED_LEFT : ENEMYED_RIGHT);
+	s->vars[0] = s->vy;
 }
 ]]></loop>
   </source>
-  <program arch="slurm16" struct="0x8000" struct-size="52" ram="116" bss="0" stack="64" setup="0x009a" loop="0x0004" code-end="196">
-    <image words="98">
-      009a 0004 1001 c424 2012 3512 3c10 1003
-      4100 c418 2032 3534 3c30 1003 4102 3c10
-      1004 4104 1fff 301f d41c 3010 1004 4e04
-      c418 2031 1060 3e30 2331 3912 1060 3810
-      2113 d418 2032 1001 3530 3c30 1005 4006
-      1fff 303f d43c 3521 3c20 1006 400e 2021
-      1fa0 3e20 3912 1fa0 3810 2112 d418 c420
-      2031 3932 c462 2121 2263 d420 d462 c41a
-      2115 2021 3922 c454 c466 2151 2262 d454
-      d466 d41a 353a d43e 0100 3011 1001 d410
-      1ffa 3010 d41a 1001 c414 2021 1004 3520
-      1002 3030 2332 d438 1020 3810 3912 351a
-      d41e 0100
+  <program arch="slurm16" struct="0x8000" struct-size="52" ram="116" bss="0" stack="64" setup="0x00c0" loop="0x0004" code-end="234">
+    <image words="117">
+      00c0 0004 1001 c424 2012 3512 3c10 1002
+      4102 c418 2032 3534 3c30 1002 4104 1003
+      4e0a c418 2031 0423 2061 1ffe 3e6f 2363
+      3912 1ffe 381f 2116 d418 3c10 1004 410e
+      c43a 3c30 1004 410e 1fff 303f d43c 2032
+      1001 3530 3c30 1006 4000 1fff 303f d43c
+      3521 3c20 1006 410e c42a 1009 4e02 2021
+      1fff 3e2d 3912 1fff 381d 2112 d418 1002
+      c424 2032 163c 3e30 2332 3922 163c 3820
+      2123 c430 2061 3962 c472 2131 2276 d430
+      d472 2125 2012 3912 c434 c456 2132 2251
+      d434 d456 d42a 1002 d424 356a d46e 0100
+      3011 1001 d410 1ffc 3010 d41a 1001 c414
+      2021 1004 3520 1002 3030 2332 d438 1020
+      3810 3912 351a d41e 0100
     </image>
     <symbols>
       <symbol name="enemyed_header" addr="0x0000"/>
       <symbol name="loop" addr="0x0004"/>
-      <symbol name="setup" addr="0x009a"/>
+      <symbol name="setup" addr="0x00c0"/>
     </symbols>
   </program>
 </enemy>

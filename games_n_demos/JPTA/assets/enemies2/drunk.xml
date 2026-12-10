@@ -17,14 +17,26 @@ void setup(struct enemyed* s)
 	s->vx = SPEED;
 	s->health = 10;
 	s->anim = ENEMYED_WALK + ENEMYED_RIGHT;
+	
+	s->vars[2] = s->x;
+	s->vars[3] = s->x >> 16;
+	 
 }
 ]]></setup>
     <loop><![CDATA[/* Every frame. Walk, turning at walls; fall when there's no floor. */
 void loop(struct enemyed* s, uint16_t gravity)
 {
+	/* where it started: (uint16_t) so the low half isn't sign extended */
+	int32_t xx = (uint16_t)s->vars[2] | ((int32_t)s->vars[3] << 16);
+	
+	/* walls first, then 30 pixels either side of where it started */
 	if (s->flags & ENEMYED_WALL_LEFT)
 		s->vx = SPEED;
 	else if (s->flags & ENEMYED_WALL_RIGHT)
+		s->vx = -SPEED;
+	else if (s->x < xx - 16*30)
+		s->vx = SPEED;
+	else if (s->x > xx + 16*30)
 		s->vx = -SPEED;
 	else if (s->vx == 0)
 		s->vx = SPEED;
@@ -52,9 +64,9 @@ void loop(struct enemyed* s, uint16_t gravity)
     
     	if ((d < 10000) && (s->vars[1] == 0))
     	{	
-        	s->vars[1] = 60;
+        		s->vars[1] = 60;
 
-        	s->state = ENEMYED_SHOOT;       
+        		s->state = ENEMYED_SHOOT;       
     	}
     	else
     	{
@@ -94,42 +106,49 @@ void loop(struct enemyed* s, uint16_t gravity)
 }
 ]]></loop>
   </source>
-  <program arch="slurm16" struct="0x8000" struct-size="52" ram="116" bss="0" stack="64" setup="0x01b2" loop="0x0004" code-end="450">
-    <image words="225">
-      01b2 0004 33da ddf8 dda6 ddb4 ddc2 dd50
-      1001 c414 2021 3522 3c20 1003 4100 2021
-      3524 3c20 1003 4106 c458 3c50 1003 410c
-      3058 1003 4e0a 1fff 3058 d458 2031 1001
-      3530 3c30 1006 400c 1001 c430 1fff 313f
-      1001 d430 3c30 1006 410c 303b 3c50 1006
-      4804 3031 3065 d46c d46a d43e 1001 c438
-      c470 1001 c46a c482 2097 2393 2038 2436
-      2839 20c9 2ecc 21c3 21c3 1001 c4ac c434
-      1001 c4fe c426 20b3 23ba 2062 246f 286b
-      20ab 2eaa 21a6 21a6 2899 28bb 21b9 22ac
-      c49c 3c93 100b 410e 1002 3090 d49c 30c1
-      10ff 3cbf 30b1 100c 4d0c 30b0 1002 3ca7
-      100d 4d06 30c0 1002 3ca7 100e 4000 20bc
-      1002 c4a6 35b1 3cb0 1010 410e 3ca0 1010
-      410e 1003 301b 1002 d416 3013 303d 3c50
-      1010 4806 3033 d41c d43e 101a 4e06 3ca1
-      1011 480c 1fff 31af 1002 d4a6 3c95 1015
-      400a 1002 3c90 1018 4102 301d 3c50 1013
-      4804 3013 d41e 3ca1 1014 480a 1fff 31af
-      1002 d4a6 3ca0 101a 4106 1012 301c 1002
-      d416 3010 d41c 101a 4e06 1002 3510 3c10
-      1016 400a 1fff 301f d41c c41a cd50 2115
-      2051 3952 2131 2225 d426 d434 d41a 101a
-      4e06 2015 3912 2175 2281 d482 d470 c45a
-      cd60 2156 2065 3962 2135 2226 d426 d434
-      351a d41e d45a cdf8 cda6 cdb4 cdc2 31da
-      0100 301a 1001 d410 3018 d418 3010 d41e
-      0100
+  <program arch="slurm16" struct="0x8000" struct-size="52" ram="116" bss="0" stack="64" setup="0x021a" loop="0x0004" code-end="566">
+    <image words="283">
+      021a 0004 33da ddf8 dda6 ddb4 ddc2 dd50
+      1001 c454 2025 3522 3c20 1006 4104 2025
+      3524 3c20 1009 4104 1002 c42a 1002 c468
+      20b6 1fe2 31b0 2092 1fff 329f c470 c432
+      3081 2c39 30a1 1004 4b0c 30a0 2c7b 1005
+      4504 3080 2c39 1005 400c 208a 3581 3c80
+      1006 410a 3028 1009 4e08 101e 3160 3220
+      3081 2c76 3061 1007 4c0c 3060 2c32 1008
+      4904 3080 2c32 1008 400c 2068 3561 3c60
+      1020 410e 1fff 3028 d428 2035 1001 3530
+      3c30 100c 400a 1001 c430 1fff 313f 1001
+      d430 3c30 100c 410a 303b 3c20 100c 4802
+      3031 3065 d46c d46a d43e 1001 c438 c470
+      1001 c46a c482 2097 2393 2038 2436 2839
+      20c9 2ecc 21c3 21c3 1001 c4ac c434 1001
+      c4fe c416 20b3 23ba 2061 246f 286b 20ab
+      2eaa 21a6 21a6 2899 28bb 21b9 22ac c49c
+      3c93 1011 410c 1002 3090 d49c 30c1 10ff
+      3cbf 30b1 1012 4d0a 30b0 1002 3ca7 1013
+      4d04 30c0 1002 3ca7 1013 400e 20bc 1002
+      c4a6 35b1 3cb0 1016 410c 3ca0 1016 410c
+      1003 301b 1002 d416 3013 303d 3c20 1016
+      4804 3033 d41c d43e 1020 4e02 3ca1 1017
+      480a 1fff 31af 1002 d4a6 3c95 101b 4008
+      1002 3c90 101d 410e 301d 3c20 1019 4802
+      3013 d41e 3ca1 101a 4808 1fff 31af 1002
+      d4a6 3ca0 1020 4102 1012 301c 1002 d416
+      3010 d41c 1020 4e02 1002 3550 3c50 101c
+      4008 1fff 302f d42c c42a cd50 2125 2052
+      3952 2132 2215 d416 d434 1020 4e00 2052
+      3952 2172 2285 d482 d470 c42a cd60 2126
+      2062 3962 2132 2216 d416 d434 355a d45e
+      d42a cdf8 cda6 cdb4 cdc2 31da 0100 c428
+      3c20 1006 4004 1009 4e0a 301a 1001 d410
+      3018 d418 3010 d41e c412 1002 d41a c410
+      1002 d418 0100
     </image>
     <symbols>
       <symbol name="enemyed_header" addr="0x0000"/>
       <symbol name="loop" addr="0x0004"/>
-      <symbol name="setup" addr="0x01b2"/>
+      <symbol name="setup" addr="0x021a"/>
     </symbols>
   </program>
 </enemy>
