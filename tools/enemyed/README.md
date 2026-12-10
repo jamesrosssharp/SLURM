@@ -37,8 +37,9 @@ The editor
 * **Bullet…**: another enemy's XML, which this one fires. Each frame
   `loop()` leaves `s->state` at `ENEMYED_SHOOT`, the bullet is set up centred
   on the gun of the frame the enemy is showing (the spriter's gun position;
-  the middle of the frame if it has none), with its `vx`, `vy` and `vars[]` (so its `setup()` can tell
-  which way to go); then it's an enemy like any other. The preview runs the
+  the middle of the frame if it has none), with its `vx`, `vy` and `vars[]`,
+  and `flags` set to `ENEMYED_FACING_LEFT` if the enemy faced left (so its
+  `setup()` can tell which way to go); then it's an enemy like any other. The preview runs the
   bullets too (click one to hit it); ✕ takes the bullet away.
 * File > Export C header: the enemy as C, for `enemyvm` (also
   `enemyxml.py --header`); its bullet comes too, as `bullet` in its

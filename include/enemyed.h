@@ -45,7 +45,13 @@
  * the frame the shooter is showing (the spriter's 4 x 1 bar at gun_x, gun_y
  * from the frame's top left: the pixel gun_x + 2, gun_y), or on the middle
  * of that frame if it has no gun (0, 0). The shooter's vx, vy and vars[]
- * are already in the bullet's struct, so its setup can see which way to go. A shooter that should fire
+ * are already in the bullet's struct, and in the bullet's setup flags is
+ * ENEMYED_FACING_LEFT if the shooter faced left (its anim was one of the
+ * ENEMYED_LEFT ones), else 0, so its setup can see which way to go:
+ *
+ *	s->vx = (s->flags & ENEMYED_FACING_LEFT) ? -SPEED : SPEED;
+ *
+ * A shooter that should fire
  * once sets the state for one frame. After that the bullet is an enemy like
  * any other (it can fire bullets of its own).
  *
@@ -80,6 +86,7 @@
 #define ENEMYED_CEILING		0x0008	/* bumped its head */
 #define ENEMYED_HIT		0x0010	/* the player hit it, this frame */
 #define ENEMYED_ANIM_END	0x0020	/* the animation is on its last frame */
+#define ENEMYED_FACING_LEFT	0x0040	/* a bullet's setup only: its shooter faced left */
 
 /* state: the script's own, but this one has the game take the enemy away */
 #define ENEMYED_GONE		(-1)

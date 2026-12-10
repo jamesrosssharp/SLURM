@@ -64,8 +64,8 @@
 #	for John: the program copies the frame on show there by DMA. The
 #	enemy and power up frames go in the top half of the program's memory
 #	(words 0x4000-0x7fff), which the program doesn't use, and those that
-#	don't fit there in the video memory between the last tile of the tile
-#	set and John's (KAKADU_VRAM).
+#	don't fit there in the video memory between the last tile of the
+#	level's tile set and John's (KAKADU_VRAM, each level's own).
 #
 
 import os
@@ -169,9 +169,11 @@ def load_level(header, path):
 	return lv
 
 levels = [load_level(header, path) for header, path in LEVELS]
-# Video memory from the end of the biggest tile set to John's: free for
-# the enemy frames that don't fit in KAKADU_RAM
-KAKADU_VRAM = TILESET1 + max(max(lv["n_tiles"] for lv in levels) - 256, 0) * 64
+# Video memory from the end of each level's tile set (as TILES_WORDS1
+# copies it) to John's: free in that level for the enemy frames that don't
+# fit in KAKADU_RAM
+for lv in levels:
+	lv["kakadu_vram"] = TILESET1 + max(lv["n_tiles"] - 256, 16) * 64
 
 #
 #	Sprite sheets (made with tools/spriter): the frames and the palette as
@@ -302,7 +304,6 @@ for name, sprite, paths, ph, anims in PLAYERS:
 
 KAKADU_RAM = 0x4000		# word address
 KAKADU_ROWS = 256		# the most that fits, to 0x7fff
-KAKADU_VROWS = (SPRITE_RAM - KAKADU_VRAM) // 64	# and from KAKADU_VRAM to John's
 
 # (name in kakadu.h, sprite, animation, which frames (None: all), mirrored too, anchor)
 # The enemies' frames come after these (below)
@@ -325,11 +326,14 @@ _fpx = _font.load()
 ENEMY_SPAWN = 16		# spawn types from here are enemies (enemy_types[type - ENEMY_SPAWN])
 ENEMY_SLOTS = 8		# enemies and bullets at once (actors.c): their RAM
 
-def level_sprites(sheet_path, enemy_dir):
+def level_sprites(sheet_path, enemy_dir, KAKADU_VRAM, banks=()):
 	"""A level's enemy and power up frames, from the sprite sheet at
 	sheet_path, and its enemies, from the XMLs in enemy_dir (none if it
-	isn't there)"""
+	isn't there). KAKADU_VRAM: where the level's video memory is free,
+	to John's frames. banks: lists of enemy names whose frames share the same
+	memory, one list at a time (see the packing below)"""
 	ksh = load_sheet(sheet_path, (4, 5))
+	KAKADU_VROWS = (SPRITE_RAM - KAKADU_VRAM) // 64
 
 
 	def kanim(sprite, anim, which):
@@ -436,6 +440,13 @@ def level_sprites(sheet_path, enemy_dir):
 		if [x.c_name for x in enemies].count(e.c_name) > 1:
 			tmx2bg.fail("%s: another enemy is called %s" % (e.path, e.name))
 	ENEMY_NAMES = [e.name for e in enemies]
+	bank_of = {}			# enemy name -> its bank
+	for b, names in enumerate(banks):
+		for n in names:
+			if n not in ENEMY_NAMES:
+				tmx2bg.fail("%s: a bank has %s, which isn't one of its enemies (%s)" % (enemy_dir, n, ", ".join(ENEMY_NAMES)))
+			bank_of[n] = b
+	kbank = {}			# frame name -> its bank (not there: always in memory)
 	ENEMY_RAM_WORDS = max(((e.program.ram_size + 1) // 2 for e in enemies), default=1)
 
 	def mirrored(rows):
@@ -447,6 +458,9 @@ def level_sprites(sheet_path, enemy_dir):
 	for e in enemies:
 		if e.sprite_file in esprites:
 			continue
+		ebank = [bank_of[x.name] for x in enemies if x.sprite_file == e.sprite_file and x.name in bank_of]
+		if ebank and len(ebank) != len([x for x in enemies if x.sprite_file == e.sprite_file]):
+			tmx2bg.fail("%s: enemies with its sprite are in a bank and out of one" % e.sprite_file)
 		sname = os.path.splitext(os.path.basename(e.sprite_file))[0]
 		spr = spritesheet.sf.load_sprite(e.sprite_file)
 		anims = [None] * spritesheet.sf.NUM_ANIMS
@@ -493,6 +507,8 @@ def level_sprites(sheet_path, enemy_dir):
 			anims[ai][0] = len(kframes)
 			for i, (rows, x, y, f, (gx, gy), ticks) in enumerate(anims[ai][4]):
 				kframes.append(("E_%s_%d_%d" % (sname.upper(), ai, i), rows))
+				if ebank:
+					kbank[kframes[-1][0]] = ebank[0]
 				kxy[kframes[-1][0]] = (x - f.w // 2, y - f.h)
 				eframes.append((f.w, f.h, gx, gy, ticks))
 		esprites[e.sprite_file] = anims
@@ -505,18 +521,28 @@ def level_sprites(sheet_path, enemy_dir):
 	# The sheet is in two parts: rows 0 to KAKADU_A_ROWS - 1 in KAKADU_RAM
 	# (with the frames' table after them), the rest at KAKADU_VRAM. No frame
 	# crosses from one to the other.
+	#
+	# Banks: enemies too big to have all their frames in memory at once. The
+	# frames that are always there are packed first; then each bank's on
+	# top of them, every bank from the same skyline, so they share rows
+	# bank_lo to the end. The level starts with bank 0's sheet; actors.c
+	# copies another's rows in (KBANK_*, the enemies' header) when one of its
+	# enemies comes, if none of the bank in memory is about.
 	SHEET_W = 192
 	SHEET_COLS = SHEET_W // 3
+	n_banks = max(len(banks), 1)
 
-	kfirst = {}			# pixels -> the first frame with them
+	kfirst = {}			# (bank, pixels) -> the first frame with them
+	def first_of(name, f):
+		return kfirst[(kbank.get(name, -1), tuple(map(tuple, f)))]
 	for name, f in kframes:
-		kfirst.setdefault(tuple(map(tuple, f)), name)
-	kunique = [(name, f) for name, f in kframes if kfirst[tuple(map(tuple, f))] == name]
+		kfirst.setdefault((kbank.get(name, -1), tuple(map(tuple, f))), name)
+	kunique = [(name, f) for name, f in kframes if first_of(name, f) == name]
 	KTABLE_WORDS = 5 * len(kframes)		# struct kframe
 	KAKADU_A_ROWS = (KAKADU_ROWS * 64 - KTABLE_WORDS) // 64
 
-	def skyline(order):
-		place, sky = {}, [0] * SHEET_COLS	# rows used, down each word column
+	def skyline(order, sky0):
+		place, sky = {}, list(sky0)	# rows used, down each word column
 		def top(c, ww, fh):
 			y = max(sky[c:c + ww])
 			return KAKADU_A_ROWS if y < KAKADU_A_ROWS < y + fh else y
@@ -525,32 +551,51 @@ def level_sprites(sheet_path, enemy_dir):
 			y, c = min((top(c, ww, fh), c) for c in range(SHEET_COLS - ww + 1))
 			place[name] = (c * 3, y)
 			sky[c:c + ww] = [y + fh] * ww
-		return max(sky), place
+		return max(sky), place, sky
 
-	krows, kplace = min((skyline(sorted(kunique, key=key)) for key in (
-		lambda nf: (-len(nf[1]), -len(nf[1][0])),		# tallest
-		lambda nf: (-len(nf[1][0]), -len(nf[1])),		# widest
-		lambda nf: -len(nf[1]) * len(nf[1][0]),			# biggest
-		lambda nf: -max(len(nf[1]), len(nf[1][0])),		# longest side
-		)), key=lambda rp: rp[0])		# (on a tie, the first)
+	def pack(frames, sky0=(0,) * SHEET_COLS):
+		return min((skyline(sorted(frames, key=key), sky0) for key in (
+			lambda nf: (-len(nf[1]), -len(nf[1][0])),		# tallest
+			lambda nf: (-len(nf[1][0]), -len(nf[1])),		# widest
+			lambda nf: -len(nf[1]) * len(nf[1][0]),			# biggest
+			lambda nf: -max(len(nf[1]), len(nf[1][0])),		# longest side
+			)), key=lambda r: r[0])		# (on a tie, the first)
+
+	krows, kplace, base_sky = pack([nf for nf in kunique if nf[0] not in kbank])
+	bank_lo = krows
+	for bk in range(len(banks)):
+		fs = [nf for nf in kunique if kbank.get(nf[0]) == bk]
+		rows, place, _ = pack(fs, base_sky)
+		kplace.update(place)
+		krows = max(krows, rows)
+		bank_lo = min([bank_lo] + [place[n][1] for n, _ in fs])
+		print("%s: bank %d (%s): %d rows" % (sheet_path, bk, ", ".join(banks[bk]), rows))
 	if krows > KAKADU_A_ROWS + KAKADU_VROWS:
 		tmx2bg.fail("the enemy frames need %d rows, more than the %d in KAKADU_RAM and the %d at KAKADU_VRAM"
 			    % (krows, KAKADU_A_ROWS, KAKADU_VROWS))
 	for name, f in kframes:
-		kplace[name] = kplace[kfirst[tuple(map(tuple, f))]]
-	ksheet = [[0] * SHEET_W for _ in range(krows)]
-	for name, f in kunique:
-		x0, y0 = kplace[name]
-		for y, row in enumerate(f):
-			ksheet[y0 + y][x0:x0 + len(row)] = row
+		kplace[name] = kplace[first_of(name, f)]
 	def pack_sheet_rows(rows):
 		out = []
 		for row in rows:
 			for x in range(0, SHEET_W, 3):
 				out.append(row[x] | row[x + 1] << 5 | row[x + 2] << 10)
 		return out
-	kak_data = pack_sheet_rows(ksheet[:KAKADU_A_ROWS])
-	kakv_data = pack_sheet_rows(ksheet[KAKADU_A_ROWS:])
+	bank_sheets = []		# each bank's sheet, packed: (KAKADU_RAM rows, KAKADU_VRAM rows)
+	for bk in range(n_banks):
+		ksheet = [[0] * SHEET_W for _ in range(krows)]
+		for name, f in kunique:
+			if kbank.get(name, bk) == bk:
+				x0, y0 = kplace[name]
+				for y, row in enumerate(f):
+					ksheet[y0 + y][x0:x0 + len(row)] = row
+		bank_sheets.append((pack_sheet_rows(ksheet[:KAKADU_A_ROWS]), pack_sheet_rows(ksheet[KAKADU_A_ROWS:])))
+	kak_data, kakv_data = list(bank_sheets[0][0]), bank_sheets[0][1]
+	# what a bank's copy is: rows bank_lo on, of each part
+	ram_lo, v_lo = min(bank_lo, KAKADU_A_ROWS) * 64, max(bank_lo - KAKADU_A_ROWS, 0) * 64
+	bank_data = [ram[ram_lo:] + v[v_lo:] for ram, v in bank_sheets] if banks else []
+	kbank_copy = dict(ram=KAKADU_RAM + ram_lo, ram_words=len(kak_data) - ram_lo,
+			  vram=KAKADU_VRAM + v_lo, vram_words=len(kakv_data) - v_lo)
 
 	def kframe_addr(name):
 		x0, y0 = kplace[name]
@@ -567,31 +612,38 @@ def level_sprites(sheet_path, enemy_dir):
 	if KAKADU_RAM + len(kak_data) > 0x8000:
 		tmx2bg.fail("the enemy frames and their table reach 0x%04x, past 0x7fff" % (KAKADU_RAM + len(kak_data)))
 
-	# Each frame as the sprites will read it, from the two parts
-	def kword(a):
-		if KAKADU_RAM <= a < ktable:
-			return kak_data[a - KAKADU_RAM]
-		return kakv_data[a - KAKADU_VRAM]
-	for name, f in kframes:
-		a = kframe_addr(name)
-		for y, row in enumerate(f):
-			for x, p in enumerate(row):
-				if (kword(a + y * 64 + x // 3) >> (5 * (x % 3))) & 31 != p:
-					tmx2bg.fail("%s: packed wrong at %d, %d" % (name, x, y))
+	# Each frame as the sprites will read it, from the two parts, with each
+	# bank it's in
+	for bk, (ram, v) in enumerate(bank_sheets):
+		def kword(a):
+			if KAKADU_RAM <= a < ktable:
+				return ram[a - KAKADU_RAM]
+			return v[a - KAKADU_VRAM]
+		for name, f in kframes:
+			if kbank.get(name, bk) != bk:
+				continue
+			a = kframe_addr(name)
+			for y, row in enumerate(f):
+				for x, p in enumerate(row):
+					if (kword(a + y * 64 + x // 3) >> (5 * (x % 3))) & 31 != p:
+						tmx2bg.fail("%s: packed wrong at %d, %d (bank %d)" % (name, x, y, bk))
 
 	return types.SimpleNamespace(path=sheet_path, ksh=ksh, kframes=kframes, kanims=kanims, kxy=kxy,
 				     spike_steps=spike_steps, enemies=enemies, ENEMY_NAMES=ENEMY_NAMES,
 				     ENEMY_RAM_WORDS=ENEMY_RAM_WORDS, K_ENEMY=K_ENEMY, eframes=eframes,
 				     esprites=esprites, kak_data=kak_data, kakv_data=kakv_data,
-				     kframe_addr=kframe_addr, ktable=ktable)
+				     kframe_addr=kframe_addr, ktable=ktable, banks=list(banks), bank_of=bank_of,
+				     bank_data=bank_data, kbank_copy=kbank_copy, vram=KAKADU_VRAM, vrows=KAKADU_VROWS)
 
 # Each level's sprite sheet and enemies, and the headers they go in
 LEVEL_SPRITES = {
 	"level.h": dict(sheet="sprites/kakadu_sheet.xml", enemies="enemies", header="kakadu.h", enemies_header="enemies.h"),
-	"level2.h": dict(sheet="sprites/level2_sheet.xml", enemies="enemies2", header="kakadu2.h", enemies_header="enemies2.h"),
+	"level2.h": dict(sheet="sprites/level2_sheet.xml", enemies="enemies2", header="kakadu2.h", enemies_header="enemies2.h",
+			 banks=[["drunk"], ["shopper"]]),	# too big for both at once
 }
 for lv in levels:
-	lv["sprites"] = level_sprites(LEVEL_SPRITES[lv["header"]]["sheet"], LEVEL_SPRITES[lv["header"]]["enemies"])
+	lv["sprites"] = level_sprites(LEVEL_SPRITES[lv["header"]]["sheet"], LEVEL_SPRITES[lv["header"]]["enemies"],
+				      lv["kakadu_vram"], LEVEL_SPRITES[lv["header"]].get("banks", ()))
 
 #
 #	The title screen, from the sprite sheet sprites/title_sheet.xml (made
@@ -1151,6 +1203,11 @@ for lv in levels:
 	sp.kakv_offset = len(bundle)
 	for v in sp.kakv_data:
 		bundle += bytes((v & 0xff, v >> 8))
+	sp.bank_offsets = []
+	for data in sp.bank_data:
+		sp.bank_offsets.append(len(bundle))
+		for v in data:
+			bundle += bytes((v & 0xff, v >> 8))
 # The enemies and power ups: the map's objects, in chunks of the map
 # SPAWN_CHUNK tiles square, row by row of chunks, and in each chunk by
 # column then row. For each chunk, the number of the first in it (and
@@ -1408,8 +1465,8 @@ for lv in levels:
 		f.write("#define KAKADU_RAM\t0x%04x\n" % KAKADU_RAM)
 		f.write("#define KAKADU_WORDS\t%d\n" % len(sp.kak_data))
 		f.write("#define KAKADU_VFLASH\t0x%xUL\n" % flash_word(sp.kakv_offset))
-		f.write("#define KAKADU_VRAM\t0x%04x\n" % KAKADU_VRAM)
-		f.write("#define KAKADU_VWORDS\t%d\t/* of %d */\n\n" % (len(sp.kakv_data), KAKADU_VROWS * 64))
+		f.write("#define KAKADU_VRAM\t0x%04x\n" % sp.vram)
+		f.write("#define KAKADU_VWORDS\t%d\t/* of %d */\n\n" % (len(sp.kakv_data), sp.vrows * 64))
 		f.write("struct kframe {\n\tunsigned short addr;\t/* word address of the top left corner */\n")
 		f.write("\tshort w, h;\t\t/* pixels */\n")
 		f.write("\tshort x, y;\t\t/* the top left corner from the animation's anchor */\n};\n\n")
@@ -1461,6 +1518,21 @@ for lv in levels:
 		f.write("#define N_ENEMY_TYPES\t%d\n" % len(sp.enemies))
 		f.write("#define ENEMY_RAM_WORDS\t%d\t/* the most RAM an enemy needs */\n" % sp.ENEMY_RAM_WORDS)
 		f.write("#define ENEMY_SLOTS\t%d\t/* enemies and bullets at once */\n\n" % ENEMY_SLOTS)
+		if sp.banks:
+			c = sp.kbank_copy
+			f.write("/* Banks: enemies whose frames share memory (%s), one bank's at a\n"
+				% "; ".join(", ".join(b) for b in sp.banks))
+			f.write(" * time. The level starts with bank 0's; to have bank b's, copy\n")
+			f.write(" * KBANK_WORDS words from kbank_flash[b] to KBANK_RAM, then KBANK_VWORDS\n")
+			f.write(" * from kbank_flash[b] + KBANK_WORDS to KBANK_VRAM. enemy_bank[]: each\n")
+			f.write(" * enemy type's, -1 if its frames are always there */\n")
+			f.write("#define KBANKS\t\t%d\n" % len(sp.banks))
+			f.write("#define KBANK_RAM\t0x%04x\n#define KBANK_WORDS\t%d\n" % (c["ram"], c["ram_words"]))
+			f.write("#define KBANK_VRAM\t0x%04x\n#define KBANK_VWORDS\t%d\n" % (c["vram"], c["vram_words"]))
+			f.write("static const unsigned long kbank_flash[KBANKS] = { %s };\n"
+				% ", ".join("0x%xUL" % flash_word(o) for o in sp.bank_offsets))
+			f.write("static const signed char enemy_bank[N_ENEMY_TYPES] = { %s };\n\n"
+				% ", ".join(str(sp.bank_of.get(e.name, -1)) for e in sp.enemies))
 		f.write("static const struct eframe eframes[%d] = {\n" % max(len(sp.eframes), 1))
 		for fr in sp.eframes or [(0, 0, 0, 0, 0)]:	# (none: one, unused)
 			f.write("\t{ %d, %d, %d, %d, %d },\n" % fr)

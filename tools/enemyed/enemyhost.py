@@ -22,8 +22,10 @@ import scriptc
 import slurmvm
 
 F_GROUND, F_WLEFT, F_WRIGHT, F_CEIL, F_HIT, F_END = 1, 2, 4, 8, 16, 32
+F_FACING_LEFT = 64		# in a bullet's setup: its shooter faced left
 FLAG_NAMES = [(F_GROUND, "ON_GROUND"), (F_WLEFT, "WALL_LEFT"), (F_WRIGHT, "WALL_RIGHT"),
-	      (F_CEIL, "CEILING"), (F_HIT, "HIT"), (F_END, "ANIM_END")]
+	      (F_CEIL, "CEILING"), (F_HIT, "HIT"), (F_END, "ANIM_END"), (F_FACING_LEFT, "FACING_LEFT")]
+LEFT = 10			# ENEMYED_LEFT: anims from here face left
 GONE = -1
 SHOOT = 3			# ENEMYED_SHOOT: a state that fires the enemy's bullet
 MAX_BULLETS = 64		# the previews stop firing past this many
@@ -246,12 +248,14 @@ class Actor:
 
 	def fire(self, program, sprite=None, player=(0, 0), out=None):
 		"""Its bullet, as enemyed.h says: a new enemy, set up centred on
-		its gun, with its vx, vy and vars[]. Returns the Actor (its .fault
-		is set if its setup faulted)."""
+		its gun, with its vx, vy and vars[], and flags ENEMYED_FACING_LEFT
+		if this one faces left. Returns the Actor (its .fault is set if its
+		setup faulted)."""
 		b = Actor(program, sprite, out=out)
 		bw, bh = b.frame_size(0, 0)
 		gx, gy = self.gun16()
-		init = {"vx": self.get("vx"), "vy": self.get("vy")}
+		init = {"vx": self.get("vx"), "vy": self.get("vy"),
+			"flags": F_FACING_LEFT if self.get("anim") >= LEFT else 0}
 		init.update((n, self.get(n)) for n, *_ in scriptc.FIELDS if n.startswith("vars["))
 		b.setup(gx, gy + bh * 8, player, init)
 		return b

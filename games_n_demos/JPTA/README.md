@@ -76,7 +76,18 @@ in a virtual slurm16 (`common/enemyvm`) as `include/enemyed.h` says, as
 (its bullet) on John, the cockatoo flies at him. To change one, edit it in
 enemyed, Compile -> XML, and `make`. A new enemy needs its sprite in the
 sheet, and objects of its name in the map; at most 8 enemies and bullets
-are out at once.
+are out at once. A bullet's `setup()` sees `ENEMYED_FACING_LEFT` in its
+flags if its shooter faced left (Middle Australia's drunk throws his can
+that way).
+
+Middle Australia's enemies are in `assets/enemies2`, their frames in
+`assets/sprites/level2_sheet.xml`. The drunk and the shopper are too big
+for both to be in memory at once, so they are in banks (`LEVEL_SPRITES` in
+`gen-assets.py`): the same memory holds one or the other, and actors.c
+copies in the other's frames when one of them comes and none of the first
+are about. So keep drunks and shoppers more than a window (32 columns)
+apart in the map: one that comes while the other kind is about waits
+until they have gone.
 
 John hits an enemy (`ENEMYED_HIT` in its next loop) by landing on it, with
 his ray, or by touching it with a star; one that goes (`ENEMYED_GONE`) in

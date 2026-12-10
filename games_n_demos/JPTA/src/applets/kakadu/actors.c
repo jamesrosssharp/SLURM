@@ -42,6 +42,13 @@
  * With no hearts left the level ends (kakadu.c), and the loader starts it
  * again.
  *
+ * Banks (a level whose enemies header defines KBANKS): enemies too big for
+ * all their frames to be in memory at once share it, a bank at a time
+ * (gen-assets.py's LEVEL_SPRITES says which). The level starts with bank
+ * 0's; an enemy of another bank comes only when none of the bank in memory
+ * is about, and its bank's frames are copied in first. So in Middle
+ * Australia drunks and shoppers don't meet: put them apart in the map.
+ *
  * Where they are is in the map (its 'actors' objects), and in flash
  * (gen-assets.py, level.h), in chunks of the map. Only the part of the map
  * around the screen is in memory (kakadu.c): as it moves, those in it are
@@ -116,6 +123,9 @@ static unsigned short taken[(N_SPAWNS + 15) / 16];	/* a bit a spawn */
 static struct spawn near[3 * SPAWN_CHUNK_MAX];		/* a row of the window's chunks */
 static struct actor actors[MAX_ACTORS];
 static struct enemy enemies[ENEMY_SLOTS];
+#ifdef KBANKS
+static short bank;		/* the bank whose frames are in memory */
+#endif
 
 /* Collision boxes, from the actor's x, y in pixels: left, top, right, bottom */
 struct box {
@@ -197,6 +207,9 @@ void actors_start(void)
 		tally[i] = 0;
 	health = MAX_HEALTH;
 	hurt = star = 0;
+#ifdef KBANKS
+	bank = 0;		/* kakadu.c copied bank 0's frames */
+#endif
 }
 
 /*
@@ -287,11 +300,37 @@ static short out(short n)
 	return 0;
 }
 
+#ifdef KBANKS
+/* Can enemy type t come? Its bank's frames are copied in if they aren't
+ * there and none of the bank that is there is about (else not now) */
+static short bank_in(short t)
+{
+	short b = enemy_bank[t], i;
+
+	if (b < 0 || b == bank)
+		return 1;
+	for (i = 0; i < ENEMY_SLOTS; i++)
+		if (enemies[i].type && enemy_bank[enemies[i].type - enemy_types] == bank)
+			return 0;
+	flash_copy(kbank_flash[b], KBANK_RAM, KBANK_WORDS);
+#if KBANK_VWORDS
+	flash_copy(kbank_flash[b] + KBANK_WORDS, KBANK_VRAM, KBANK_VWORDS);
+#endif
+	bank = b;
+	return 1;
+}
+#endif
+
 static void bring(const struct spawn* s, short n)
 {
 	if (s->type >= ENEMY_SPAWN)
 	{
-		struct enemy* e = new_enemy(&enemy_types[s->type - ENEMY_SPAWN], n);
+		struct enemy* e;
+#ifdef KBANKS
+		if (!bank_in(s->type - ENEMY_SPAWN))
+			return;
+#endif
+		e = new_enemy(&enemy_types[s->type - ENEMY_SPAWN], n);
 		if (e)			/* or no room: when the window next moves */
 			enemy_setup(e, FX(s->x), FX(s->y));
 	}
@@ -481,7 +520,8 @@ static void animate(struct enemy* e)
 }
 
 /* e fires its bullet: a new enemy, centred on the gun of the frame it's
- * showing (or that frame's middle), with its vx, vy and vars */
+ * showing (or that frame's middle), with its vx, vy and vars, and in its
+ * setup's flags ENEMYED_FACING_LEFT if e faces left */
 static void fire(struct enemy* e)
 {
 	const struct enemyvm_prog* bp = e->type->prog->bullet;
@@ -513,6 +553,7 @@ static void fire(struct enemy* e)
 	bs->vy = s->vy;
 	for (i = 0; i < 8; i++)
 		bs->vars[i] = s->vars[i];
+	bs->flags = s->anim >= ENEMYED_LEFT ? ENEMYED_FACING_LEFT : 0;
 	enemy_setup(b, gx, gy + (fx_t)EFRAME(b->type->anims[0].first)->h * 8);
 }
 
