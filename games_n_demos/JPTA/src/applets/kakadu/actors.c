@@ -54,11 +54,11 @@
 
 #include <game_io.h>
 #include "jpta.h"
-#include "kakadu.h"
+#include SPRITES_HEADER
 #include "music.h"
 #include "enemyed.h"
 #include "enemyvm.h"
-#include "enemies.h"
+#include ENEMIES_HEADER
 
 struct john john;
 unsigned short score;
@@ -677,10 +677,16 @@ static void enemy_step(struct enemy* e)
 			puff(FX(sh.l + sh.r) / 2, FX(sh.t + sh.b) / 2);
 			sfx_play(SFX_ZHUT);
 			score += star ? 200 : 100;
+			/* (a level's enemies header has ENEMY_<NAME>_RAM_WORDS for
+			 * each enemy it has) */
+#ifdef ENEMY_WOMBAT_RAM_WORDS
 			if (e->type->prog == &enemy_wombat)
 				tally[TALLY_WOMBATS]++;
-			else if (e->type->prog == &enemy_cockatoo)
+#endif
+#ifdef ENEMY_COCKATOO_RAM_WORDS
+			if (e->type->prog == &enemy_cockatoo)
 				tally[TALLY_COCKATOOS]++;
+#endif
 		}
 		take(e->spawn);
 		e->type = 0;

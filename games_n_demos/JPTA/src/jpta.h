@@ -10,7 +10,8 @@
 
 /* The level's map, tiles and collision (gen-assets.py): level 1's, or for
  * the same level code built as another level's applet (the Makefile), that
- * level's header */
+ * level's header. It names the level's sprite and enemy headers
+ * (SPRITES_HEADER, ENEMIES_HEADER) */
 #ifndef LEVEL_HEADER
 #define LEVEL_HEADER "level.h"
 #endif

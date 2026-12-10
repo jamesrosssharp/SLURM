@@ -10,10 +10,10 @@
 #	                                                    0x8000 and 0xc000
 #	                John's and Pete's frames, 5 bpp     left in flash, loaded
 #	                                                    by DMA when needed
-#	                the enemies, power ups and digits   loaded by DMA at the
-#	                (sprites/kakadu_sheet.xml), 5 bpp   start to KAKADU_RAM,
-#	                                                    and any that don't
-#	                                                    fit to KAKADU_VRAM
+#	                each level's enemies, power ups     loaded by DMA at the
+#	                and digits (sprites/kakadu_sheet    start to KAKADU_RAM,
+#	                .xml, sprites/level2_sheet.xml),    and any that don't
+#	                5 bpp                               fit to KAKADU_VRAM
 #	                the two background maps (see        loaded by DMA, 32
 #	                tmx2bg.py), one byte a tile         columns at a time,
 #	                                                    as the view moves
@@ -30,7 +30,8 @@
 #	              collision tables, where John starts, where the
 #	              enemies and power ups are in flash (the map's 'actors'
 #	              objects), where the stage is cleared (its clear_x), and
-#	              where underground starts (its underground_y)
+#	              where underground starts (its underground_y), and its
+#	              sprites' headers (SPRITES_HEADER, ENEMIES_HEADER)
 #
 #	Level 1 is the map named by $LEVEL (the Makefile's LEVEL), or
 #	level1_3.tmx; level 2 is level2.tmx. Level 1's tile set is at the
@@ -39,7 +40,9 @@
 #	  john.h      the players' frames: flash address, size and palette
 #	              (sprites/john_right_*_sheet.xml, sprites/peter_sheet.xml)
 #	  kakadu.h    the enemy and power up frames: where they are and their size
-#	  enemies.h   the enemies (enemies/*.xml, made with tools/enemyed): their
+#	              (and kakadu2.h, Middle Australia's, the same)
+#	  enemies.h   the enemies (enemies/*.xml, made with tools/enemyed; and
+#	              enemies2.h, Middle Australia's, from enemies2/*.xml): their
 #	              scripts, compiled, for enemyvm, and their sprites'
 #	              animations (which frames of kakadu.h, how long each shows,
 #	              their guns)
@@ -69,6 +72,7 @@ import os
 import re
 import sys
 import struct
+import types
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -177,12 +181,12 @@ KAKADU_VRAM = TILESET1 + max(max(lv["n_tiles"] for lv in levels) - 256, 0) * 64
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "spriter"))
 import sheet as spritesheet
 
-def load_sheet(path, bpp=5):
+def load_sheet(path, bpps=(5,)):
 	sh = spritesheet.Sheet.load(path)
 	for m in sh.missing:
 		tmx2bg.fail("%s: %s" % (path, m))
-	if sh.bpp != bpp:
-		tmx2bg.fail("%s: the sprites are %d bpp, not %d" % (path, bpp, sh.bpp))
+	if sh.bpp not in bpps:
+		tmx2bg.fail("%s: the sprites are %d bpp, not %s" % (path, sh.bpp, " or ".join(map(str, bpps))))
 	for src in sh.sources:
 		if src.palette_from == "built-in":
 			tmx2bg.fail("%s: %s has no palette (put FRUIT.PCX beside it)" % (path, os.path.basename(src.path)))
@@ -282,23 +286,23 @@ for name, sprite, paths, ph, anims in PLAYERS:
 	players.append((name, paths, ph, rgb, made, right, pframes, ticks, data))
 
 #
-#	Enemies and power ups: from the sprite sheet sprites/kakadu_sheet.xml
-#	(made with tools/spriter, in its colours and 5 bpp palette). Each
+#	Enemies and power ups: each level's from its own sprite sheet and
+#	enemies (LEVEL_SPRITES): Kakadu's from sprites/kakadu_sheet.xml and
+#	enemies, Middle Australia's from sprites/level2_sheet.xml and enemies2
+#	(made with tools/spriter, in its colours and 4 or 5 bpp palette). Each
 #	frame is cropped to what's drawn, and kept with where that is from its
 #	animation's anchor: the middle of its box (the box round all its
 #	frames), the middle of the box's bottom (its feet) or its top left
 #	corner. So the frames line up.
 #	Enemies are mirrored here for facing left, as the hardware can't flip.
 #	They are packed, three pixels to a word, into a sheet 64 words (192
-#	pixels) wide, the sprites' 256 nibble stride.
+#	pixels) wide, the sprites' 256 nibble stride. Each level's go to the
+#	same place (KAKADU_RAM and KAKADU_VRAM) when it starts.
 #
 
 KAKADU_RAM = 0x4000		# word address
 KAKADU_ROWS = 256		# the most that fits, to 0x7fff
 KAKADU_VROWS = (SPRITE_RAM - KAKADU_VRAM) // 64	# and from KAKADU_VRAM to John's
-KAKADU_SHEET = "sprites/kakadu_sheet.xml"
-
-ksh = load_sheet(KAKADU_SHEET)
 
 # (name in kakadu.h, sprite, animation, which frames (None: all), mirrored too, anchor)
 # The enemies' frames come after these (below)
@@ -314,257 +318,280 @@ KANIMS = [
 	("SPIKE", "spike1", "walk right", None, 0, "feet"),
 ]
 
-def kanim(sprite, anim, which):
-	ps = sheet_placements(ksh, sprite, anim)
-	if which is not None:
-		if max(which) >= len(ps):
-			tmx2bg.fail("%s: %s, %s has %d frames, not %d" % (KAKADU_SHEET, sprite, anim, len(ps), max(which) + 1))
-		ps = [ps[i] for i in which]
-	l = min(p.ox for p in ps)
-	t = min(p.oy for p in ps)
-	bw = max(p.ox + p.w for p in ps) - l
-	bh = max(p.oy + p.h for p in ps) - t
-	out = []
-	for p in ps:
-		idx = ksh.indexed(p)
-		rows = [list(idx[y * p.w:(y + 1) * p.w]) for y in range(p.h)]
-		out.append((rows, p.ox - l, p.oy - t))
-	return out, bw, bh
-
-# name -> x, y from the anchor
-kframes, kanims, kxy = [], [], {}
-for name, sprite, anim, which, mirror, anchor in KANIMS:
-	frames, bw, bh = kanim(sprite, anim, which)
-	ax, ay = {"mid": (bw // 2, bh // 2), "feet": (bw // 2, bh), "corner": (0, 0)}[anchor]
-	sides = [("_R", frames)]
-	if mirror:
-		sides.append(("_L", [([r[::-1] for r in f], bw - x - len(f[0]), y) for f, x, y in frames]))
-	for side, fs in sides if mirror else [("", frames)]:
-		kanims.append((name + side, len(kframes), len(fs), bw, bh))
-		for i, (f, x, y) in enumerate(fs):
-			kframes.append(("%s%s%d" % (name, side, i), f))
-			kxy[kframes[-1][0]] = (x - ax, y - ay)
-
-# "STAGE" and "CLEARED", flashed when the stage is cleared: in the font
-# (Font.png, see the title below) at twice its size, in the sheet's
-# nearest colour to gold with a shadow (its nearest to black) two pixels
-# down and right. Each anchored at the middle of its top.
 BANNER = ["STAGE", "CLEARED"]
-def knearest(rgb):
-	return min(range(1, len(ksh.palette)), key=lambda i: sum((a - b) ** 2 for a, b in zip(ksh.palette[i], rgb)))
 _font = Image.open("Font.png").convert("1")
 _fpx = _font.load()
-banner_ink, banner_shadow = knearest((255, 190, 100)), knearest((0, 0, 0))
-kanims.append(("BANNER", len(kframes), len(BANNER), 16 * max(map(len, BANNER)) + 2, 18))
-for i, text in enumerate(BANNER):
-	bw = 16 * len(text) + 2
-	pic = [[0] * bw for _ in range(18)]
-	for d, ink in ((2, banner_shadow), (0, banner_ink)):
-		for k, ch in enumerate(text):
-			c = ord(ch) - 32
-			for y in range(16):
-				for x in range(16):
-					if _fpx[c * 8 + x // 2, y // 2]:
-						pic[y + d][k * 16 + x + d] = ink
-	kframes.append(("BANNER%d" % i, pic))
-	kxy["BANNER%d" % i] = (-(bw // 2), 0)
 
-# An animation played as its sprite plays it: each of the sprite's frames
-# in turn, round its loop, each for its ticks + 1 frames (as spriter shows
-# it, and enemies are played). The sheet has each different frame once:
-# a frame is shown as the sheet's frame with the same pixels, or if the
-# sheet has none, as the frame before it.
-def anim_steps(sprite, anim):
-	ai = spritesheet.sf.ANIM_NAMES.index(anim)
-	src = [s_ for s_ in ksh.sources if os.path.splitext(os.path.basename(s_.path))[0] == sprite][0]
-	a = src.sprite.anims[ai]
-	if not a.loop_on or a.loop_start != 0 or a.loop_end != a.num_frames - 1:
-		tmx2bg.fail("%s: %s, %s should loop round all its frames" % (src.path, sprite, anim))
-	ps = sheet_placements(ksh, sprite, anim)
-	have = [bytes(src.frame(ai, p.frame).data) for p in ps]
-	steps = []
-	for i in range(a.num_frames):
-		f = src.frame(ai, i)
-		if bytes(f.data) in have:
-			k = have.index(bytes(f.data))
-		elif steps:
-			k = steps[-1][0]
-			print("%s: %s, %s frame %d isn't in %s: showing frame %d, the one before it"
-			      % (src.path, sprite, anim, i, KAKADU_SHEET, ps[k].frame))
-		else:
-			tmx2bg.fail("%s: %s, %s frame %d isn't in %s" % (src.path, sprite, anim, i, KAKADU_SHEET))
-		steps.append((k, f.ticks + 1))
-	return steps
-
-spike_steps = anim_steps("spike1", "walk right")
-
-#
-#	The enemies: the XMLs in enemies (and the bullets they fire), made with
-#	tools/enemyed. The game runs their compiled scripts in enemyvm
-#	(include/enemyed.h says how). Their sprites' frames are in the sheet
-#	too, each animation the sprite has there (facing right, the left ones
-#	are the right ones mirrored, or as they are if the sprite's left ones
-#	are the same), anchored at the middle of the bottom of the whole frame
-#	(an enemy's x and its feet). An animation not in the sheet shows its
-#	walk instead.
-#
-
-ENEMY_DIR = "enemies"
 ENEMY_SPAWN = 16		# spawn types from here are enemies (enemy_types[type - ENEMY_SPAWN])
 ENEMY_SLOTS = 8		# enemies and bullets at once (actors.c): their RAM
 
-enemies, _ = enemyxml.with_bullets([enemyxml.load(os.path.join(ENEMY_DIR, n))
-				    for n in sorted(os.listdir(ENEMY_DIR)) if n.endswith(".xml")])
-for e in enemies:
-	if e.program is None or e.stale:
-		tmx2bg.fail("%s: not compiled for this struct enemyed: open it in tools/enemyed and Compile -> XML" % e.path)
-	if not e.sprite_file:
-		tmx2bg.fail("%s: no sprite" % e.path)
-	if [x.c_name for x in enemies].count(e.c_name) > 1:
-		tmx2bg.fail("%s: another enemy is called %s" % (e.path, e.name))
-ENEMY_NAMES = [e.name for e in enemies]
-ENEMY_RAM_WORDS = max((e.program.ram_size + 1) // 2 for e in enemies)
+def level_sprites(sheet_path, enemy_dir):
+	"""A level's enemy and power up frames, from the sprite sheet at
+	sheet_path, and its enemies, from the XMLs in enemy_dir (none if it
+	isn't there)"""
+	ksh = load_sheet(sheet_path, (4, 5))
 
-def mirrored(rows):
-	return [r[::-1] for r in rows]
 
-K_ENEMY = len(kframes)		# the first enemy frame
-eframes = []			# for each enemy frame: w, h, gun x, gun y, ticks
-esprites = {}			# sprite path -> its 20 animations: (first frame, frames, loop start, loop end or -1)
-for e in enemies:
-	if e.sprite_file in esprites:
-		continue
-	sname = os.path.splitext(os.path.basename(e.sprite_file))[0]
-	spr = spritesheet.sf.load_sprite(e.sprite_file)
-	anims = [None] * spritesheet.sf.NUM_ANIMS
-	for ai in range(spritesheet.sf.NUM_ANIMS):
-		an = spritesheet.sf.ANIM_NAMES[ai]
-		ps = sorted((p for p in ksh.frames if os.path.splitext(os.path.basename(p.src.path))[0] == sname
-			     and p.anim == ai), key=lambda p: p.frame)
-		a = spr.anims[ai]
-		frames = []		# (rows, x, y from the anchor, frame of the sprite for its size, gun, ticks)
-		if ps:
-			if [p.frame for p in ps] != list(range(a.num_frames)):
-				tmx2bg.fail("%s: %s, %s: the sheet has frames %s, the sprite %d"
-					    % (KAKADU_SHEET, sname, an, [p.frame for p in ps], a.num_frames))
-			for p in ps:
-				f, idx = p.f, ksh.indexed(p)
-				rows = [list(idx[y * p.w:(y + 1) * p.w]) for y in range(p.h)]
-				frames.append((rows, p.ox, p.oy, f, (f.gun_x, f.gun_y), f.ticks))
-		elif ai >= 10 and anims[ai - 10] is not None and anims[ai - 10][4]:
-			# facing left: the right one's frames, mirrored unless the
-			# sprite's left frames are the right ones as they are
-			right = spr.anims[ai - 10]
-			same = a.has_content() and a.num_frames == right.num_frames and all(
-				a.frames[i].data == right.frames[i].data for i in range(a.num_frames))
-			for i, (rows, x, y, f, (gx, gy), ticks) in enumerate(anims[ai - 10][4]):
-				own = a.frames[i] if a.has_content() and i < a.num_frames and not a.frames[i].is_empty() else None
-				if same:
-					fr = (rows, x, y, f, (gx, gy), ticks)
-				else:
-					fr = (mirrored(rows), f.w - x - len(rows[0]), y, f,
-					      (f.w - gx - 4, gy) if gx or gy else (0, 0), ticks)
-				if own is not None:
-					fr = fr[:4] + ((own.gun_x, own.gun_y) if own.gun_x or own.gun_y else fr[4], own.ticks)
-				frames.append(fr)
-		if frames:
-			anims[ai] = [None, len(frames), a.loop_start if a.loop_on else 0, a.loop_end if a.loop_on else -1, frames]
-	for ai in range(spritesheet.sf.NUM_ANIMS):
-		if anims[ai] is None:
-			walk = anims[10 if ai >= 10 else 0]
-			if walk is None:
-				tmx2bg.fail("%s: no frames of %s, %s, for %s"
-					    % (KAKADU_SHEET, sname, spritesheet.sf.ANIM_NAMES[10 if ai >= 10 else 0], e.path))
-			anims[ai] = walk
+	def kanim(sprite, anim, which):
+		ps = sheet_placements(ksh, sprite, anim)
+		if which is not None:
+			if max(which) >= len(ps):
+				tmx2bg.fail("%s: %s, %s has %d frames, not %d" % (sheet_path, sprite, anim, len(ps), max(which) + 1))
+			ps = [ps[i] for i in which]
+		l = min(p.ox for p in ps)
+		t = min(p.oy for p in ps)
+		bw = max(p.ox + p.w for p in ps) - l
+		bh = max(p.oy + p.h for p in ps) - t
+		out = []
+		for p in ps:
+			idx = ksh.indexed(p)
+			rows = [list(idx[y * p.w:(y + 1) * p.w]) for y in range(p.h)]
+			out.append((rows, p.ox - l, p.oy - t))
+		return out, bw, bh
+
+	# name -> x, y from the anchor
+	kframes, kanims, kxy = [], [], {}
+	for name, sprite, anim, which, mirror, anchor in KANIMS:
+		frames, bw, bh = kanim(sprite, anim, which)
+		ax, ay = {"mid": (bw // 2, bh // 2), "feet": (bw // 2, bh), "corner": (0, 0)}[anchor]
+		sides = [("_R", frames)]
+		if mirror:
+			sides.append(("_L", [([r[::-1] for r in f], bw - x - len(f[0]), y) for f, x, y in frames]))
+		for side, fs in sides if mirror else [("", frames)]:
+			kanims.append((name + side, len(kframes), len(fs), bw, bh))
+			for i, (f, x, y) in enumerate(fs):
+				kframes.append(("%s%s%d" % (name, side, i), f))
+				kxy[kframes[-1][0]] = (x - ax, y - ay)
+
+	# "STAGE" and "CLEARED", flashed when the stage is cleared: in the font
+	# (Font.png, see the title below) at twice its size, in the sheet's
+	# nearest colour to gold with a shadow (its nearest to black) two pixels
+	# down and right. Each anchored at the middle of its top.
+	def knearest(rgb):
+		return min(range(1, len(ksh.palette)), key=lambda i: sum((a - b) ** 2 for a, b in zip(ksh.palette[i], rgb)))
+	banner_ink, banner_shadow = knearest((255, 190, 100)), knearest((0, 0, 0))
+	kanims.append(("BANNER", len(kframes), len(BANNER), 16 * max(map(len, BANNER)) + 2, 18))
+	for i, text in enumerate(BANNER):
+		bw = 16 * len(text) + 2
+		pic = [[0] * bw for _ in range(18)]
+		for d, ink in ((2, banner_shadow), (0, banner_ink)):
+			for k, ch in enumerate(text):
+				c = ord(ch) - 32
+				for y in range(16):
+					for x in range(16):
+						if _fpx[c * 8 + x // 2, y // 2]:
+							pic[y + d][k * 16 + x + d] = ink
+		kframes.append(("BANNER%d" % i, pic))
+		kxy["BANNER%d" % i] = (-(bw // 2), 0)
+
+	# An animation played as its sprite plays it: each of the sprite's frames
+	# in turn, round its loop, each for its ticks + 1 frames (as spriter shows
+	# it, and enemies are played). The sheet has each different frame once:
+	# a frame is shown as the sheet's frame with the same pixels, or if the
+	# sheet has none, as the frame before it.
+	def anim_steps(sprite, anim):
+		ai = spritesheet.sf.ANIM_NAMES.index(anim)
+		src = [s_ for s_ in ksh.sources if os.path.splitext(os.path.basename(s_.path))[0] == sprite][0]
+		a = src.sprite.anims[ai]
+		if not a.loop_on or a.loop_start != 0 or a.loop_end != a.num_frames - 1:
+			tmx2bg.fail("%s: %s, %s should loop round all its frames" % (src.path, sprite, anim))
+		ps = sheet_placements(ksh, sprite, anim)
+		have = [bytes(src.frame(ai, p.frame).data) for p in ps]
+		steps = []
+		for i in range(a.num_frames):
+			f = src.frame(ai, i)
+			if bytes(f.data) in have:
+				k = have.index(bytes(f.data))
+			elif steps:
+				k = steps[-1][0]
+				print("%s: %s, %s frame %d isn't in %s: showing frame %d, the one before it"
+				      % (src.path, sprite, anim, i, sheet_path, ps[k].frame))
+			else:
+				tmx2bg.fail("%s: %s, %s frame %d isn't in %s" % (src.path, sprite, anim, i, sheet_path))
+			steps.append((k, f.ticks + 1))
+		return steps
+
+	spike_steps = anim_steps("spike1", "walk right")
+
+	#
+	#	The enemies: the XMLs in enemy_dir (and the bullets they fire), made with
+	#	tools/enemyed. The game runs their compiled scripts in enemyvm
+	#	(include/enemyed.h says how). Their sprites' frames are in the sheet
+	#	too, each animation the sprite has there (facing right, the left ones
+	#	are the right ones mirrored, or as they are if the sprite's left ones
+	#	are the same), anchored at the middle of the bottom of the whole frame
+	#	(an enemy's x and its feet). An animation not in the sheet shows its
+	#	walk instead.
+	#
+
+
+	names = sorted(os.listdir(enemy_dir)) if os.path.isdir(enemy_dir) else []
+	enemies, _ = enemyxml.with_bullets([enemyxml.load(os.path.join(enemy_dir, n))
+					    for n in names if n.endswith(".xml")])
+	for e in enemies:
+		if e.program is None or e.stale:
+			tmx2bg.fail("%s: not compiled for this struct enemyed: open it in tools/enemyed and Compile -> XML" % e.path)
+		if not e.sprite_file:
+			tmx2bg.fail("%s: no sprite" % e.path)
+		if [x.c_name for x in enemies].count(e.c_name) > 1:
+			tmx2bg.fail("%s: another enemy is called %s" % (e.path, e.name))
+	ENEMY_NAMES = [e.name for e in enemies]
+	ENEMY_RAM_WORDS = max(((e.program.ram_size + 1) // 2 for e in enemies), default=1)
+
+	def mirrored(rows):
+		return [r[::-1] for r in rows]
+
+	K_ENEMY = len(kframes)		# the first enemy frame
+	eframes = []			# for each enemy frame: w, h, gun x, gun y, ticks
+	esprites = {}			# sprite path -> its 20 animations: (first frame, frames, loop start, loop end or -1)
+	for e in enemies:
+		if e.sprite_file in esprites:
 			continue
-		anims[ai][0] = len(kframes)
-		for i, (rows, x, y, f, (gx, gy), ticks) in enumerate(anims[ai][4]):
-			kframes.append(("E_%s_%d_%d" % (sname.upper(), ai, i), rows))
-			kxy[kframes[-1][0]] = (x - f.w // 2, y - f.h)
-			eframes.append((f.w, f.h, gx, gy, ticks))
-	esprites[e.sprite_file] = anims
+		sname = os.path.splitext(os.path.basename(e.sprite_file))[0]
+		spr = spritesheet.sf.load_sprite(e.sprite_file)
+		anims = [None] * spritesheet.sf.NUM_ANIMS
+		for ai in range(spritesheet.sf.NUM_ANIMS):
+			an = spritesheet.sf.ANIM_NAMES[ai]
+			ps = sorted((p for p in ksh.frames if os.path.splitext(os.path.basename(p.src.path))[0] == sname
+				     and p.anim == ai), key=lambda p: p.frame)
+			a = spr.anims[ai]
+			frames = []		# (rows, x, y from the anchor, frame of the sprite for its size, gun, ticks)
+			if ps:
+				if [p.frame for p in ps] != list(range(a.num_frames)):
+					tmx2bg.fail("%s: %s, %s: the sheet has frames %s, the sprite %d"
+						    % (sheet_path, sname, an, [p.frame for p in ps], a.num_frames))
+				for p in ps:
+					f, idx = p.f, ksh.indexed(p)
+					rows = [list(idx[y * p.w:(y + 1) * p.w]) for y in range(p.h)]
+					frames.append((rows, p.ox, p.oy, f, (f.gun_x, f.gun_y), f.ticks))
+			elif ai >= 10 and anims[ai - 10] is not None and anims[ai - 10][4]:
+				# facing left: the right one's frames, mirrored unless the
+				# sprite's left frames are the right ones as they are
+				right = spr.anims[ai - 10]
+				same = a.has_content() and a.num_frames == right.num_frames and all(
+					a.frames[i].data == right.frames[i].data for i in range(a.num_frames))
+				for i, (rows, x, y, f, (gx, gy), ticks) in enumerate(anims[ai - 10][4]):
+					own = a.frames[i] if a.has_content() and i < a.num_frames and not a.frames[i].is_empty() else None
+					if same:
+						fr = (rows, x, y, f, (gx, gy), ticks)
+					else:
+						fr = (mirrored(rows), f.w - x - len(rows[0]), y, f,
+						      (f.w - gx - 4, gy) if gx or gy else (0, 0), ticks)
+					if own is not None:
+						fr = fr[:4] + ((own.gun_x, own.gun_y) if own.gun_x or own.gun_y else fr[4], own.ticks)
+					frames.append(fr)
+			if frames:
+				anims[ai] = [None, len(frames), a.loop_start if a.loop_on else 0, a.loop_end if a.loop_on else -1, frames]
+		for ai in range(spritesheet.sf.NUM_ANIMS):
+			if anims[ai] is None:
+				walk = anims[10 if ai >= 10 else 0]
+				if walk is None:
+					tmx2bg.fail("%s: no frames of %s, %s, for %s"
+						    % (sheet_path, sname, spritesheet.sf.ANIM_NAMES[10 if ai >= 10 else 0], e.path))
+				anims[ai] = walk
+				continue
+			anims[ai][0] = len(kframes)
+			for i, (rows, x, y, f, (gx, gy), ticks) in enumerate(anims[ai][4]):
+				kframes.append(("E_%s_%d_%d" % (sname.upper(), ai, i), rows))
+				kxy[kframes[-1][0]] = (x - f.w // 2, y - f.h)
+				eframes.append((f.w, f.h, gx, gy, ticks))
+		esprites[e.sprite_file] = anims
 
-# Skyline packing: each frame goes where its top is highest, starting on a
-# word (3 pixels). Of a few orders to place them in, the one that takes
-# fewest rows. Frames the same as one before (an enemy's left frames that
-# are its right ones as they are) share its pixels.
-#
-# The sheet is in two parts: rows 0 to KAKADU_A_ROWS - 1 in KAKADU_RAM
-# (with the frames' table after them), the rest at KAKADU_VRAM. No frame
-# crosses from one to the other.
-SHEET_W = 192
-SHEET_COLS = SHEET_W // 3
+	# Skyline packing: each frame goes where its top is highest, starting on a
+	# word (3 pixels). Of a few orders to place them in, the one that takes
+	# fewest rows. Frames the same as one before (an enemy's left frames that
+	# are its right ones as they are) share its pixels.
+	#
+	# The sheet is in two parts: rows 0 to KAKADU_A_ROWS - 1 in KAKADU_RAM
+	# (with the frames' table after them), the rest at KAKADU_VRAM. No frame
+	# crosses from one to the other.
+	SHEET_W = 192
+	SHEET_COLS = SHEET_W // 3
 
-kfirst = {}			# pixels -> the first frame with them
-for name, f in kframes:
-	kfirst.setdefault(tuple(map(tuple, f)), name)
-kunique = [(name, f) for name, f in kframes if kfirst[tuple(map(tuple, f))] == name]
-KTABLE_WORDS = 5 * len(kframes)		# struct kframe
-KAKADU_A_ROWS = (KAKADU_ROWS * 64 - KTABLE_WORDS) // 64
+	kfirst = {}			# pixels -> the first frame with them
+	for name, f in kframes:
+		kfirst.setdefault(tuple(map(tuple, f)), name)
+	kunique = [(name, f) for name, f in kframes if kfirst[tuple(map(tuple, f))] == name]
+	KTABLE_WORDS = 5 * len(kframes)		# struct kframe
+	KAKADU_A_ROWS = (KAKADU_ROWS * 64 - KTABLE_WORDS) // 64
 
-def skyline(order):
-	place, sky = {}, [0] * SHEET_COLS	# rows used, down each word column
-	def top(c, ww, fh):
-		y = max(sky[c:c + ww])
-		return KAKADU_A_ROWS if y < KAKADU_A_ROWS < y + fh else y
-	for name, f in order:
-		ww, fh = (len(f[0]) + 2) // 3, len(f)
-		y, c = min((top(c, ww, fh), c) for c in range(SHEET_COLS - ww + 1))
-		place[name] = (c * 3, y)
-		sky[c:c + ww] = [y + fh] * ww
-	return max(sky), place
+	def skyline(order):
+		place, sky = {}, [0] * SHEET_COLS	# rows used, down each word column
+		def top(c, ww, fh):
+			y = max(sky[c:c + ww])
+			return KAKADU_A_ROWS if y < KAKADU_A_ROWS < y + fh else y
+		for name, f in order:
+			ww, fh = (len(f[0]) + 2) // 3, len(f)
+			y, c = min((top(c, ww, fh), c) for c in range(SHEET_COLS - ww + 1))
+			place[name] = (c * 3, y)
+			sky[c:c + ww] = [y + fh] * ww
+		return max(sky), place
 
-krows, kplace = min((skyline(sorted(kunique, key=key)) for key in (
-	lambda nf: (-len(nf[1]), -len(nf[1][0])),		# tallest
-	lambda nf: (-len(nf[1][0]), -len(nf[1])),		# widest
-	lambda nf: -len(nf[1]) * len(nf[1][0]),			# biggest
-	lambda nf: -max(len(nf[1]), len(nf[1][0])),		# longest side
-	)), key=lambda rp: rp[0])		# (on a tie, the first)
-if krows > KAKADU_A_ROWS + KAKADU_VROWS:
-	tmx2bg.fail("the enemy frames need %d rows, more than the %d in KAKADU_RAM and the %d at KAKADU_VRAM"
-		    % (krows, KAKADU_A_ROWS, KAKADU_VROWS))
-for name, f in kframes:
-	kplace[name] = kplace[kfirst[tuple(map(tuple, f))]]
-ksheet = [[0] * SHEET_W for _ in range(krows)]
-for name, f in kunique:
-	x0, y0 = kplace[name]
-	for y, row in enumerate(f):
-		ksheet[y0 + y][x0:x0 + len(row)] = row
-def pack_sheet_rows(rows):
-	out = []
-	for row in rows:
-		for x in range(0, SHEET_W, 3):
-			out.append(row[x] | row[x + 1] << 5 | row[x + 2] << 10)
-	return out
-kak_data = pack_sheet_rows(ksheet[:KAKADU_A_ROWS])
-kakv_data = pack_sheet_rows(ksheet[KAKADU_A_ROWS:])
+	krows, kplace = min((skyline(sorted(kunique, key=key)) for key in (
+		lambda nf: (-len(nf[1]), -len(nf[1][0])),		# tallest
+		lambda nf: (-len(nf[1][0]), -len(nf[1])),		# widest
+		lambda nf: -len(nf[1]) * len(nf[1][0]),			# biggest
+		lambda nf: -max(len(nf[1]), len(nf[1][0])),		# longest side
+		)), key=lambda rp: rp[0])		# (on a tie, the first)
+	if krows > KAKADU_A_ROWS + KAKADU_VROWS:
+		tmx2bg.fail("the enemy frames need %d rows, more than the %d in KAKADU_RAM and the %d at KAKADU_VRAM"
+			    % (krows, KAKADU_A_ROWS, KAKADU_VROWS))
+	for name, f in kframes:
+		kplace[name] = kplace[kfirst[tuple(map(tuple, f))]]
+	ksheet = [[0] * SHEET_W for _ in range(krows)]
+	for name, f in kunique:
+		x0, y0 = kplace[name]
+		for y, row in enumerate(f):
+			ksheet[y0 + y][x0:x0 + len(row)] = row
+	def pack_sheet_rows(rows):
+		out = []
+		for row in rows:
+			for x in range(0, SHEET_W, 3):
+				out.append(row[x] | row[x + 1] << 5 | row[x + 2] << 10)
+		return out
+	kak_data = pack_sheet_rows(ksheet[:KAKADU_A_ROWS])
+	kakv_data = pack_sheet_rows(ksheet[KAKADU_A_ROWS:])
 
-def kframe_addr(name):
-	x0, y0 = kplace[name]
-	if y0 < KAKADU_A_ROWS:
-		return KAKADU_RAM + y0 * 64 + x0 // 3
-	return KAKADU_VRAM + (y0 - KAKADU_A_ROWS) * 64 + x0 // 3
+	def kframe_addr(name):
+		x0, y0 = kplace[name]
+		if y0 < KAKADU_A_ROWS:
+			return KAKADU_RAM + y0 * 64 + x0 // 3
+		return KAKADU_VRAM + (y0 - KAKADU_A_ROWS) * 64 + x0 // 3
 
-# The frames' table (struct kframe, kakadu.h) goes after them: copied with
-# them, so it takes none of the program's memory, which is full (its stack
-# grows down into its data)
-ktable = KAKADU_RAM + len(kak_data)
-for name, f in kframes:
-	kak_data += [kframe_addr(name), len(f[0]), len(f)] + [v & 0xffff for v in kxy[name]]
-if KAKADU_RAM + len(kak_data) > 0x8000:
-	tmx2bg.fail("the enemy frames and their table reach 0x%04x, past 0x7fff" % (KAKADU_RAM + len(kak_data)))
+	# The frames' table (struct kframe, kakadu.h) goes after them: copied with
+	# them, so it takes none of the program's memory, which is full (its stack
+	# grows down into its data)
+	ktable = KAKADU_RAM + len(kak_data)
+	for name, f in kframes:
+		kak_data += [kframe_addr(name), len(f[0]), len(f)] + [v & 0xffff for v in kxy[name]]
+	if KAKADU_RAM + len(kak_data) > 0x8000:
+		tmx2bg.fail("the enemy frames and their table reach 0x%04x, past 0x7fff" % (KAKADU_RAM + len(kak_data)))
 
-# Each frame as the sprites will read it, from the two parts
-def kword(a):
-	if KAKADU_RAM <= a < ktable:
-		return kak_data[a - KAKADU_RAM]
-	return kakv_data[a - KAKADU_VRAM]
-for name, f in kframes:
-	a = kframe_addr(name)
-	for y, row in enumerate(f):
-		for x, p in enumerate(row):
-			if (kword(a + y * 64 + x // 3) >> (5 * (x % 3))) & 31 != p:
-				tmx2bg.fail("%s: packed wrong at %d, %d" % (name, x, y))
+	# Each frame as the sprites will read it, from the two parts
+	def kword(a):
+		if KAKADU_RAM <= a < ktable:
+			return kak_data[a - KAKADU_RAM]
+		return kakv_data[a - KAKADU_VRAM]
+	for name, f in kframes:
+		a = kframe_addr(name)
+		for y, row in enumerate(f):
+			for x, p in enumerate(row):
+				if (kword(a + y * 64 + x // 3) >> (5 * (x % 3))) & 31 != p:
+					tmx2bg.fail("%s: packed wrong at %d, %d" % (name, x, y))
+
+	return types.SimpleNamespace(path=sheet_path, ksh=ksh, kframes=kframes, kanims=kanims, kxy=kxy,
+				     spike_steps=spike_steps, enemies=enemies, ENEMY_NAMES=ENEMY_NAMES,
+				     ENEMY_RAM_WORDS=ENEMY_RAM_WORDS, K_ENEMY=K_ENEMY, eframes=eframes,
+				     esprites=esprites, kak_data=kak_data, kakv_data=kakv_data,
+				     kframe_addr=kframe_addr, ktable=ktable)
+
+# Each level's sprite sheet and enemies, and the headers they go in
+LEVEL_SPRITES = {
+	"level.h": dict(sheet="sprites/kakadu_sheet.xml", enemies="enemies", header="kakadu.h", enemies_header="enemies.h"),
+	"level2.h": dict(sheet="sprites/level2_sheet.xml", enemies="enemies2", header="kakadu2.h", enemies_header="enemies2.h"),
+}
+for lv in levels:
+	lv["sprites"] = level_sprites(LEVEL_SPRITES[lv["header"]]["sheet"], LEVEL_SPRITES[lv["header"]]["enemies"])
 
 #
 #	The title screen, from the sprite sheet sprites/title_sheet.xml (made
@@ -1115,12 +1142,15 @@ for pl in players:
 	player_offsets.append(len(bundle))
 	for v in pl[8]:
 		bundle += bytes((v & 0xff, v >> 8))
-kak_offset = len(bundle)
-for v in kak_data:
-	bundle += bytes((v & 0xff, v >> 8))
-kakv_offset = len(bundle)
-for v in kakv_data:
-	bundle += bytes((v & 0xff, v >> 8))
+# Each level's enemy and power up frames
+for lv in levels:
+	sp = lv["sprites"]
+	sp.kak_offset = len(bundle)
+	for v in sp.kak_data:
+		bundle += bytes((v & 0xff, v >> 8))
+	sp.kakv_offset = len(bundle)
+	for v in sp.kakv_data:
+		bundle += bytes((v & 0xff, v >> 8))
 # The enemies and power ups: the map's objects, in chunks of the map
 # SPAWN_CHUNK tiles square, row by row of chunks, and in each chunk by
 # column then row. For each chunk, the number of the first in it (and
@@ -1129,7 +1159,7 @@ for v in kakv_data:
 # (A_COIN = 1 ...), and its x, y the middle of its object's top left
 # tile (it drops to the floor); a spike's the same, but across the
 # middle of its object (two tiles wide); an enemy's is ENEMY_SPAWN + its number in
-# enemy_types (enemies.h), its object's type the enemy's name, and its x,
+# enemy_types (the level's enemies.h), its object's type the enemy's name, and its x,
 # y the middle of its object's bottom (its feet).
 POWER_UPS = ["coin", "heart", "star", "spike"]
 SPAWN_CHUNK = 16
@@ -1139,6 +1169,7 @@ WIN_H = 24			# rows of the map the program has in memory (kakadu.c)
 def level_spawns(lv):
 	"""where John starts, and the enemies and power ups, as above, into lv"""
 	path, w, h = lv["path"], lv["w"], lv["h"]
+	ENEMY_NAMES = lv["sprites"].ENEMY_NAMES
 	if h < WIN_H:
 		tmx2bg.fail("%s: the map must be at least %d tiles high, not %d" % (path, WIN_H, h))
 	chunks_w, chunks_h = (w + SPAWN_CHUNK - 1) // SPAWN_CHUNK, (h + SPAWN_CHUNK - 1) // SPAWN_CHUNK
@@ -1270,6 +1301,10 @@ for lv in levels:
 		f.write("#define LEVEL_H\t\t%d\n" % h)
 		f.write("#define TILESET0\t0x%04x\t/* word address of tiles 0-255 */\n" % TILESET0)
 		f.write("#define TILESET1\t0x%04x\t/* word address of tiles 256-511 */\n\n" % TILESET1)
+		f.write("/* Its enemy and power up frames, and its enemies (%s, %s) */\n"
+			% (LEVEL_SPRITES[lv["header"]]["sheet"], LEVEL_SPRITES[lv["header"]]["enemies"]))
+		f.write("#define SPRITES_HEADER\t\"%s\"\n#define ENEMIES_HEADER\t\"%s\"\n\n"
+			% (LEVEL_SPRITES[lv["header"]]["header"], LEVEL_SPRITES[lv["header"]]["enemies_header"]))
 		f.write("/* The two background maps, one byte per tile, row by row, 0xff where the\n")
 		f.write(" * other background has the tile: LEVEL_MAP_WORDS words each in flash at\n")
 		f.write(" * LEVEL_FLASH0 and LEVEL_FLASH1 (word addresses), for the program to\n")
@@ -1359,88 +1394,94 @@ with open("john.h", "w") as f:
 		f.write(c_array("%s_bright_palette" % lo, bright_of(rgb444_list(rgb))))
 		f.write("\n")
 
-with open("kakadu.h", "w") as f:
-	f.write("/* kakadu.h: generated from %s by gen-assets.py, do not edit */\n\n" % KAKADU_SHEET)
-	f.write("/* The frames, at 5 bpp in rows 64 words apart: copy KAKADU_WORDS words\n")
-	f.write(" * from flash at KAKADU_FLASH to KAKADU_RAM (word addresses), and those\n")
-	f.write(" * that don't fit there, KAKADU_VWORDS words from KAKADU_VFLASH to\n")
-	f.write(" * KAKADU_VRAM, in video memory after the tiles (after the level's tiles\n")
-	f.write(" * are copied there: TILES_WORDS1 stops at it) */\n")
-	f.write("#define KAKADU_FLASH\t0x%xUL\n" % flash_word(kak_offset))
-	f.write("#define KAKADU_RAM\t0x%04x\n" % KAKADU_RAM)
-	f.write("#define KAKADU_WORDS\t%d\n" % len(kak_data))
-	f.write("#define KAKADU_VFLASH\t0x%xUL\n" % flash_word(kakv_offset))
-	f.write("#define KAKADU_VRAM\t0x%04x\n" % KAKADU_VRAM)
-	f.write("#define KAKADU_VWORDS\t%d\t/* of %d */\n\n" % (len(kakv_data), KAKADU_VROWS * 64))
-	f.write("struct kframe {\n\tunsigned short addr;\t/* word address of the top left corner */\n")
-	f.write("\tshort w, h;\t\t/* pixels */\n")
-	f.write("\tshort x, y;\t\t/* the top left corner from the animation's anchor */\n};\n\n")
-	f.write("/* Frames: each animation's first (_R facing right, _L the same mirrored),\n")
-	f.write(" * how many, and the size of the box round them. The anchor is the middle\n")
-	f.write(" * of the box, but its top left corner for %s, and the middle of the\n"
-		" * top of each of BANNER's (STAGE, CLEARED). The enemies' frames\n"
-		% " and ".join(a[0] for a in KANIMS if a[5] == "corner"))
-	f.write(" * are from K_ENEMY on (enemies.h) */\n")
-	for name, first, n, bw, bh in kanims:
-		f.write("#define K_%s\t%d\n#define K_%s_FRAMES\t%d\n" % (name, first, name, n))
-		f.write("#define K_%s_W\t%d\n#define K_%s_H\t%d\n" % (name, bw, name, bh))
-	f.write("#define K_ENEMY\t%d\n" % K_ENEMY)
-	f.write("\n/* The spike's animation, as its sprite plays it: K_SPIKE_STEPS steps, each\n")
-	f.write(" * a frame (from K_SPIKE) and the frames it shows for; K_SPIKE_PERIOD frames\n")
-	f.write(" * round them all */\n")
-	f.write("#define K_SPIKE_STEPS\t%d\n#define K_SPIKE_PERIOD\t%d\n" % (len(spike_steps), sum(n for _, n in spike_steps)))
-	f.write("static const unsigned char spike_steps[K_SPIKE_STEPS][2] = {\n\t%s\n};\n\n"
-		% ", ".join("{ %d, %d }" % st for st in spike_steps))
-	f.write("#define K_FRAMES\t%d\n\n" % len(kframes))
-	f.write("/* The frames' table, K_FRAMES of them, comes in KAKADU_RAM with the frames\n")
-	f.write(" * (it is in none of the program's memory):\n")
-	for name, fr in kframes:
-		f.write(" *\t{ 0x%04x, %2d, %2d, %3d, %3d }\t%s\n"
-			% ((kframe_addr(name), len(fr[0]), len(fr)) + kxy[name] + (name,)))
-	f.write(" */\n")
-	f.write("#define KAKADU_TABLE\t0x%04x\t/* word address */\n" % ktable)
-	f.write("#define kframes\t((const struct kframe*)(KAKADU_TABLE * 2U))\n\n")
-	f.write("/* 0xRGB, 4 bits a channel; colour 0 is see-through */\n")
-	f.write(c_array("kakadu_palette", rgb444_list(ksh.palette)))
+# Each level's enemy and power up frames, and its enemies
+for lv in levels:
+	sp, names = lv["sprites"], LEVEL_SPRITES[lv["header"]]
+	with open(names["header"], "w") as f:
+		f.write("/* %s: generated from %s by gen-assets.py, do not edit */\n\n" % (names["header"], sp.path))
+		f.write("/* The frames, at 5 bpp in rows 64 words apart: copy KAKADU_WORDS words\n")
+		f.write(" * from flash at KAKADU_FLASH to KAKADU_RAM (word addresses), and those\n")
+		f.write(" * that don't fit there, KAKADU_VWORDS words from KAKADU_VFLASH to\n")
+		f.write(" * KAKADU_VRAM, in video memory after the tiles (after the level's tiles\n")
+		f.write(" * are copied there: TILES_WORDS1 stops at it) */\n")
+		f.write("#define KAKADU_FLASH\t0x%xUL\n" % flash_word(sp.kak_offset))
+		f.write("#define KAKADU_RAM\t0x%04x\n" % KAKADU_RAM)
+		f.write("#define KAKADU_WORDS\t%d\n" % len(sp.kak_data))
+		f.write("#define KAKADU_VFLASH\t0x%xUL\n" % flash_word(sp.kakv_offset))
+		f.write("#define KAKADU_VRAM\t0x%04x\n" % KAKADU_VRAM)
+		f.write("#define KAKADU_VWORDS\t%d\t/* of %d */\n\n" % (len(sp.kakv_data), KAKADU_VROWS * 64))
+		f.write("struct kframe {\n\tunsigned short addr;\t/* word address of the top left corner */\n")
+		f.write("\tshort w, h;\t\t/* pixels */\n")
+		f.write("\tshort x, y;\t\t/* the top left corner from the animation's anchor */\n};\n\n")
+		f.write("/* Frames: each animation's first (_R facing right, _L the same mirrored),\n")
+		f.write(" * how many, and the size of the box round them. The anchor is the middle\n")
+		f.write(" * of the box, but its top left corner for %s, and the middle of the\n"
+			" * top of each of BANNER's (STAGE, CLEARED). The enemies' frames\n"
+			% " and ".join(a[0] for a in KANIMS if a[5] == "corner"))
+		f.write(" * are from K_ENEMY on (%s) */\n" % names["enemies_header"])
+		for name, first, n, bw, bh in sp.kanims:
+			f.write("#define K_%s\t%d\n#define K_%s_FRAMES\t%d\n" % (name, first, name, n))
+			f.write("#define K_%s_W\t%d\n#define K_%s_H\t%d\n" % (name, bw, name, bh))
+		f.write("#define K_ENEMY\t%d\n" % sp.K_ENEMY)
+		f.write("\n/* The spike's animation, as its sprite plays it: K_SPIKE_STEPS steps, each\n")
+		f.write(" * a frame (from K_SPIKE) and the frames it shows for; K_SPIKE_PERIOD frames\n")
+		f.write(" * round them all */\n")
+		f.write("#define K_SPIKE_STEPS\t%d\n#define K_SPIKE_PERIOD\t%d\n" % (len(sp.spike_steps), sum(n for _, n in sp.spike_steps)))
+		f.write("static const unsigned char spike_steps[K_SPIKE_STEPS][2] = {\n\t%s\n};\n\n"
+			% ", ".join("{ %d, %d }" % st for st in sp.spike_steps))
+		f.write("#define K_FRAMES\t%d\n\n" % len(sp.kframes))
+		f.write("/* The frames' table, K_FRAMES of them, comes in KAKADU_RAM with the frames\n")
+		f.write(" * (it is in none of the program's memory):\n")
+		for name, fr in sp.kframes:
+			f.write(" *\t{ 0x%04x, %2d, %2d, %3d, %3d }\t%s\n"
+				% ((sp.kframe_addr(name), len(fr[0]), len(fr)) + sp.kxy[name] + (name,)))
+		f.write(" */\n")
+		f.write("#define KAKADU_TABLE\t0x%04x\t/* word address */\n" % sp.ktable)
+		f.write("#define kframes\t((const struct kframe*)(KAKADU_TABLE * 2U))\n\n")
+		f.write("/* 0xRGB, 4 bits a channel; colour 0 is see-through (32 of them, the\n")
+		f.write(" * last black if the sheet has fewer) */\n")
+		f.write(c_array("kakadu_palette", (rgb444_list(sp.ksh.palette) + [0] * 32)[:32]))
 
-with open("enemies.h", "w") as f:
-	text = enemyxml.c_header(enemies, "enemies.h")
-	text = text[:text.rindex("#endif")]
-	f.write(text.replace("don't edit */", "gen-assets.py put it here from the XMLs in enemies;\n * don't edit */", 1))
-	f.write("/* The enemies' sprites (gen-assets.py): for each, its 20 animations\n")
-	f.write(" * (ENEMYED_WALK ... + ENEMYED_LEFT): the first of its frames in kakadu.h,\n")
-	f.write(" * how many, and the frames it loops between (loop_end -1: it doesn't\n")
-	f.write(" * loop, it goes round). An animation the sprite has no frames of in\n")
-	f.write(" * %s is its walk. A frame is anchored at the middle of the\n" % KAKADU_SHEET)
-	f.write(" * bottom of the whole frame, w x h (the enemy's x and its feet) */\n")
-	f.write("struct eanim {\n\tshort first;\n\tsigned char n, loop_start, loop_end;\n};\n\n")
-	f.write("/* For each enemy frame, from K_ENEMY: its size, its gun (the spriter's\n")
-	f.write(" * 4 x 1 bar's left end, from the top left; 0, 0: none) and its ticks */\n")
-	f.write("struct eframe {\n\tunsigned char w, h, gun_x, gun_y, ticks;\n};\n\n")
-	f.write("struct enemy_type {\n\tconst struct enemyvm_prog* prog;\n\tconst struct eanim* anims;\n};\n\n")
-	f.write("#define ENEMY_SPAWN\t%d\t/* a spawn of this type and up is enemy_types[type - ENEMY_SPAWN] */\n" % ENEMY_SPAWN)
-	f.write("#define N_ENEMY_TYPES\t%d\n" % len(enemies))
-	f.write("#define ENEMY_RAM_WORDS\t%d\t/* the most RAM an enemy needs */\n" % ENEMY_RAM_WORDS)
-	f.write("#define ENEMY_SLOTS\t%d\t/* enemies and bullets at once */\n\n" % ENEMY_SLOTS)
-	f.write("static const struct eframe eframes[%d] = {\n" % len(eframes))
-	for fr in eframes:
-		f.write("\t{ %d, %d, %d, %d, %d },\n" % fr)
-	f.write("};\n\n")
-	snames = {}
-	for e in enemies:
-		if e.sprite_file in snames:
-			continue
-		n = re.sub(r"\W", "_", os.path.splitext(os.path.basename(e.sprite_file))[0].lower())
-		snames[e.sprite_file] = n
-		f.write("static const struct eanim eanims_%s[20] = {\n" % n)
-		for ai, (first, cnt, ls, le, _) in enumerate(esprites[e.sprite_file]):
-			f.write("\t{ %d, %d, %d, %d },\t/* %s */\n" % (first, cnt, ls, le, spritesheet.sf.ANIM_NAMES[ai]))
+	with open(names["enemies_header"], "w") as f:
+		text = enemyxml.c_header(sp.enemies, names["enemies_header"])
+		text = text[:text.rindex("#endif")]
+		f.write(text.replace("don't edit */", "gen-assets.py put it here from the XMLs in %s;\n * don't edit */" % names["enemies"], 1))
+		f.write("/* The enemies' sprites (gen-assets.py): for each, its 20 animations\n")
+		f.write(" * (ENEMYED_WALK ... + ENEMYED_LEFT): the first of its frames in %s,\n" % names["header"])
+		f.write(" * how many, and the frames it loops between (loop_end -1: it doesn't\n")
+		f.write(" * loop, it goes round). An animation the sprite has no frames of in\n")
+		f.write(" * %s is its walk. A frame is anchored at the middle of the\n" % sp.path)
+		f.write(" * bottom of the whole frame, w x h (the enemy's x and its feet) */\n")
+		f.write("struct eanim {\n\tshort first;\n\tsigned char n, loop_start, loop_end;\n};\n\n")
+		f.write("/* For each enemy frame, from K_ENEMY: its size, its gun (the spriter's\n")
+		f.write(" * 4 x 1 bar's left end, from the top left; 0, 0: none) and its ticks */\n")
+		f.write("struct eframe {\n\tunsigned char w, h, gun_x, gun_y, ticks;\n};\n\n")
+		f.write("struct enemy_type {\n\tconst struct enemyvm_prog* prog;\n\tconst struct eanim* anims;\n};\n\n")
+		f.write("#define ENEMY_SPAWN\t%d\t/* a spawn of this type and up is enemy_types[type - ENEMY_SPAWN] */\n" % ENEMY_SPAWN)
+		f.write("#define N_ENEMY_TYPES\t%d\n" % len(sp.enemies))
+		f.write("#define ENEMY_RAM_WORDS\t%d\t/* the most RAM an enemy needs */\n" % sp.ENEMY_RAM_WORDS)
+		f.write("#define ENEMY_SLOTS\t%d\t/* enemies and bullets at once */\n\n" % ENEMY_SLOTS)
+		f.write("static const struct eframe eframes[%d] = {\n" % max(len(sp.eframes), 1))
+		for fr in sp.eframes or [(0, 0, 0, 0, 0)]:	# (none: one, unused)
+			f.write("\t{ %d, %d, %d, %d, %d },\n" % fr)
 		f.write("};\n\n")
-	f.write("/* What fires a bullet finds it here by its prog */\n")
-	f.write("static const struct enemy_type enemy_types[N_ENEMY_TYPES] = {\n")
-	for e in enemies:
-		f.write("\t{ &enemy_%s, eanims_%s },\n" % (e.c_name, snames[e.sprite_file]))
-	f.write("};\n\n#endif\n")
+		snames = {}
+		for e in sp.enemies:
+			if e.sprite_file in snames:
+				continue
+			n = re.sub(r"\W", "_", os.path.splitext(os.path.basename(e.sprite_file))[0].lower())
+			snames[e.sprite_file] = n
+			f.write("static const struct eanim eanims_%s[20] = {\n" % n)
+			for ai, (first, cnt, ls, le, _) in enumerate(sp.esprites[e.sprite_file]):
+				f.write("\t{ %d, %d, %d, %d },\t/* %s */\n" % (first, cnt, ls, le, spritesheet.sf.ANIM_NAMES[ai]))
+			f.write("};\n\n")
+		f.write("/* What fires a bullet finds it here by its prog */\n")
+		f.write("static const struct enemy_type enemy_types[%s] = {\n" % ("N_ENEMY_TYPES" if sp.enemies else "1"))
+		for e in sp.enemies:
+			f.write("\t{ &enemy_%s, eanims_%s },\n" % (e.c_name, snames[e.sprite_file]))
+		if not sp.enemies:
+			f.write("\t{ 0, 0 },\t/* none: one, unused */\n")
+		f.write("};\n\n#endif\n")
 
 with open("title.h", "w") as f:
 	f.write("/* title.h: generated from sprites/title_sheet.xml by gen-assets.py, do not edit */\n\n")

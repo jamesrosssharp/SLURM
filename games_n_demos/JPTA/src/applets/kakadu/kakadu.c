@@ -47,7 +47,7 @@
 #include <game_io.h>
 #include "applet.h"
 #include "jpta.h"
-#include "kakadu.h"
+#include SPRITES_HEADER
 #include "music.h"
 
 #define BG_LEFT		24	/* screen (0, 0) in background raster coordinates */
