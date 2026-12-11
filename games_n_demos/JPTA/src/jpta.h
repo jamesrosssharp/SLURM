@@ -110,9 +110,13 @@ void picture_colours(const unsigned short* pal0, const unsigned short* pal1, sho
 /* The resident program's (loader.c): the score at the end of the last game,
  * and what he beat and got in the last stage, for the tally screen */
 extern unsigned short last_score;
-#define TALLY_WOMBATS	0
-#define TALLY_COCKATOOS	1
-#define TALLY_COINS	2
+#define TALLY_LINE1	0	/* the tally screen's first line: its level's first enemy */
+#define TALLY_LINE2	1	/* and second */
+#define TALLY_WOMBATS	TALLY_LINE1	/* Kakadu's */
+#define TALLY_COCKATOOS	TALLY_LINE2
+#define TALLY_SHOPPERS	TALLY_LINE1	/* Middle Australia's */
+#define TALLY_DRUNKS	TALLY_LINE2
+#define TALLY_COINS	2		/* GST revenue */
 #define TALLY_N		3
 extern unsigned short tally[TALLY_N];
 

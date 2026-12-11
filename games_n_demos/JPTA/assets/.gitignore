@@ -11,6 +11,7 @@ crawl.h
 ranger.h
 gameover.h
 tally.h
+tally2.h
 enemies.h
 level2.h
 suburb.h

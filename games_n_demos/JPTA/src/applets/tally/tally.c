@@ -2,11 +2,13 @@
  * The tally screen (an applet, applet.h), after the stage is cleared:
  * "STAGE 1 COMPLETE: TALLY", then the wombats and cockatoos John beat and
  * the coins he got (GST revenue), which the level counted in tally[]
- * (loader.c), and the stage's score (last_score). Each number counts up to
+ * (loader.c), and the stage's score (last_score). Middle Australia's
+ * (applet tally2) is the same, built with TALLY_HEADER "tally2.h": "STAGE 2",
+ * and the shoppers and drunks. Each number counts up to
  * its own in turn, with a bang (SFX_EXPLOSION) at each step; A or B shows
  * them all at once. The level's music plays on.
  *
- * The picture is tally.png (paint-tally.py) with the words over it, as the
+ * The picture is tally.png (paint-tally.py; tally2.png, paint-tally2.py) with the words over it, as the
  * two background layers (gen-assets.py, tally.h; screen.c shows it). The
  * numbers are tiles of layer 1's map, so the map is copied here and the
  * digits' tiles put in it.
@@ -19,7 +21,11 @@
 #include <game_io.h>
 #include "applet.h"
 #include "jpta.h"
+#ifdef TALLY_HEADER
+#include TALLY_HEADER		/* another level's: the same names */
+#else
 #include "tally.h"
+#endif
 #include "music.h"
 
 #define FADE		32	/* frames to fade in, and out */
@@ -34,8 +40,8 @@ static unsigned char map1[sizeof(tally_map1)] __attribute__((aligned(2)));
 
 /* Each number's first tile (column, row) and digits, in the order they count */
 static const unsigned char where[N_NUMBERS][3] = {
-	{ TALLY_WOMBATS_X, TALLY_WOMBATS_Y, TALLY_WOMBATS_DIGITS },
-	{ TALLY_COCKATOOS_X, TALLY_COCKATOOS_Y, TALLY_COCKATOOS_DIGITS },
+	{ TALLY_LINE1_X, TALLY_LINE1_Y, TALLY_LINE1_DIGITS },
+	{ TALLY_LINE2_X, TALLY_LINE2_Y, TALLY_LINE2_DIGITS },
 	{ TALLY_GST_X, TALLY_GST_Y, TALLY_GST_DIGITS },
 	{ TALLY_SCORE_X, TALLY_SCORE_Y, TALLY_SCORE_DIGITS },
 };
@@ -88,8 +94,8 @@ short applet_main(short arg)
 
 	(void)arg;
 	prev_keys = __in(0x1001);
-	target[0] = tally[TALLY_WOMBATS];
-	target[1] = tally[TALLY_COCKATOOS];
+	target[0] = tally[TALLY_LINE1];
+	target[1] = tally[TALLY_LINE2];
 	target[2] = tally[TALLY_COINS];
 	target[3] = last_score;
 

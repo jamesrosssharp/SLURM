@@ -61,11 +61,12 @@ static __attribute__((noinline)) short run(short n, short arg)
 	return (*(const applet_main_t*)APPLET_BASE)(arg);
 }
 
-/* The levels in order: each one's intro screen, then the level */
+/* The levels in order: each one's intro screen, the level, and its tally
+ * screen */
 #define N_LEVELS	2
-static const unsigned char levels[N_LEVELS][2] = {
-	{ APPLET_RANGER, APPLET_KAKADU },
-	{ APPLET_SUBURB, APPLET_MIDDLE },
+static const unsigned char levels[N_LEVELS][3] = {
+	{ APPLET_RANGER, APPLET_KAKADU, APPLET_TALLY },
+	{ APPLET_SUBURB, APPLET_MIDDLE, APPLET_TALLY2 },
 };
 
 int main(void)
@@ -99,7 +100,7 @@ int main(void)
 				run(APPLET_GAMEOVER, 0);
 				break;
 			}
-			run(APPLET_TALLY, 0);
+			run(levels[i][2], 0);
 		}
 	}
 	return 0;

@@ -140,6 +140,10 @@ struct box {
 	short l, t, r, b;
 };
 
+/* The middle of a and b, pixels: not (a + b) / 2, which overflows a short
+ * past x 16383 (Middle Australia is 32768 pixels across) */
+#define MID(a, b)	((a) + (((b) - (a)) >> 1))
+
 static const struct box boxes[] = {
 	[A_COIN]   = { -7, -7, 7, 7 },
 	[A_HEART]  = { -7, -7, 7, 7 },
@@ -793,9 +797,9 @@ static void enemy_step(struct enemy* e)
 			/* beaten */
 			struct box sh;
 			enemy_shape(e, &sh);
-			puff(FX(sh.l + sh.r) / 2, FX(sh.t + sh.b) / 2);
+			puff(FX(MID(sh.l, sh.r)), FX(MID(sh.t, sh.b)));
 #ifdef ENEMY_COINS
-			throw_coins(enemy_coins[e->type - enemy_types], (sh.l + sh.r) / 2, (sh.t + sh.b) / 2);
+			throw_coins(enemy_coins[e->type - enemy_types], MID(sh.l, sh.r), MID(sh.t, sh.b));
 #endif
 			sfx_play(SFX_ZHUT);
 			score += star ? 200 : 100;
@@ -808,6 +812,14 @@ static void enemy_step(struct enemy* e)
 #ifdef ENEMY_COCKATOO_RAM_WORDS
 			if (e->type->prog == &enemy_cockatoo)
 				tally[TALLY_COCKATOOS]++;
+#endif
+#ifdef ENEMY_SHOPPER_RAM_WORDS
+			if (e->type->prog == &enemy_shopper)
+				tally[TALLY_SHOPPERS]++;
+#endif
+#ifdef ENEMY_DRUNK_RAM_WORDS
+			if (e->type->prog == &enemy_drunk)
+				tally[TALLY_DRUNKS]++;
 #endif
 		}
 		take(e->spawn);
@@ -922,7 +934,7 @@ short actors_update(short cam_x, short cam_y)
 		if (!e->type)
 			continue;
 		enemy_shape(e, &b);
-		if (awake((b.l + b.r) >> 1, (b.t + b.b) >> 1, cam_x, cam_y))
+		if (awake(MID(b.l, b.r), MID(b.t, b.b), cam_x, cam_y))
 			enemy_step(e);
 	}
 

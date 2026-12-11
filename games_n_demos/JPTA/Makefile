@@ -25,10 +25,10 @@ LEVEL    ?= level1_3.tmx
 BUILD_DIR = build
 TARGET    = $(BUILD_DIR)/$(NAME).bin
 BUNDLE    = assets/bundle.bin
-ASSET_H   = assets/level.h assets/john.h assets/kakadu.h assets/enemies.h assets/title.h assets/song.h assets/crawl.h assets/ranger.h assets/gameover.h assets/tally.h assets/level2.h assets/suburb.h assets/kakadu2.h assets/enemies2.h
+ASSET_H   = assets/level.h assets/john.h assets/kakadu.h assets/enemies.h assets/title.h assets/song.h assets/crawl.h assets/ranger.h assets/gameover.h assets/tally.h assets/level2.h assets/suburb.h assets/kakadu2.h assets/enemies2.h assets/tally2.h
 
 # In the order of their slots: APPLET_CRAWL, ... in src/applet.h
-APPLETS = crawl title kakadu ranger gameover tally middle suburb
+APPLETS = crawl title kakadu ranger gameover tally middle suburb tally2
 
 # Must match src/applet.h
 BUNDLE_OFFSET = 65024
@@ -122,6 +122,14 @@ $(BUILD_DIR)/applets/middle/%.o: src/applets/kakadu/%.c $(HEADERS) $(ASSET_H)
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -Os -DLEVEL_HEADER='"level2.h"' -Wno-tautological-constant-out-of-range-compare -c -o $@ $<
 
+# Middle Australia's tally screen: the tally's sources with its picture's
+# header (assets/tally2.h, with tally.h's names)
+SOURCES_tally2 = tally
+
+$(BUILD_DIR)/applets/tally2/%.o: src/applets/tally/%.c $(HEADERS) $(ASSET_H)
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DTALLY_HEADER='"tally2.h"' -c -o $@ $<
+
 # An applet's objects: its sources' folder's (its own, or SOURCES_<applet>),
 # and any others it has
 applet_src = $(or $(SOURCES_$(1)),$(1))
@@ -163,7 +171,7 @@ $(TARGET): $(RES_BIN) $(BUNDLE) $(APPLET_BINS) $(APPLET_FLASH_H)
 	@grep "ram offset" $(BUILD_DIR)/link.log
 	@for a in $(APPLETS); do echo "$$a: $$(grep 'applet offset' $(BUILD_DIR)/applets/$$a.log)"; done
 
-ASSETS_SRC = assets/$(LEVEL) assets/tiles1.tsx assets/tiles1.png assets/sprites/john_right_walk_still_sheet.xml assets/sprites/john_right_jump_duck_turn_sheet.xml assets/sprites/john.xml assets/sprites/kakadu_sheet.xml assets/sprites/wombat.xml assets/sprites/poo.xml assets/sprites/cockatoo.xml assets/sprites/coin.xml assets/sprites/numbers.xml assets/sprites/health-up.xml assets/sprites/star.xml assets/sprites/bullet2.xml assets/sprites/spike1.xml assets/sprites/title_sheet.xml assets/sprites/chain.xml assets/sprites/JohnBoxer.xml assets/sprites/PeteBoxer.xml assets/sprites/title.spr assets/sprites/FRUIT.PCX $(wildcard assets/enemies/*.xml) assets/INTRO.IT assets/JPTE_1.IT assets/Font.png assets/ranger.png assets/gameover.png assets/tally.png assets/level2.tmx assets/tiles2.tsx assets/tiles2.png assets/suburb.png assets/ozzy_squeeze.it assets/sprites/level2_sheet.xml assets/sprites/shopper.xml assets/sprites/drunk.spr assets/sprites/can.xml $(wildcard assets/enemies2/*.xml)
+ASSETS_SRC = assets/$(LEVEL) assets/tiles1.tsx assets/tiles1.png assets/sprites/john_right_walk_still_sheet.xml assets/sprites/john_right_jump_duck_turn_sheet.xml assets/sprites/john.xml assets/sprites/kakadu_sheet.xml assets/sprites/wombat.xml assets/sprites/poo.xml assets/sprites/cockatoo.xml assets/sprites/coin.xml assets/sprites/numbers.xml assets/sprites/health-up.xml assets/sprites/star.xml assets/sprites/bullet2.xml assets/sprites/spike1.xml assets/sprites/title_sheet.xml assets/sprites/chain.xml assets/sprites/JohnBoxer.xml assets/sprites/PeteBoxer.xml assets/sprites/title.spr assets/sprites/FRUIT.PCX $(wildcard assets/enemies/*.xml) assets/INTRO.IT assets/JPTE_1.IT assets/Font.png assets/ranger.png assets/gameover.png assets/tally.png assets/tally2.png assets/level2.tmx assets/tiles2.tsx assets/tiles2.png assets/suburb.png assets/ozzy_squeeze.it assets/sprites/level2_sheet.xml assets/sprites/shopper.xml assets/sprites/drunk.spr assets/sprites/can.xml $(wildcard assets/enemies2/*.xml)
 
 $(BUNDLE) $(ASSET_H): $(ASSETS_SRC) assets/gen-assets.py assets/sfx.py assets/tmx2bg.py assets/tileclass.py assets/it2stream.py ../../tools/spriter/sheet.py ../../tools/spriter/sprfile.py ../../tools/enemyed/enemyxml.py
 	cd assets; LEVEL=$(LEVEL) python3 gen-assets.py

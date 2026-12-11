@@ -59,6 +59,8 @@
 #	              the same
 #	  gameover.h  the game over screen (gameover.png), the same
 #	  tally.h     the tally screen after a stage (tally.png), the same
+#	  tally2.h    Middle Australia's tally screen (tally2.png), the same,
+#	              with tally.h's C names
 #
 #	The bottom 64 rows of the second tile set (tiles 448-511) are left free
 #	for John: the program copies the frame on show there by DMA. The
@@ -1043,8 +1045,8 @@ crawl_data = crawl_zt + crawl_tab + nib_table + crawl_index
 #	Pictures for the whole screen: the Kakadu level's intro screen
 #	(src/applets/ranger: ranger.png, painted by paint-ranger.py), the
 #	game over screen (src/applets/gameover: gameover.png, by
-#	paint-gameover.py) and the tally screen after a stage (src/applets/tally:
-#	tally.png, by paint-tally.py), each with words written over it, drawn as the two
+#	paint-gameover.py) and the tally screens after a stage (src/applets/tally:
+#	tally.png, by paint-tally.py, and tally2.png, by paint-tally2.py), each with words written over it, drawn as the two
 #	background layers. A layer has 16 colours (0 see-through) and 256
 #	tiles, so each tile of the picture goes on the layer whose colours
 #	suit it best (the top on one, the bottom on the other, mostly), each
@@ -1095,7 +1097,21 @@ SCREENS = [
 		    ("TOTAL SCORE:", 192, 2, YELLOW, 16)],
 	     keep=[[(0, 0, 0), YELLOW, (255, 255, 255)],
 		   [(0, 0, 0), YELLOW, (255, 255, 255)]],
-	     numbers=[("WOMBATS", 16, 6, 3), ("COCKATOOS", 16, 8, 3),
+	     numbers=[("LINE1", 16, 6, 3), ("LINE2", 16, 8, 3),
+		      ("GST", 16, 10, 3), ("SCORE", 14, 12, 5)]),
+	# Middle Australia's (level 2's) tally screen (tally2.png, by
+	# paint-tally2.py): its header, tally2.h, has the same C names as
+	# tally.h ("cname"), so src/applets/tally builds for either
+	dict(name="tally2", cname="tally", png="tally2.png", rows0=5,
+	     words=[("STAGE 2 COMPLETE:", 12, 2, (255, 255, 255)),
+		    ("TALLY", 34, 4, YELLOW),
+		    ("SHOPPERS:", 96, 2, (255, 255, 255), 16),
+		    ("DRUNKS:", 128, 2, (255, 255, 255), 16),
+		    ("GST REVENUE:", 160, 2, (255, 255, 255), 16),
+		    ("TOTAL SCORE:", 192, 2, YELLOW, 16)],
+	     keep=[[(0, 0, 0), YELLOW, (255, 255, 255)],
+		   [(0, 0, 0), YELLOW, (255, 255, 255)]],
+	     numbers=[("LINE1", 16, 6, 3), ("LINE2", 16, 8, 3),
 		      ("GST", 16, 10, 3), ("SCORE", 14, 12, 5)]),
 ]
 
@@ -1675,10 +1691,11 @@ if CRAWL_DATA < KAKADU_RAM:
 	tmx2bg.fail("the crawl's tables and text reach 0x%04x, below KAKADU_RAM" % CRAWL_DATA)
 
 for sc in SCREENS:
-	NAME, name = sc["name"].upper(), sc["name"]
-	with open(name + ".h", "w") as f:
-		f.write("/* %s.h: a picture for the whole screen, generated from %s by\n" % (name, sc["png"]))
-		f.write(" * gen-assets.py, do not edit */\n\n#ifndef %s_H\n#define %s_H\n\n" % (NAME, NAME))
+	name = sc.get("cname", sc["name"])	# the C names' prefix
+	NAME = name.upper()
+	with open(sc["name"] + ".h", "w") as f:
+		f.write("/* %s.h: a picture for the whole screen, generated from %s by\n" % (sc["name"], sc["png"]))
+		f.write(" * gen-assets.py, do not edit */\n\n#ifndef %s_H\n#define %s_H\n\n" % ((sc["name"].upper(),) * 2))
 		f.write("/* Layer l's tiles: copy %s_TILESl_WORDS words from %s_TILESl_FLASH\n" % (NAME, NAME))
 		f.write(" * to its tile set (TILESET0, TILESET1) */\n")
 		for l in (0, 1):
