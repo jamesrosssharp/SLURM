@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<map version="1.10" tiledversion="1.11.0" orientation="orthogonal" renderorder="right-down" width="2048" height="64" tilewidth="16" tileheight="16" infinite="0" nextlayerid="3" nextobjectid="69">
+<map version="1.10" tiledversion="1.11.0" orientation="orthogonal" renderorder="right-down" width="2048" height="64" tilewidth="16" tileheight="16" infinite="0" nextlayerid="3" nextobjectid="72">
  <properties>
   <property name="clear_x" type="int" value="2036"/>
   <property name="underground_y" type="int" value="42"/>
@@ -139,5 +139,8 @@
   <object id="66" type="coin" x="6013" y="569" width="17" height="17"/>
   <object id="67" type="coin" x="6796" y="634" width="17" height="17"/>
   <object id="68" type="coin" x="6363" y="585" width="17" height="17"/>
+  <object id="69" type="coin" x="2250.34" y="527.334" width="16" height="12"/>
+  <object id="70" type="coin" x="2291.66" y="526.667" width="16" height="12"/>
+  <object id="71" type="coin" x="2329.66" y="526" width="16" height="12"/>
  </objectgroup>
 </map>
