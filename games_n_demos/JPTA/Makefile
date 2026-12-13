@@ -183,8 +183,8 @@ $(BUNDLE) $(ASSET_H): $(ASSETS_SRC) assets/gen-assets.py assets/sfx.py assets/tm
 	cd assets; LEVEL=$(LEVEL) python3 gen-assets.py
 
 # Middle Australia's music: OZZY.IT in 8 channels
-assets/ozzy_squeeze.it: assets/OZZY.IT assets/squeeze-it.py assets/it2stream.py
-	cd assets; python3 squeeze-it.py OZZY.IT ozzy_squeeze.it 8
+#assets/ozzy_squeeze.it: assets/OZZY.IT assets/squeeze-it.py assets/it2stream.py
+#	cd assets; python3 squeeze-it.py OZZY.IT ozzy_squeeze.it 8
 
 clean:
 	rm -rf $(BUILD_DIR)
