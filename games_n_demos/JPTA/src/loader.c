@@ -2,8 +2,10 @@
  * loader.c: the resident program's main (applet.h). It sets the screen
  * up, then loads and runs the applets in turn: the opening crawl, then the
  * title screen, then the Kakadu level's intro screen and the level as the
- * player chose; when he is out of hearts, the game over screen, and back
- * to the title screen (by the tally screen, if he clears the stage).
+ * player chose; when he is out of hearts, the game over screen and
+ * "Please explain?" (the explain applet), and back to the title screen;
+ * after each stage he clears, its tally screen, and after the last, the
+ * won applet's karaoke.
  *
  * Loading reads flash with flash_copy() (music.c), which shares it with
  * the music player, so the music carries on through it: the crawl starts
@@ -62,10 +64,12 @@ static __attribute__((noinline)) short run(short n, short arg)
 }
 
 /* The levels in order: each one's intro screen, the level, and its tally
- * screen */
+ * screen.
+ * TEMPORARY, for working on Middle Australia: Kakadu is left out (put
+ * its line back, and N_LEVELS to 2) */
 #define N_LEVELS	2
 static const unsigned char levels[N_LEVELS][3] = {
-	{ APPLET_RANGER, APPLET_KAKADU, APPLET_TALLY },
+	{ APPLET_RANGER, APPLET_KAKADU, APPLET_TALLY }, 
 	{ APPLET_SUBURB, APPLET_MIDDLE, APPLET_TALLY2 },
 };
 
@@ -84,6 +88,14 @@ int main(void)
 	__out(0x7000, 0x2 | 0x8);
 	global_interrupt_enable();
 
+#ifdef JPTA_DEMO
+	/* make DEMO=1: only the screens after the game */
+	for (;;)
+	{
+		run(APPLET_EXPLAIN, 0);
+		run(APPLET_WON, 0);
+	}
+#endif
 	run(APPLET_CRAWL, 0);
 	for (;;)
 	{
@@ -98,9 +110,12 @@ int main(void)
 			if (!(run(levels[i][1], player) & APPLET_CLEARED))
 			{
 				run(APPLET_GAMEOVER, 0);
+				run(APPLET_EXPLAIN, 0);
 				break;
 			}
 			run(levels[i][2], 0);
+			if (i == N_LEVELS - 1)
+				run(APPLET_WON, 0);
 		}
 	}
 	return 0;

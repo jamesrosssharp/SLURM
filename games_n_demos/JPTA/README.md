@@ -98,6 +98,16 @@ shopper 3 (`coins` in `LEVEL_SPRITES`, `gen-assets.py`): they bounce, and
 lie where they land until John picks them up. Touching one costs him a
 heart.
 
+After the game over screen comes "Please explain?" (`src/applets/explain`,
+`assets/PleaseExplain.png`), and after the last stage's tally, John and
+Pete's karaoke (`src/applets/won`, `assets/Won1.png`): "I was made for tax
+reform baby, ...", a line at a time, the words turning yellow under a
+bouncing ball. Both pictures are in 30 colours, BloodLust's way: the 15
+colours used most on one background layer, the next 15 on the other
+(`PICTURES30` in `gen-assets.py`, with the lyrics and their beats).
+`make DEMO=1 BUILD_DIR=build-demo` builds an image that shows only these two
+screens, over and over.
+
 `make` builds them all into `build/jpta.bin`, with the applets in flash after
 the asset bundle. Run it in the emulator (from the `slurmemu-ng` directory):
 

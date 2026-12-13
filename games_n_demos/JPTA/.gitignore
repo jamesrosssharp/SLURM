@@ -1,2 +1,3 @@
 build/*
 !build/jpta.bin
+build-demo/

@@ -61,6 +61,10 @@
 #	  tally.h     the tally screen after a stage (tally.png), the same
 #	  tally2.h    Middle Australia's tally screen (tally2.png), the same,
 #	              with tally.h's C names
+#	  explain.h   after the game over screen: PleaseExplain.png in 30
+#	              colours, the same, but each colour on one layer
+#	  won.h       after the last stage: Won1.png in 30 colours, the same,
+#	              and the karaoke's lines and the times of their syllables
 #
 #	The bottom 64 rows of the second tile set (tiles 448-511) are left free
 #	for John: the program copies the frame on show there by DMA. The
@@ -1207,6 +1211,133 @@ for sc in SCREENS:
 	sc["tiles"], sc["maps"], sc["pals"], sc["digit0"] = screen_tiles(sc)
 
 #
+#	Pictures of 30 colours (src/applets/explain, src/applets/won), drawn as
+#	BloodLust's intro draws its own: the picture is cut to 30 colours and
+#	black (median cut, not dithered, in the hardware's 4 bits a channel),
+#	the 15 used most go on layer 0 and the other 15 on layer 1, each pixel
+#	on the layer of its colour, and see-through (colour 0) on the other; a
+#	black pixel is see-through on both, and the black behind shows. So
+#	both layers have tiles in most places, and a tile empty on a layer is
+#	0xff in its map. The picture (320x200) is at row 'y' of the screen.
+#
+#	The won screen sings: its 'lyrics' (sung a line at a time, at the
+#	bottom) are syllables and their lengths in beats, BEAT_FRAMES frames a
+#	beat. Each line is drawn in the font as a 4 bpp sprite picture 256
+#	pixels across: colour 1 its letters, 2 their shadow; after the lines,
+#	the bouncing ball (BALL), 8x8, colours 3-5. They go in flash, for the
+#	program to copy to KAKADU_RAM.
+#
+
+BEAT_FRAMES = 22		# about 163 beats a minute
+LYRIC_ROWS = 9			# a line: 8 rows of letters, a row of shadow
+BALL = ["..3333..",
+	".344443.",
+	"34544443",
+	"34444443",
+	"34444443",
+	"34444443",
+	".344443.",
+	"..3333.."]
+
+# Each line's syllables (text, beats): a syllable's text runs on to the
+# next's, a space or not between them as written
+WON_LYRICS = [
+	[("I ", 1), ("WAS ", 1), ("MADE ", 2), ("FOR ", 1), ("TAX ", 1), ("RE", 1), ("FORM ", 2),
+	 ("BA", 1), ("BY,", 3)],
+	[("YOU ", 1), ("WERE ", 1), ("MADE ", 2), ("FOR ", 2), ("G", 1), ("S", 1), ("T,", 4)],
+	[("I ", 1), ("CAN'T ", 1), ("GET ", 1), ("E", 1), ("NOUGH ", 1), ("OF ", 1), ("YOU ", 1),
+	 ("BA", 1), ("BY,", 3)],
+	[("CAN ", 1), ("YOU ", 1), ("GET ", 1), ("E", 1), ("NOUGH ", 1), ("OF ", 2), ("ME!", 5)],
+]
+
+PICTURES30 = [
+	dict(name="explain", png="PleaseExplain.png", y=16),
+	dict(name="won", png="Won1.png", y=0, lyrics=WON_LYRICS),
+]
+
+def picture30(pc):
+	"""each layer's tiles and map, and colours, as screen_tiles() gives them"""
+	img = Image.open(pc["png"]).convert("RGB")
+	if img.size != (320, 200):
+		tmx2bg.fail("%s is %dx%d, not 320x200" % ((pc["png"],) + img.size))
+	pic = np.zeros((240, 320, 3), dtype=np.int32)
+	pic[pc["y"]:pc["y"] + 200] = (np.asarray(img, dtype=np.int32) * 15 + 127) // 255
+	black = (pic == 0).all(axis=2)
+	inked = pic[~black]
+	q = Image.fromarray((inked * 17).astype("uint8").reshape(1, -1, 3)).quantize(
+		30, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+	pal = q.getpalette()
+	cols = sorted({tuple((v * 15 + 127) // 255 for v in pal[i:i + 3]) for i in range(0, 90, 3)} - {(0, 0, 0)})
+	cols = np.array(cols)
+	near = ((pic[:, :, None, :] - cols[None, None, :, :]) ** 2).sum(axis=3).argmin(axis=2)
+	near[black] = -1
+	count = [(near == i).sum() for i in range(len(cols))]
+	order = [i for i in sorted(range(len(cols)), key=lambda i: -count[i]) if count[i]]
+	layer_of, number = {}, {}
+	for k, i in enumerate(order):
+		layer_of[i], number[i] = k // 15, k % 15 + 1
+	tiles, maps, pals = [[], []], [[0xff] * (32 * 16) for _ in (0, 1)], []
+	for l in (0, 1):
+		lut = np.zeros(len(cols) + 1, dtype=np.int32)	# near + 1: black is 0
+		for i in order:
+			if layer_of[i] == l:
+				lut[i + 1] = number[i]
+		px = lut[near + 1]
+		seen = {}
+		for cy in range(15):
+			for cx in range(20):
+				t = tuple(px[cy * 16:cy * 16 + 16, cx * 16:cx * 16 + 16].reshape(-1))
+				if not any(t):
+					continue
+				if t not in seen:
+					seen[t] = len(tiles[l])
+					tiles[l].append(t)
+				maps[l][cy * 32 + cx] = seen[t]
+		if len(tiles[l]) > 255:
+			tmx2bg.fail("%s: %d different tiles on layer %d, more than 255" % (pc["png"], len(tiles[l]), l))
+		mine = [tuple(cols[i]) for i in order if layer_of[i] == l]
+		pals.append([0] + [r << 8 | g << 4 | b for r, g, b in mine] + [0] * (15 - len(mine)))
+		print("%s: layer %d, %d colours, %d tiles" % (pc["png"], l, len(mine), len(tiles[l])))
+	return tiles, maps, pals
+
+def lyric_sprites(lyrics):
+	"""The lines as sprite pictures (64 words a row), then the ball; and each
+	line's width, and its syllables' (pixel start, pixel end, frames)"""
+	rows, lines = [], []
+	for line in lyrics:
+		text = "".join(t for t, _ in line)
+		if len(text.rstrip()) * 8 > 256:
+			tmx2bg.fail("the lyric %r is wider than 256 pixels" % text)
+		px = [[0] * 256 for _ in range(LYRIC_ROWS)]
+		for i, ch in enumerate(text):
+			g = glyph(ch)
+			for y in range(8):
+				for x in range(8):
+					if g[y][x]:
+						px[y][i * 8 + x] = 1
+						if y + 1 < LYRIC_ROWS and x + 1 + i * 8 < 256 and not px[y + 1][i * 8 + x + 1]:
+							px[y + 1][i * 8 + x + 1] = 2
+		rows += px
+		sy, at = [], 0
+		for t, beats in line:
+			w = len(t.rstrip()) * 8
+			sy.append((at, at + w, beats * BEAT_FRAMES))
+			at += len(t) * 8
+		lines.append((len(text.rstrip()) * 8, sy))
+	for r in BALL:
+		rows.append([int(c) if c != "." else 0 for c in r] + [0] * (256 - len(r)))
+	words = []
+	for r in rows:
+		for x in range(0, 256, 4):
+			words.append(r[x] | r[x + 1] << 4 | r[x + 2] << 8 | r[x + 3] << 12)
+	return words, lines
+
+for pc in PICTURES30:
+	pc["tiles"], pc["maps"], pc["pals"] = picture30(pc)
+	if "lyrics" in pc:
+		pc["lyric_words"], pc["lines"] = lyric_sprites(pc["lyrics"])
+
+#
 #	Bundle and headers
 #
 
@@ -1312,6 +1443,15 @@ for sc in SCREENS:
 	for t in sc["tiles"]:
 		sc["offsets"].append((len(bundle), screen_pack(t)))
 		bundle += sc["offsets"][-1][1]
+for pc in PICTURES30:
+	pc["offsets"] = []
+	for t in pc["tiles"]:
+		pc["offsets"].append((len(bundle), screen_pack(t)))
+		bundle += pc["offsets"][-1][1]
+	if "lyrics" in pc:
+		pc["lyric_offset"] = len(bundle)
+		for v in pc["lyric_words"]:
+			bundle += bytes((v & 0xff, v >> 8))
 crawl_offsets = []
 for block in (crawl_data, intro_data, fb_init, crawl_text):
 	crawl_offsets.append(len(bundle))
@@ -1719,6 +1859,54 @@ for sc in SCREENS:
 		for l in (0, 1):
 			f.write(c_array("%s_map%d" % (name, l), sc["maps"][l], 32, "unsigned char")
 				.replace("] = {", "] __attribute__((aligned(2))) = {"))
+		f.write("\n#endif\n")
+
+for pc in PICTURES30:
+	name, NAME = pc["name"], pc["name"].upper()
+	with open(name + ".h", "w") as f:
+		f.write("/* %s.h: a picture of 30 colours for the whole screen, generated from\n" % name)
+		f.write(" * %s by gen-assets.py, do not edit */\n\n#ifndef %s_H\n#define %s_H\n\n" % (pc["png"], NAME, NAME))
+		f.write("/* Layer l's tiles: copy %s_TILESl_WORDS words from %s_TILESl_FLASH\n" % (NAME, NAME))
+		f.write(" * to its tile set (TILESET0, TILESET1) */\n")
+		for l in (0, 1):
+			off, data = pc["offsets"][l]
+			f.write("#define %s_TILES%d_FLASH\t0x%xUL\n#define %s_TILES%d_WORDS\t%d\n"
+				% (NAME, l, flash_word(off), NAME, l, len(data) // 2))
+		f.write("\n/* The colours of each layer: 0xRGB, 0 see-through */\n")
+		for l in (0, 1):
+			f.write(c_array("%s_palette%d" % (name, l), pc["pals"][l]))
+		f.write("\n/* The maps: 32 tiles a row (20 on the screen), 16 rows; 0xff: none.\n")
+		f.write(" * On a word: the layers take word addresses */\n")
+		for l in (0, 1):
+			f.write(c_array("%s_map%d" % (name, l), pc["maps"][l], 32, "unsigned char")
+				.replace("] = {", "] __attribute__((aligned(2))) = {"))
+		f.write("\n/* The picture's rows on the screen */\n#define %s_TOP\t%d\n#define %s_BOTTOM\t%d\n"
+			% (NAME, pc["y"], NAME, pc["y"] + 200))
+		if "lyrics" in pc:
+			lines = pc["lines"]
+			f.write("\n/* The karaoke: copy %s_LYRIC_WORDS words from %s_LYRIC_FLASH\n" % (NAME, NAME))
+			f.write(" * to KAKADU_RAM: line n's picture (256 pixels, 64 words a row, so\n")
+			f.write(" * %s_LYRIC_ROWS rows) n * %s_LYRIC_ROWS rows on, and the ball's\n" % (NAME, NAME))
+			f.write(" * (8x8) after them, at row %s_BALL_ROW. Colour 1: the letters, 2:\n" % NAME)
+			f.write(" * their shadow, 3-5: the ball */\n")
+			f.write("#define %s_LYRIC_FLASH\t0x%xUL\n#define %s_LYRIC_WORDS\t%d\n"
+				% (NAME, flash_word(pc["lyric_offset"]), NAME, len(pc["lyric_words"])))
+			f.write("#define %s_LYRIC_ROWS\t%d\n#define %s_LINES\t%d\n#define %s_BALL_ROW\t%d\n"
+				% (NAME, LYRIC_ROWS, NAME, len(lines), NAME, len(lines) * LYRIC_ROWS))
+			f.write("\n/* Each line: its width in pixels, its first syllable in %s_syllable[],\n" % name)
+			f.write(" * and how many it has */\n")
+			f.write("static const struct { short w, first, n; } %s_line[%s_LINES] = {\n" % (name, NAME))
+			k = 0
+			for w, sy in lines:
+				f.write("\t{ %d, %d, %d },\n" % (w, k, len(sy)))
+				k += len(sy)
+			f.write("};\n\n/* Each syllable: its pixels in its line (x0 to x1), and its frames */\n")
+			f.write("#define %s_SYLLABLES\t%d\n" % (NAME, k))
+			f.write("static const struct { short x0, x1, frames; } %s_syllable[%s_SYLLABLES] = {\n" % (name, NAME))
+			for (w, sy), line in zip(lines, pc["lyrics"]):
+				for (x0, x1, fr), (t, _) in zip(sy, line):
+					f.write("\t{ %d, %d, %d },\t/* %s */\n" % (x0, x1, fr, t.strip()))
+			f.write("};\n")
 		f.write("\n#endif\n")
 
 with open("crawl.h", "w") as f:

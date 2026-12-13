@@ -4,8 +4,8 @@
  * paint-gameover.py). The level leaves its score in last_score (loader.c)
  * when John is out of hearts, and starts the death music (SONG_DEATH),
  * which plays on here. It fades in; after a while, or when A or B is
- * pressed, it fades out with the music, and the loader goes back to the
- * title screen.
+ * pressed, it fades out, the music playing on into the explain applet
+ * ("Please explain?") the loader runs next.
  *
  * The picture is the two background layers (gen-assets.py, gameover.h;
  * screen.c shows it). The score is five tiles of layer 1's map, so the map
@@ -57,7 +57,6 @@ short applet_main(short arg)
 			break;
 		prev_keys = keys;
 	}
-	music_fade(FADE);
 	for (t = FADE - 1; t >= 0; t--)
 	{
 		frame_end();
