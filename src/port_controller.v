@@ -238,7 +238,7 @@ begin
 end
 
 // Debug trace port for simulations
-/*
+
 trace tr0 (
 	CLK,
 	RSTb,
@@ -248,7 +248,7 @@ trace tr0 (
 	WR_TRACE,
 	RD_TRACE
 );
-*/
+
 /*wire [15:0] count_lo;
 wire [15:0] count_hi;
 
@@ -263,7 +263,7 @@ cpu_debug_core2 deb0 (
 );*/
 
 `ifndef WITHOUT_UART
-/*uart 
+uart 
 #(.CLK_FREQ(CLOCK_FREQ), .BAUD_RATE(115200), .BITS(BITS)) u0
 (
 	CLK,	
@@ -273,7 +273,7 @@ cpu_debug_core2 deb0 (
 	DATA_OUT_UART,
 	WR_UART,  // write memory  
 	uart_tx   // UART output   
-);*/
+);
 `else
 assign DATA_OUT_UART = 16'd0;
 `endif
@@ -298,7 +298,7 @@ assign DATA_OUT_GPIO = 16'd0;
 
 
 `ifndef WITHOUT_PWM
-/*pwm_led
+pwm_led
 #(.CLK_FREQ(CLOCK_FREQ), .BITS(BITS)) led0
 (
 	CLK,	
@@ -310,7 +310,7 @@ assign DATA_OUT_GPIO = 16'd0;
 	led_r, // output pins 
 	led_g,
 	led_b
-);*/
+);
 `else
 assign DATA_OUT_PWM = 16'd0;
 `endif
