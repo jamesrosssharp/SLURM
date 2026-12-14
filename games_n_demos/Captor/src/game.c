@@ -1177,30 +1177,31 @@ static void draw_objects(void)
 		sprite_draw_w(&FRAME_BAR_FULL, SCREEN_W - 112, 2, PAL_SPRITES, player.energy);
 }
 
+#define HUD_COL	((SCREEN_W - 112) / 8)	/* the energy bar's left */
+
 static void draw_hud(void)
 {
 	if (!hud_dirty)
 		return;
 	hud_dirty = 0;
+	/* under the energy bar (draw_objects(): x SCREEN_W - 112, rows 2 - 27) */
 	if (attract)
 	{
-		text_print(2, 1, "DEMO      ");
-		text_print(2, 2, "              ");
+		text_print(HUD_COL, 4, "DEMO         ");
+		text_print(HUD_COL, 5, "        ");
+		text_print(HUD_COL, 6, "        ");
 	}
 	else
 	{
-		text_print(2, 1, "SCORE");
-		text_number(8, 1, score, 7);
-		text_print(2, 2, "PLANES");
-		text_number(9, 2, player.lives > 0 ? player.lives : 0, 1);
-		text_print(12, 2, "ROLLS");
-		text_number(18, 2, player.rolls, 1);
+		text_print(HUD_COL, 4, "SCORE");
+		text_number(HUD_COL + 6, 4, score, 7);
+		text_print(HUD_COL, 5, "PLANES");
+		text_number(HUD_COL + 7, 5, player.lives > 0 ? player.lives : 0, 1);
+		text_print(HUD_COL, 6, "ROLLS");
+		text_number(HUD_COL + 7, 6, player.rolls, 1);
 	}
 	text_print(28, 1, "HI");
 	text_number(31, 1, hi_score, 7);
-	text_print(42, 1, "STAGE");
-	text_number(48, 1, stage + 1, 1);
-	text_print(59, 1, "ENERGY");
 }
 
 static void show_message(void)

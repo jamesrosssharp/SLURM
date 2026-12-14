@@ -25,7 +25,9 @@
  *
  * The story screens (320x240) have no map: background layer 0 is the text
  * layer, 8x8 characters from the font rows of the tile set, in a 128x60
- * tile map, and the picture is sprites. The panorama (640x480) is a
+ * tile map, and layer 1 under it is the picture, its tiles in the sprite
+ * sheet's place (no sprites show) and its map in map_buf1. As sprites the
+ * picture was in front of the text. The panorama (640x480) is a
  * picture each side: Ace1 sprites, 640 cycles a line, and Ace2 background
  * layer 0, as two pictures of sprites would be twice what a line has.
  *
@@ -565,8 +567,11 @@ static void picture_strips(unsigned short addr, short x, short y, short rows, sh
 
 void screen_picture(short pic)
 {
-	static const unsigned long flash[] = { FLASH_TITLE, FLASH_MAGNUS };
-	static const short rows[] = { TITLE_ROWS, MAGNUS_ROWS };
+	static const unsigned long tiles[] = { FLASH_TITLE_TILES, FLASH_MAGNUS_TILES };
+	static const unsigned short tile_words[] = { TITLE_TILES_WORDS, MAGNUS_TILES_WORDS };
+	static const unsigned long maps[] = { FLASH_TITLE_MAP, FLASH_MAGNUS_MAP };
+	static const short cols[] = { TITLE_MAP_COL, MAGNUS_MAP_COL };
+	static const short rows[] = { TITLE_MAP_ROW, MAGNUS_MAP_ROW };
 	static const short* const pal[] = { title_palette, magnus_palette };
 
 	flash_wait();
@@ -578,12 +583,15 @@ void screen_picture(short pic)
 	text_clear();
 	text_layer(1);
 	set_palette(pal[pic], PAL_IMAGE_A);
-	flash_dma(flash[pic], SPRITE_SHEET, rows[pic] * 80);
+	flash_dma(tiles[pic], SPRITE_SHEET, tile_words[pic]);
+	flash_dma(maps[pic], WORD_ADDR(map_buf1), PIC_MAP_WORDS);
 	flash_wait();
 	sheet_lost = 1;
 
+	/* the picture's top left at the screen's */
+	bg_layer(1, BG_ENABLE | BG_PAL(PAL_IMAGE_A) | BG_STRIDE(2), cols[pic] * 16, rows[pic] * 16,
+		 16, MAP_W, map_buf1, SPRITE_SHEET);
 	sprite_begin();
-	picture_strips(SPRITE_SHEET, 0, 0, rows[pic], PAL_IMAGE_A);
 	sprite_end();
 }
 
@@ -599,7 +607,7 @@ void screen_panorama(void)
 	set_palette(ace2_palette, PAL_IMAGE_B);
 	flash_dma(FLASH_ACE1, SPRITE_SHEET, ACE1_ROWS * 80);
 	flash_dma(FLASH_ACE2_TILES, TILE_SET, ACE2_TILES_WORDS);
-	flash_dma(FLASH_ACE2_MAP, WORD_ADDR(map_buf1), ACE2_MAP_WORDS);
+	flash_dma(FLASH_ACE2_MAP, WORD_ADDR(map_buf1), PIC_MAP_WORDS);
 	flash_wait();
 	sheet_lost = tiles_lost = 1;
 

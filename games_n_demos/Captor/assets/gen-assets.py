@@ -101,9 +101,11 @@ def vflip(img):
 def hflip(img):
 	return img.transpose(Image.FLIP_LEFT_RIGHT)
 
-# Skyline packing, 4 pixel aligned: each frame goes as high up the sheet as
-# it fits, tallest first. No gaps are needed between frames: the sprite
-# hardware reads exactly the width and rows it is given.
+# Skyline packing, 4 pixel aligned: the biggest frames first, each where it
+# leaves the least of the sheet unused under it (then the highest). The
+# sheet is nearly full: placing each as high as it fits, tallest first, ran
+# out of rows. No gaps are needed between frames: the sprite hardware reads
+# exactly the width and rows it is given.
 skyline = [0] * 64	# first free row of each 4 pixel column
 sheet_used = 0
 
@@ -113,10 +115,11 @@ def alloc(w, h):
 	best = None
 	for c in range(0, 64 - cols + 1):
 		y = max(skyline[c:c + cols])
-		if y + h <= 256 and (best is None or y < best[1]):
-			best = (c, y)
+		waste = sum(y - s for s in skyline[c:c + cols])
+		if y + h <= 256 and (best is None or (waste, y) < best[0]):
+			best = ((waste, y), c, y)
 	assert best is not None, "sprite sheet is full"
-	c, y = best
+	_, c, y = best
 	for i in range(c, c + cols):
 		skyline[i] = y + h
 	sheet_used = max(sheet_used, y + h)
@@ -139,7 +142,7 @@ def pack_frames():
 		"""The image without its empty margins, and where it was in it"""
 		box = f[1].getbbox() or (0, 0, 1, 1)
 		return f[1].crop(box), box[0], box[1]
-	for f in sorted(frames, key=lambda f: (-trimmed(f)[0].height, -trimmed(f)[0].width)):
+	for f in sorted(frames, key=lambda f: -(trimmed(f)[0].width * trimmed(f)[0].height)):
 		img, tx, ty = trimmed(f)
 		x, y = alloc(img.width, img.height)
 		sheet.paste(img, (x, y))
@@ -195,12 +198,13 @@ for i, img in enumerate(roll):
 add_frame("JET1", crop(40, 172, 34, 26), shrink=5)
 add_frame("JET2", crop(76, 172, 34, 26), shrink=5)
 add_frame("BOMBER", crop(112, 174, 36, 44), (4, 4, 28, 34))
-# A flying wing that dives
-add_frame("WING", crop(0, 170, 37, 30), shrink=6)
+# A flying wing that dives: rows 172-198 (above, the end of a pipe; below,
+# the gunboat's top row)
+add_frame("WING", crop(0, 172, 37, 27), shrink=6)
 
-# Sea and ground targets
-add_frame("GUNBOAT_L", crop(0, 200, 65, 25), shrink=3)
-add_frame("GUNBOAT_R", hflip(crop(0, 200, 65, 25)), shrink=3)
+# Sea and ground targets (the gunboat is rows 199-224)
+add_frame("GUNBOAT_L", crop(0, 199, 65, 26), shrink=3)
+add_frame("GUNBOAT_R", hflip(crop(0, 199, 65, 26)), shrink=3)
 add_frame("BATTLESHIP", crop(0, 230, 153, 26), (8, 3, 137, 20))
 add_frame("BUNKER1", crop(176, 150, 50, 26), shrink=3)
 add_frame("BUNKER2", crop(184, 174, 55, 28), shrink=3)
@@ -316,7 +320,9 @@ while row > 0:
 
 #
 #	Story pictures: 320 pixels wide, at most 204 rows (16384 words), so
-#	that each fits in the sprite sheet's memory
+#	that each fits in the sprite sheet's memory. The title and Magnus are
+#	background layers (picture_layer() below), the title cut to 192 rows
+#	(12 rows of tiles) so that it has at most 240 different tiles.
 #
 
 def picture(name, rows=None):
@@ -327,7 +333,7 @@ def picture(name, rows=None):
 	assert img.height <= 204
 	return img
 
-title = picture("title.png", (18, 222))
+title = picture("title.png", (24, 216))
 # The logo: the font, four times the size, outlined in black
 logo = "CAPTOR"
 fx = [(charmap[c] % 32) * 8 for c in logo]
@@ -358,42 +364,53 @@ ace1 = picture("Ace1.png")
 ace2 = picture("Ace2.png")
 
 #
-#	The panorama (video.c) shows Ace1 and Ace2 side by side on the 640x480
-#	screen. Both as sprites would be 640 pixels of sprites on a line, more
-#	than the hardware's sprite controller can draw in one (it draws about
-#	half that), so Ace1 is sprites and Ace2 is a background layer: its
-#	16x16 tiles (each different one once, 0 being see-through as in a
-#	sprite; tile 255 is empty to the hardware), in a sheet 16 tiles across
-#	for the tile set's place, and a map 64 tiles a row, ACE2_MAP_ROWS rows,
-#	the picture from row ACE2_MAP_ROW and column ACE2_MAP_COL, empty around
-#	it, for map_buf1's place.
+#	Pictures as background layers (video.c): the story screens' (the title
+#	and Magnus), under the text layer, as sprites would be in front of it;
+#	and Ace2 on the panorama, which shows Ace1 and Ace2 side by side on the
+#	640x480 screen: both as sprites would be 640 pixels of sprites on a
+#	line, more than the hardware's sprite controller can draw in one (it
+#	draws about half that), so Ace1 is sprites and Ace2 is a background
+#	layer. A picture's layer is its 16x16 tiles (each different one once,
+#	0 being see-through as in a sprite; tile 255 is empty to the hardware),
+#	in a sheet 16 tiles across, and a map 64 tiles a row, PIC_MAP_ROWS rows,
+#	for map_buf1's place: the picture from row 'row' and column 'col',
+#	empty around it.
 #
 
-ACE2_MAP_ROWS = 32			# map_buf1: 64 x 32
-ACE2_MAP_ROW = 9			# rows above the picture
+PIC_MAP_ROWS = 32			# map_buf1: 64 x 32
+STORY_MAP_COL = 2			# the story pictures' columns left of them
+ACE2_MAP_ROW = 9			# rows above Ace2
 ACE2_MAP_COL = 22			# columns left of it
-apx = ace2.load()
-ace2_tiles, ace2_index = [], {}
-ace2_map = [255] * (MAP_W * ACE2_MAP_ROWS)
-for ty in range((ace2.height + 15) // 16):
-	for tx in range(ace2.width // 16):
-		t = tuple(apx[tx * 16 + i, ty * 16 + j] & 15 if ty * 16 + j < ace2.height else 0
-			  for j in range(16) for i in range(16))
-		if not any(t):
-			continue
-		if t not in ace2_index:
-			ace2_index[t] = len(ace2_tiles)
-			ace2_tiles.append(t)
-		ace2_map[(ACE2_MAP_ROW + ty) * MAP_W + ACE2_MAP_COL + tx] = ace2_index[t]
-assert len(ace2_tiles) < 255, "Ace2.png has %d different tiles" % len(ace2_tiles)
-assert ACE2_MAP_COL + ace2.width // 16 <= MAP_W
-assert ACE2_MAP_ROW + (ace2.height + 15) // 16 <= ACE2_MAP_ROWS
-ace2_sheet = Image.new("P", (256, (len(ace2_tiles) + 15) // 16 * 16))
-spx = ace2_sheet.load()
-for n, t in enumerate(ace2_tiles):
-	for j in range(16):
-		for i in range(16):
-			spx[(n % 16) * 16 + i, (n // 16) * 16 + j] = t[j * 16 + i]
+
+def picture_layer(name, img, col, row):
+	"""The picture's tile sheet (an image) and map (bytes)"""
+	px = img.load()
+	tiles, index = [], {}
+	m = [255] * (MAP_W * PIC_MAP_ROWS)
+	for ty in range((img.height + 15) // 16):
+		for tx in range(img.width // 16):
+			t = tuple(px[tx * 16 + i, ty * 16 + j] & 15 if ty * 16 + j < img.height else 0
+				  for j in range(16) for i in range(16))
+			if not any(t):
+				continue
+			if t not in index:
+				index[t] = len(tiles)
+				tiles.append(t)
+			m[(row + ty) * MAP_W + col + tx] = index[t]
+	assert len(tiles) < 255, "%s has %d different tiles" % (name, len(tiles))
+	assert col + img.width // 16 <= MAP_W
+	assert row + (img.height + 15) // 16 <= PIC_MAP_ROWS
+	sheet = Image.new("P", (256, (len(tiles) + 15) // 16 * 16))
+	spx = sheet.load()
+	for n, t in enumerate(tiles):
+		for j in range(16):
+			for i in range(16):
+				spx[(n % 16) * 16 + i, (n // 16) * 16 + j] = t[j * 16 + i]
+	return sheet, bytes(m)
+
+title_sheet, title_map = picture_layer("title.png", title, STORY_MAP_COL, 0)
+magnus_sheet, magnus_map = picture_layer("magnus.png", magnus, STORY_MAP_COL, 0)
+ace2_sheet, ace2_map = picture_layer("Ace2.png", ace2, ACE2_MAP_COL, ACE2_MAP_ROW)
 
 #
 #	Output
@@ -419,8 +436,10 @@ bundle = [
 	("SPRITES", padded(pack4(sheet), 32768)),
 	("TILES", padded(pack4(tiles), 32768)),
 	("MAP", mapdata),
-	("TITLE", padded(pack4(title), 32768)),
-	("MAGNUS", padded(pack4(magnus), 32768)),
+	("TITLE_TILES", pack4(title_sheet)),
+	("TITLE_MAP", title_map),
+	("MAGNUS_TILES", pack4(magnus_sheet)),
+	("MAGNUS_MAP", magnus_map),
 	("ACE1", padded(pack4(ace1), 32768)),
 	("ACE2_TILES", pack4(ace2_sheet)),
 	("ACE2_MAP", bytes(ace2_map)),
@@ -441,12 +460,16 @@ with open("bundle.bin", "wb") as f, open("bundle.h", "w") as h:
 	h.write("\n#define MAP_W\t\t%d\n#define MAP_H\t\t%d\n" % (MAP_W, MAP_H))
 	for (n, img) in [("TITLE", title), ("MAGNUS", magnus), ("ACE1", ace1), ("ACE2", ace2)]:
 		h.write("#define %s_ROWS\t%d\n" % (n, img.height))
-	h.write("\n/* Ace2 as a background layer: copy ACE2_TILES_WORDS words from\n")
-	h.write(" * FLASH_ACE2_TILES to the tile set, and ACE2_MAP_WORDS from FLASH_ACE2_MAP\n")
-	h.write(" * to a map buffer; the picture is at ACE2_MAP_COL, ACE2_MAP_ROW in it */\n")
-	h.write("#define ACE2_TILES_WORDS\t%d\n" % (len(pack4(ace2_sheet)) // 2))
-	h.write("#define ACE2_MAP_WORDS\t%d\n" % (len(ace2_map) // 2))
-	h.write("#define ACE2_MAP_ROW\t%d\n#define ACE2_MAP_COL\t%d\n" % (ACE2_MAP_ROW, ACE2_MAP_COL))
+	h.write("\n/* Pictures as background layers: copy x_TILES_WORDS words from\n")
+	h.write(" * FLASH_x_TILES to a tile set, and PIC_MAP_WORDS from FLASH_x_MAP to a\n")
+	h.write(" * map buffer (64 tiles a row); the picture is at column x_MAP_COL, row\n")
+	h.write(" * x_MAP_ROW in it */\n")
+	h.write("#define PIC_MAP_WORDS\t%d\n" % (MAP_W * PIC_MAP_ROWS // 2))
+	for (n, sh, col, row) in [("TITLE", title_sheet, STORY_MAP_COL, 0),
+				  ("MAGNUS", magnus_sheet, STORY_MAP_COL, 0),
+				  ("ACE2", ace2_sheet, ACE2_MAP_COL, ACE2_MAP_ROW)]:
+		h.write("#define %s_TILES_WORDS\t%d\n" % (n, len(pack4(sh)) // 2))
+		h.write("#define %s_MAP_COL\t%d\n#define %s_MAP_ROW\t%d\n" % (n, col, n, row))
 	h.write("\n/* The text layer's tile set: the font rows of the tile set */\n")
 	h.write("#define FONT_TILESET\t0x%x\n" % (TILE_BASE + FONT_Y * 64))
 	h.write("\n#endif\n")
