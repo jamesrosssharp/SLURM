@@ -53,6 +53,13 @@ slurm16_ice40.v
 
 
 
+YOSYS ?= yosys
+
+# Yosys 0.16+41 (commit 3c0f3504c) in an Ubuntu 22.04 docker image
+YOSYS16_IMAGE = yosys:3c0f350
+REPO_ROOT = $(abspath ../..)
+YOSYS16 = docker run --rm -u $(shell id -u):$(shell id -g) -v $(REPO_ROOT):$(REPO_ROOT) -w $(CURDIR) $(YOSYS16_IMAGE) yosys
+
 ICEPACK = icepack
 ICETIME = icetime
 ICEPROG = iceprog
@@ -99,7 +106,7 @@ boot_memory.v: rom_image.mem
 	xxd -i $< > $@
 
 $(PROJ).json: $(SOURCE) rom_image.mem
-	yosys -p 'debug synth_ice40 -top top -json $@' $(SOURCE)
+	$(YOSYS) -p 'debug synth_ice40 -top top -json $@' $(SOURCE)
 
 #.PHONY: SCC
 #SCC:	$(SOURCE) rom_image.mem
@@ -115,6 +122,17 @@ $(PROJ).json: $(SOURCE) rom_image.mem
 
 %.rpt: %.asc
 	$(ICETIME) -d $(DEVICE) -mtr $@ $<
+
+# Build the yosys 0.16 docker image (needed once, before make-16)
+.PHONY: yosys16-image
+yosys16-image:
+	docker build -t $(YOSYS16_IMAGE) docker/yosys-0.16
+
+# Re-run synthesis with yosys 0.16 from the docker image
+.PHONY: make-16
+make-16: rom_image.mem
+	rm -f $(PROJ).json
+	$(MAKE) $(PROJ).json YOSYS="$(YOSYS16)"
 
 .PHONY: bloodlust
 bloodlust: $(PROJ).bin

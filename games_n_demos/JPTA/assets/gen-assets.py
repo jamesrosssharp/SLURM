@@ -124,7 +124,7 @@ LEVEL = os.environ.get("LEVEL") or "level1_3.tmx"
 LEVELS = [("level.h", LEVEL), ("level2.h", "level2.tmx")]
 LEVEL_SONGS = {
 	"level.h": dict(surface="SONG_KAKADU + 0", underground="SONG_KAKADU + 1", death="SONG_KAKADU + 3"),
-	"level2.h": dict(surface="SONG_MIDDLE", underground="SONG_MIDDLE", death="SONG_KAKADU + 3", cycle=2),
+	"level2.h": dict(surface="SONG_MIDDLE", underground="SONG_MIDDLE", death="SONG_KAKADU + 3", cycle=1),
 }
 
 def map_property(path, name):
@@ -1471,9 +1471,13 @@ for block in (crawl_data, intro_data, fb_init, crawl_text):
 SONGS = [
 	("INTRO", "INTRO.IT", [0], None),	# the crawl and the title screen
 	("KAKADU", "JPTE_1.IT", None, None),	# the Kakadu level: music_cycle() goes round them
-	("MIDDLE", "ozzy_squeeze.it", [0], 5),	# Middle Australia: OZZY.IT in 8 channels (squeeze-it.py), straight through,
-	("SURF", "surf_squeeze.it", [0], 5),	# then SURF.IT, also in 8 (LEVEL_SONGS' cycle: right after MIDDLE)
+	# TEMPORARY: OZZY left out of the bundle, while Middle Australia is out
+	# of the game (src/loader.c); SONG_STANDINS keeps SONG_MIDDLE for its
+	# applets. Put this line back and SONG_STANDINS to {}.
+	#("MIDDLE", "ozzy_squeeze.it", [0], 5),	# Middle Australia: OZZY.IT in 8 channels (squeeze-it.py), straight through, round again (LEVEL_SONGS' cycle)
 ]
+# Songs left out, and the ones song.h gives in their place (SONG_x)
+SONG_STANDINS = {"MIDDLE": "SONG_KAKADU"}
 modules = []				# (name, path, converted, [(events offset, tune)], sample table)
 for name, path, firsts, fade_row in SONGS:
 	music = it2stream.convert_tunes(path, firsts or it2stream.tune_starts(path), firsts is None, fade_row)
@@ -1791,6 +1795,9 @@ with open("song.h", "w") as f:
 		for i, (off, t) in enumerate(tunes):
 			f.write("\t\t\t/* %d: %.0f s, looping from %.1f s */\n" % (n + i, t["seconds"], t["loop_seconds"]))
 		n += len(tunes)
+	for name, standin in SONG_STANDINS.items():
+		f.write("#define SONG_%s\t%s\t/* left out of the bundle: a stand-in */\n" % (name, standin))
+		f.write("#define SONG_%s_TUNES\t1\n" % name)
 	f.write("#define MUSIC_SONGS\t%d\n\n" % n)
 	f.write("#define MUSIC_CHANNELS\t%d\t/* the most a song has */\n" % MUSIC_CHANNELS)
 	f.write("#define MUSIC_PAD\t%d\t/* bytes after each sample in flash */\n\n" % it2stream.PAD)

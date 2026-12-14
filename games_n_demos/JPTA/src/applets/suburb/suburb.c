@@ -29,7 +29,7 @@ short applet_main(short player)
 	short t;
 
 	(void)player;
-	music_cycle(SONG_MIDDLE, 2, 1);	/* OZZY then SURF, as level2.h's SONG_CYCLE */
+	music_cycle(SONG_MIDDLE, 1, 1);	/* OZZY, faded out and round again, as level2.h's SONG_CYCLE */
 	picture_colours(suburb_palette0, suburb_palette1, 0);
 	flash_copy(SUBURB_TILES0_FLASH, TILESET0, SUBURB_TILES0_WORDS);
 	flash_copy(SUBURB_TILES1_FLASH, TILESET1, SUBURB_TILES1_WORDS);

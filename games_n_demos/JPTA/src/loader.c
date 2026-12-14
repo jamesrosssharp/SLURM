@@ -65,12 +65,12 @@ static __attribute__((noinline)) short run(short n, short arg)
 
 /* The levels in order: each one's intro screen, the level, and its tally
  * screen.
- * TEMPORARY, for working on Middle Australia: Kakadu is left out (put
- * its line back, and N_LEVELS to 2) */
-#define N_LEVELS	2
+ * TEMPORARY: Middle Australia is left out (put its line back, and
+ * N_LEVELS to 2) */
+#define N_LEVELS	1
 static const unsigned char levels[N_LEVELS][3] = {
-	{ APPLET_RANGER, APPLET_KAKADU, APPLET_TALLY }, 
-	{ APPLET_SUBURB, APPLET_MIDDLE, APPLET_TALLY2 },
+	{ APPLET_RANGER, APPLET_KAKADU, APPLET_TALLY },
+	/* { APPLET_SUBURB, APPLET_MIDDLE, APPLET_TALLY2 }, */
 };
 
 int main(void)
