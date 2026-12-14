@@ -39,7 +39,10 @@
 #	  0xb0 + c, lo, hi  channel c's step
 #	  0xc0 + c, o0, o1, o2, s, lo, hi, v
 #	                    a note on from sample byte o2 << 16 | o1 << 8 | o0
-#	                    (0xc0 - 0xfe)
+#	                    (0xc0 - 0xcf)
+#	  0xfe, lo, hi      the last pattern starts: hi << 8 | lo blocks to its
+#	                    row fade_row (only in a tune converted with fade_row,
+#	                    for the player to fade it out over them)
 #	  0xff              nothing (puts the loop point on an even byte)
 #
 #	The player mixes in mono; panning is ignored.
@@ -293,7 +296,8 @@ class Chan:
 
 def play(song, chmap, first_order, separate, ignored):
 	"""A tune, from an order, a tick at a time: its events (the timeline),
-	its length and the time it loops back to"""
+	its length, the time it loops back to and the time its last pattern
+	(the last order it plays) starts, and the time each of its rows starts"""
 	samples = song["samples"]
 	speed, tempo = song["speed"], song["tempo"]
 	n_ch = len(chmap)
@@ -348,6 +352,7 @@ def play(song, chmap, first_order, separate, ignored):
 	loop_time = 0.0
 	oi, r = first_order, 0
 	jumped = False			# got to this order by B or C
+	cur_order, last_pattern, last_rows = None, 0.0, {}
 	while True:
 		if oi >= len(orders) or orders[oi] == 255:
 			break			# the end: round again from the start
@@ -364,6 +369,9 @@ def play(song, chmap, first_order, separate, ignored):
 			loop_time = row_time[(oi, r)]	# here before: loop back to it
 			break
 		row_time[(oi, r)] = t
+		if oi != cur_order:
+			cur_order, last_pattern, last_rows = oi, t, {}
+		last_rows.setdefault(r, t)
 		row = rows[r]
 		# after it: B to an order, C to a row of the next (or B's) order
 		to_order = to_row = None
@@ -484,7 +492,7 @@ def play(song, chmap, first_order, separate, ignored):
 						c.sent_step = pitch
 		t += speed * tick_len
 	end = t
-	return timeline, end, loop_time
+	return timeline, end, loop_time, last_pattern, last_rows
 
 def tune_starts(path):
 	"""The orders a module's tunes start at: the first order, and the first
@@ -496,17 +504,19 @@ def tune_starts(path):
 			starts.append(i + 1)
 	return starts
 
-def convert(path, first_order=0):
+def convert(path, first_order=0, fade_row=None):
 	"""The tune from an order: its stream, loop point and samples"""
-	m = convert_tunes(path, [first_order], False)
+	m = convert_tunes(path, [first_order], False, fade_row)
 	r = dict(m)
 	r.update(m["tunes"][0])
 	return r
 
-def convert_tunes(path, firsts, separate):
+def convert_tunes(path, firsts, separate, fade_row=None):
 	"""The tunes from each of the orders 'firsts', sharing one set of
 	samples. If 'separate', a tune ends at a separator it plays on into
-	(not one a jump skips), and loops back to its start."""
+	(not one a jump skips), and loops back to its start. With 'fade_row',
+	each marks its last pattern's start (0xfe), for the player to fade it
+	out by that row of it (by its end, if the pattern stops before it)."""
 	song = read_it(path)
 	samples = song["samples"]
 	gv = song["gvol"] / 128.0
@@ -559,8 +569,12 @@ def convert_tunes(path, firsts, separate):
 		return int(round(v * s["gv"] / 64.0 * song["chvol"][sorted(chmap)[ch]] / 64.0 * gv * maxvol / 64))
 
 	tunes = []
-	for timeline, end, loop_time in plays:
+	for timeline, end, loop_time, last_pattern, last_rows in plays:
 		events = []
+		if fade_row is not None:
+			silent = last_rows.get(fade_row, end)
+			n = max(1, int(round(silent * BLOCK_RATE)) - int(round(last_pattern * BLOCK_RATE)))
+			events.append((last_pattern, bytes([0xfe, n & 255, n >> 8])))
 		cur_smp = [0] * n_ch
 		for (when, kind, ch, a) in timeline:
 			if kind == "on":

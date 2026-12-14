@@ -1465,16 +1465,18 @@ for block in (crawl_data, intro_data, fb_init, crawl_text):
 # flash.
 #
 # (name in song.h, module, the orders its tunes start at: None for all of
-# them, each ending at the separator (+++) after it)
+# them, each ending at the separator (+++) after it, and the row of its last
+# pattern music_cycle() has faded it out by, and goes on to the next tune
+# (None: it fades out after the tune's end))
 SONGS = [
-	("INTRO", "INTRO.IT", [0]),	# the crawl and the title screen
-	("KAKADU", "JPTE_1.IT", None),	# the Kakadu level: music_cycle() goes round them
-	("MIDDLE", "ozzy_squeeze.it", [0]),	# Middle Australia: OZZY.IT in 8 channels (squeeze-it.py), straight through,
-	("SURF", "surf_squeeze.it", [0]),	# then SURF.IT, also in 8 (LEVEL_SONGS' cycle: right after MIDDLE)
+	("INTRO", "INTRO.IT", [0], None),	# the crawl and the title screen
+	("KAKADU", "JPTE_1.IT", None, None),	# the Kakadu level: music_cycle() goes round them
+	("MIDDLE", "ozzy_squeeze.it", [0], 5),	# Middle Australia: OZZY.IT in 8 channels (squeeze-it.py), straight through,
+	("SURF", "surf_squeeze.it", [0], 5),	# then SURF.IT, also in 8 (LEVEL_SONGS' cycle: right after MIDDLE)
 ]
 modules = []				# (name, path, converted, [(events offset, tune)], sample table)
-for name, path, firsts in SONGS:
-	music = it2stream.convert_tunes(path, firsts or it2stream.tune_starts(path), firsts is None)
+for name, path, firsts, fade_row in SONGS:
+	music = it2stream.convert_tunes(path, firsts or it2stream.tune_starts(path), firsts is None, fade_row)
 	tunes = []
 	for t in music["tunes"]:
 		if len(t["stream"]) >= 65536:

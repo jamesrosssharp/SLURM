@@ -18,8 +18,10 @@
  * finished with; that is done long before the player gets to it. At the
  * end of the song's events, it goes on from its loop point.
  *
- * Going round tunes (music_cycle()), the end of a tune's second time
- * through starts a fade, and when it is silent, the next tune starts:
+ * Going round tunes (music_cycle()), the end of a tune's last time
+ * through starts a fade (or, in a tune that marks its last pattern, that
+ * pattern's start, fading out over its first rows), and when it is
+ * silent, the next tune starts:
  * the same as starting the song again, but from another one's events
  * (and, if it is another module's, its sample table read first).
  *
@@ -130,6 +132,7 @@ static short times;			/* how many times it has got to its end */
 static short next_tune;			/* faded: the next one, from the next block */
 
 static void fade_out(short frames);
+static void fade_blocks(unsigned short blocks);
 
 static void set_vol(short c, unsigned char v)
 {
@@ -214,7 +217,12 @@ static void follow_song(void)
 		{
 			/* round again, from the loop point in the next block */
 			if (cycle_n && ++times == cycle_times)
-				fade_out(CYCLE_FADE);
+			{
+				if (fade_step)
+					next_tune = 1;	/* faded over its last pattern: next */
+				else
+					fade_out(CYCLE_FADE);
+			}
 			ev_i = 0;
 			ev_next = song->loop + 2 * EV_HALF;
 			queue_events(0, song->loop);
@@ -238,6 +246,16 @@ static void follow_song(void)
 		}
 		else if (e == 0xff)
 			;		/* nothing: before an odd loop point */
+		else if (e == 0xfe)
+		{
+			/* its last pattern: going round, the last time through,
+			 * fade out over its first rows (the next tune starts
+			 * when it is silent) */
+			unsigned short blocks = ev_byte();
+			blocks |= ev_byte() << 8;
+			if (cycle_n && times + 1 == cycle_times)
+				fade_blocks(blocks);
+		}
 		else
 		{
 			/* a note on from an offset */
@@ -480,6 +498,14 @@ static void fade_out(short frames)
 	short blocks = frames * BLOCKS_PER_FRAME_X8 / 8;
 
 	fade_step = FULL_VOL / (blocks > 0 ? blocks : 1);
+}
+
+/* silent after this many blocks (rounded up: not later) */
+static void fade_blocks(unsigned short blocks)
+{
+	if (!blocks)
+		blocks = 1;
+	fade_step = (FULL_VOL + blocks - 1) / blocks;
 }
 
 void music_start(short n)
