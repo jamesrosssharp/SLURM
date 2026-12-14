@@ -20,7 +20,8 @@
  *
  * Going round tunes (music_cycle()), the end of a tune's second time
  * through starts a fade, and when it is silent, the next tune starts:
- * the same as starting the song again, but from another one's events.
+ * the same as starting the song again, but from another one's events
+ * (and, if it is another module's, its sample table read first).
  *
  * While it plays, the player has the flash: flash_copy() fits other reads
  * in between its own.
@@ -291,6 +292,15 @@ static void play_block(void)
 		times = 0;
 		for (c = 0; c < MUSIC_CHANNELS; c++)
 			mix_chans[c].active = 0;
+		/* another module's tune: its samples first (read before the
+		 * next block, whose events start its notes) */
+		if (song->module != samples_module)
+		{
+			const struct music_module* m = &MUSIC_MODULE[song->module];
+
+			queue(m->samples, WORD_ADDR(samples), m->n * (sizeof(struct music_sample) / 2), 0);
+			samples_module = song->module;
+		}
 		master = FULL_VOL;
 		ev_i = 0;
 		ev_next = 2 * EV_HALF;

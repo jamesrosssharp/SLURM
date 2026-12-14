@@ -15,7 +15,9 @@
 #	follow a note go with it while its channel keeps it, and are dropped
 #	once another note has taken it. The song's own effects (A, B, C, T, V,
 #	W, SBx, SEx, S6x) are all kept. Each order gets its own copy of its
-#	pattern, since what is sounding when a pattern plays depends on where.
+#	pattern, since what is sounding when a pattern plays depends on where;
+#	copies that come out the same are kept once, and the module's table of
+#	patterns grows if they still don't fit.
 #
 #	Only sample mode modules (no instruments), as it2stream.py plays.
 #
@@ -224,11 +226,56 @@ def pack(rows):
 		data.append(0)
 	return struct.pack("<HHI", len(data), len(rows), 0) + data
 
+def share(out_patterns, out_orders):
+	"""the patterns packed, those that came out the same kept once, and
+	the orders pointing at them"""
+	packed, index, orders = [], {}, []
+	for o in out_orders:
+		if o >= 254:
+			orders.append(o)
+			continue
+		data = pack(out_patterns[o])
+		if data not in index:
+			index[data] = len(packed)
+			packed.append(data)
+		orders.append(index[data])
+	return packed, orders
+
+def grow(d, patnum):
+	"""the module d with room for patnum patterns' offsets: the table made
+	longer, and the offsets of what was after it moved on to match"""
+	ordnum, insnum, smpnum, old = struct.unpack_from("<4H", d, 0x20)
+	special = struct.unpack_from("<H", d, 0x2e)[0]
+	ins = 0xc0 + ordnum
+	smp = ins + 4 * insnum
+	end = smp + 4 * smpnum + 4 * old
+	delta = 4 * (patnum - old)
+	d = d[:end] + bytearray(delta) + d[end:]
+	struct.pack_into("<H", d, 0x26, patnum)
+	def move(at):
+		v = struct.unpack_from("<I", d, at)[0]
+		if v >= end:
+			struct.pack_into("<I", d, at, v + delta)
+	for i in range(insnum):
+		move(ins + 4 * i)
+	for i in range(smpnum):
+		move(smp + 4 * i)
+		move(struct.unpack_from("<I", d, smp + 4 * i)[0] + 0x48)	# its data
+	for p in range(old):
+		move(smp + 4 * smpnum + 4 * p)
+	if special & 1:
+		move(0x38)		# the message
+	return d
+
 def write(src_path, dst_path, out_patterns, out_orders, n_out):
+	out_patterns, out_orders = share(out_patterns, out_orders)
 	d = bytearray(open(src_path, "rb").read())
 	ordnum, insnum, smpnum, patnum = struct.unpack_from("<4H", d, 0x20)
-	if len(out_patterns) > patnum or len(out_orders) > ordnum:
-		raise SystemExit("%s: more patterns than the module has room for" % src_path)
+	if len(out_orders) > ordnum:
+		raise SystemExit("%s: more orders than the module has room for" % src_path)
+	if len(out_patterns) > patnum:
+		d = grow(d, len(out_patterns))
+		patnum = len(out_patterns)
 	name = b"squeezed to %d channels" % n_out
 	d[0x04:0x1e] = name[:26].ljust(26, b"\0")
 	for c in range(64):
@@ -241,7 +288,7 @@ def write(src_path, dst_path, out_patterns, out_orders, n_out):
 			while len(d) & 3:
 				d.append(0)
 			struct.pack_into("<I", d, table + 4 * p, len(d))
-			d += pack(out_patterns[p])
+			d += out_patterns[p]
 		else:
 			struct.pack_into("<I", d, table + 4 * p, 0)
 	open(dst_path, "wb").write(d)
@@ -252,5 +299,5 @@ if __name__ == "__main__":
 	n = int(sys.argv[3]) if len(sys.argv) == 4 else 4
 	pats, ords, notes, cut, dropped = squeeze(sys.argv[1], n)
 	write(sys.argv[1], sys.argv[2], pats, ords, n)
-	print("%s: %d channels, %d patterns: %d notes, %d of them cut another short; "
-	      "%d volumes and effects dropped (their note was cut)" % (sys.argv[2], n, len(pats), notes, cut, dropped))
+	print("%s: %d channels, %d patterns (%d different): %d notes, %d of them cut another short; "
+	      "%d volumes and effects dropped (their note was cut)" % (sys.argv[2], n, len(pats), len(share(pats, ords)[0]), notes, cut, dropped))

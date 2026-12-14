@@ -721,7 +721,13 @@ __attribute__((minsize)) short applet_main(short player)
 
 		/* the surface's music or the underground's, by where his feet are,
 		 * or the death music (music_start() lets the one playing play on) */
-#if UNDERGROUND_Y
+#if SONG_CYCLE
+		/* or the surface's songs, each once in turn, wherever he is */
+		if (dying)
+			music_start(SONG_DEATH);
+		else
+			music_cycle(SONG_SURFACE, SONG_CYCLE, 1);
+#elif UNDERGROUND_Y
 		music_start(dying ? SONG_DEATH : PX(john.y) + JOHN_H > UNDERGROUND_Y * 16 ? SONG_UNDERGROUND : SONG_SURFACE);
 #else
 		music_start(dying ? SONG_DEATH : SONG_SURFACE);

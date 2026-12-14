@@ -118,11 +118,13 @@ def rgb444(img, n):
 # each level copies its own when it starts anyway.
 LEVEL = os.environ.get("LEVEL") or "level1_3.tmx"
 # Each level's music (song.h's SONG_*): on the surface, underground (when
-# the map has an underground_y), and when John dies
+# the map has an underground_y), and when John dies. With cycle, the
+# surface's is that many songs from it, each played through once in turn
+# (music_cycle())
 LEVELS = [("level.h", LEVEL), ("level2.h", "level2.tmx")]
 LEVEL_SONGS = {
 	"level.h": dict(surface="SONG_KAKADU + 0", underground="SONG_KAKADU + 1", death="SONG_KAKADU + 3"),
-	"level2.h": dict(surface="SONG_MIDDLE", underground="SONG_MIDDLE", death="SONG_KAKADU + 3"),
+	"level2.h": dict(surface="SONG_MIDDLE", underground="SONG_MIDDLE", death="SONG_KAKADU + 3", cycle=2),
 }
 
 def map_property(path, name):
@@ -1467,7 +1469,8 @@ for block in (crawl_data, intro_data, fb_init, crawl_text):
 SONGS = [
 	("INTRO", "INTRO.IT", [0]),	# the crawl and the title screen
 	("KAKADU", "JPTE_1.IT", None),	# the Kakadu level: music_cycle() goes round them
-	("MIDDLE", "ozzy_squeeze.it", [0]),	# Middle Australia: OZZY.IT in 8 channels (squeeze-it.py), straight through
+	("MIDDLE", "ozzy_squeeze.it", [0]),	# Middle Australia: OZZY.IT in 8 channels (squeeze-it.py), straight through,
+	("SURF", "surf_squeeze.it", [0]),	# then SURF.IT, also in 8 (LEVEL_SONGS' cycle: right after MIDDLE)
 ]
 modules = []				# (name, path, converted, [(events offset, tune)], sample table)
 for name, path, firsts in SONGS:
@@ -1549,6 +1552,8 @@ for lv in levels:
 		songs = LEVEL_SONGS[lv["header"]]
 		f.write("#define SONG_SURFACE\t(%s)\n#define SONG_UNDERGROUND\t(%s)\n#define SONG_DEATH\t(%s)\n\n"
 			% (songs["surface"], songs["underground"], songs["death"]))
+		f.write("/* The surface's music is this many songs from SONG_SURFACE, in turn: 0, just the one */\n")
+		f.write("#define SONG_CYCLE\t%d\n\n" % songs.get("cycle", 0))
 		f.write("/* The enemies and power ups (struct spawn, actors.c), N_SPAWNS of them, in\n")
 		f.write(" * flash at SPAWN_FLASH, SPAWN_WORDS words each, in chunks of the map\n")
 		f.write(" * SPAWN_CHUNK tiles square, SPAWN_CHUNKS_W of them across, row by row. At\n")
