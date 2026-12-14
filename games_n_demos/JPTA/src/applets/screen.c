@@ -144,16 +144,42 @@ unsigned short colour_dim(unsigned short rgb, short level)
  * (32 tiles a row, on a word) and colours (0-15, 16-31). The layers at the
  * top left of their maps, as kakadu.c's set_layer() does it: the map
  * started a row and a word early, X and Y to match.
+ *
+ * The hardware's layers read only video memory, the upper three banks
+ * (word 0x4000 on: slurm16_memory_arbiter.v), not the applet's memory, where
+ * the pictures' maps are: a layer reading there gets no answer, and shows
+ * nothing. So picture_on() copies the maps to PICTURE_MAPS, in KAKADU_RAM
+ * (free while a picture shows: a level copies its frames there when it
+ * starts, and won.c's lyrics are below it), which the program can write
+ * too, and the layers show them from there. picture_map() is where a
+ * layer's map is, for a picture that changes it as it shows.
  */
 
 #define BG_LEFT		24	/* screen (0, 0) in background raster coordinates */
 #define BG_TOP		16
 
+#define PICTURE_MAPS		0x7c00	/* word address: layer 0's map, then layer 1's */
+#define PICTURE_MAP_WORDS	256	/* 32 tiles a row, 16 rows */
+
+unsigned char* picture_map(short l)
+{
+	return (unsigned char*)((PICTURE_MAPS + l * PICTURE_MAP_WORDS) * 2u);
+}
+
 void picture_on(const unsigned char* map0, const unsigned char* map1)
 {
 	const unsigned char* map[2] = { map0, map1 };
-	short l;
+	short l, i;
 
+	for (l = 0; l < 2; l++)
+	{
+		unsigned short* to = (unsigned short*)picture_map(l);
+		const unsigned short* from = (const unsigned short*)map[l];
+
+		if (from != to)
+			for (i = 0; i < PICTURE_MAP_WORDS; i++)
+				to[i] = from[i];
+	}
 	frame_wait();
 	for (l = 0; l < 2; l++)
 	{
@@ -162,7 +188,7 @@ void picture_on(const unsigned char* map0, const unsigned char* map1)
 		__out(r, 1 | (l << 4) | (3 << 8));	/* on, colours 16 * l, 32 tiles a row */
 		__out(r + 1, 32 + 16 - BG_LEFT);
 		__out(r + 2, 16 - BG_TOP);
-		__out(r + 3, ((unsigned short)map[l] >> 1) - 16 - 1);
+		__out(r + 3, PICTURE_MAPS + l * PICTURE_MAP_WORDS - 16 - 1);
 		__out(r + 4, l ? 0xc000 : 0x8000);
 	}
 	sprites_show();

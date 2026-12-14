@@ -16,10 +16,15 @@
  * way (the title falling, the boxers rising), A or B skips to the end of
  * that.
  *
- * All are 5 bpp sprites (assets/title.h). They use memory the game fills
- * later: the shield, the chain and the boxers go where the enemies will (KAKADU_RAM),
- * the title art where John's frames will (SPRITE_RAM). So the sprites are
- * all put away before the game starts.
+ * The shield is background layer 0: its tiles and map (assets/title.h)
+ * go where the level's tiles will (TILESET0). A screen of shields as
+ * sprites was more than the hardware's sprite controller can draw in a
+ * line (sprite_controller.v): it draws the sprites in order, and those
+ * after the shields (the chains, the title art, the words) were lost.
+ * The rest are 5 bpp sprites. They use memory the game fills later: the
+ * chain and the boxers go where the enemies will (KAKADU_RAM), the title
+ * art where John's frames will (SPRITE_RAM). So the sprites and the layer
+ * are all put away before the game starts.
  *
  * The music, INTRO.IT, plays throughout (music.c), on from the opening
  * crawl, until the level starts its own.
@@ -94,23 +99,25 @@ static const signed char sine[256] = {
 #define SWAY_Y_STEP	3
 
 /*
- * The shields, moved left by sx and up by sy: a column of them to each
- * sprite, read from the strip of them. Moved up, a column needs more rows
- * than the strip has, so its bottom is a second sprite from the top of the
- * strip again (which is a whole number of shields long, so it joins on).
+ * The shields, moved left by sx and up by sy: background layer 0, in
+ * colours 0-15 (shield_bg_palette), 32 tiles a row, written in the vertical
+ * blank. The map is the shield's tiles over and over, so moving it by a
+ * whole shield changes nothing: X and Y move it by less than one. As
+ * kakadu.c's set_layer() places a layer, the map starts a row and a word
+ * early, and X and Y are moved on to match, so that every column on the
+ * screen is read from inside its row.
  */
-static void draw_shields(short sx, short sy)
-{
-	short skip = sy & (SHIELD_H - 1);	/* rows of the strip above the screen */
-	short top = SHIELD_STRIP_H - skip;	/* rows the first sprite shows */
-	short x;
+#define BG_LEFT		24	/* screen (0, 0) in background raster coordinates */
+#define BG_TOP		16
+#define SHIELD_LAYER	(1 | (0 << 4) | (3 << 8))	/* on, colours 0-15, 32 tiles a row */
 
-	for (x = -(sx & (SHIELD_W - 1)); x < SCREEN_W; x += SHIELD_W)
-	{
-		sprite_raw(SHIELD_ADDR + skip * 64, x, 0, SHIELD_W, top, PAL_SHIELD);
-		if (top < SCREEN_H)
-			sprite_raw(SHIELD_ADDR, x, top, SHIELD_W, SCREEN_H - top, PAL_SHIELD);
-	}
+static void shield_layer(short sx, short sy)
+{
+	__out(0x5d00, SHIELD_LAYER);
+	__out(0x5d01, (sx & (SHIELD_W - 1)) + 32 + 16 - BG_LEFT);
+	__out(0x5d02, (sy & (SHIELD_H - 1)) + 16 - BG_TOP);
+	__out(0x5d03, TITLE_SHIELD_MAP - 16 - 1);
+	__out(0x5d04, TITLE_SHIELD_RAM);
 }
 
 /* From 'from' at frame 0 to 'to' at frame n, fast then slowing to a stop */
@@ -157,9 +164,12 @@ short applet_main(short arg)
 	__out(0x5d22, title_palette[0]);	/* the screen's background */
 	load_palette((const short*)title_palette, PAL_TITLE * 16, 32);
 	load_palette((const short*)shield_palette, PAL_SHIELD * 16, 32);
+	load_palette((const short*)shield_bg_palette, 0, 16);
 	/* the music plays on from the crawl (if it wasn't skipped) */
 	flash_copy(TITLE_BG_FLASH, TITLE_BG_RAM, TITLE_BG_WORDS);
 	flash_copy(TITLE_ART_FLASH, TITLE_ART_RAM, TITLE_ART_WORDS);
+	flash_copy(TITLE_SHIELD_FLASH, TITLE_SHIELD_RAM, TITLE_SHIELD_WORDS);
+	__out(0x5d05, 0);	/* no layer 1 */
 	music_start(SONG_INTRO);
 
 	while (1)
@@ -167,6 +177,7 @@ short applet_main(short arg)
 		unsigned short keys = __in(0x1001);
 		unsigned short pressed = keys & ~prev_keys;
 		short y0, frame, chain_x, title_y, boxer_y, bob_y;
+		short sx = sine[sway_x], sy = sine[sway_y];
 
 		prev_keys = keys;
 		if (fade)
@@ -204,7 +215,6 @@ short applet_main(short arg)
 		t = t == CHAIN_SPEED * CHAIN_FRAMES - 1 ? 0 : t + 1;
 
 		sprites_begin();
-		draw_shields(sine[sway_x], sine[sway_y]);
 		sway_x += SWAY_X_STEP;
 		sway_y += SWAY_Y_STEP;
 		/* the chosen one bobs up from where he stands, 0-4 pixels */
@@ -257,7 +267,9 @@ short applet_main(short arg)
 				   CHAIN_W, CHAIN_H, PAL_TITLE);
 		}
 		draw_wide(TITLE_ART_RAM, TITLE_X, title_y, TITLE_W, TITLE_H, PAL_TITLE);
-		frame_end();
+		frame_wait();
+		shield_layer(sx, sy);
+		sprites_show();
 
 		if (fade)
 		{
@@ -266,12 +278,16 @@ short applet_main(short arg)
 			__out(0x5d22, colour_dim(title_palette[0], level));
 			load_palette_dim(title_palette, PAL_TITLE * 16, 32, level);
 			load_palette_dim(shield_palette, PAL_SHIELD * 16, 32, level);
+			load_palette_dim(shield_bg_palette, 0, 16, level);
 			if (fade++ == FADE_OUT)
 				break;
 		}
 	}
 
 	/* off the screen before the game copies its own over them */
-	sprites_off();
+	sprites_begin();
+	frame_wait();
+	__out(0x5d00, 0);
+	sprites_show();
 	return player == PLAYER_PETE ? APPLET_PETE : 0;
 }

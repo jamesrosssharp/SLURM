@@ -670,10 +670,12 @@ for lv in levels:
 #	player game ("JohnBoxer" and "PeteBoxer", walk right), with words
 #	about them in the font (Font.png, see the crawl below): "CHOOSE PLAYER"
 #	and their names; and "PRESS A", and the credits (TITLE_CREDITS), which
-#	fly across before A is pressed. All are 5 bpp sprites.
+#	fly across before A is pressed. All are 5 bpp sprites, but the shield.
 #
-#	The shield is the background, tiled across the screen: a copy of the
-#	title's palette, darkened so the title reads over it. It and the chain
+#	The shield is the background, tiled across the screen: background
+#	layer 0, its tiles and map in TILESET0 (below), in a copy of the
+#	title's palette, darkened so the title reads over it. Its strip (still
+#	in the sheet, unused) and the chain
 #	frames, and the boxers and the words under them, go in a sheet at the
 #	top of KAKADU_RAM (free until the game
 #	starts, when the enemies are copied over them), and the title art in
@@ -841,6 +843,37 @@ if len(sheet) > KAKADU_ROWS:
 title_bg_data = pack_rows(sheet, SHEET_WORDS)
 TITLE_BG_RAM = KAKADU_RAM + KAKADU_ROWS * SHEET_WORDS - len(title_bg_data)
 title_art_data = pack_rows(title_rows, SHEET_WORDS)
+
+# The shield as background layer 0 (title.c), not sprites: a screen of
+# sprites is more than the hardware's sprite controller can draw in a line
+# (sprite_controller.v), and the sprites after the shields (the chains, the
+# title art, the words) were lost. The shield is cut into 16x16 tiles, 4 bpp
+# in its own colours (1 on, in shield_bg_palette; 0 is see-through), in the
+# first row of tiles of TILESET0 (free until a level copies its own tiles
+# there), and after them a map tiled with it, 32 tiles a row (the hardware's
+# shortest), TITLE_SHIELD_ROWS rows: enough for the layer moved down by up
+# to a shield, and for the rows the hardware reads in the vertical blank.
+SHIELD_TILES = SHIELD_W // 16		# a side
+if SHIELD_W < 16 or SHIELD_TILES * SHIELD_TILES > 16:
+	tmx2bg.fail("%s: the shield is %dx%d: as tiles it should be 16x16 to 64x64" % (TITLE_SHEET, SHIELD_W, SHIELD_H))
+shield_cols = sorted({v for row in shield_tile for v in row})
+if len(shield_cols) > 15:
+	tmx2bg.fail("%s: the shield has %d colours: a background tile can have 15" % (TITLE_SHEET, len(shield_cols)))
+shield_num = {c: k + 1 for k, c in enumerate(shield_cols)}
+TITLE_SHIELD_ROWS = 20
+TITLE_SHIELD_MAP = TILESET0 + 16 * SHEET_WORDS	# after the first row of tiles
+title_shield_data = [0] * (16 * SHEET_WORDS)
+for t in range(SHIELD_TILES * SHIELD_TILES):
+	tx, ty = t % SHIELD_TILES, t // SHIELD_TILES
+	for y in range(16):
+		row = shield_tile[ty * 16 + y][tx * 16:tx * 16 + 16]
+		for k in range(4):
+			title_shield_data[y * SHEET_WORDS + t * 4 + k] = sum(
+				shield_num[row[k * 4 + i]] << (4 * i) for i in range(4))
+shield_map = [(c % SHIELD_TILES) + (r % SHIELD_TILES) * SHIELD_TILES
+	      for r in range(TITLE_SHIELD_ROWS) for c in range(32)]
+title_shield_data += [shield_map[k] | shield_map[k + 1] << 8 for k in range(0, len(shield_map), 2)]
+shield_bg_rgb = [shield_rgb[c] for c in shield_cols]
 
 def rgb444_list(rgb):
 	return [(r >> 4) << 8 | (g >> 4) << 4 | (b >> 4) for r, g, b in rgb]
@@ -1440,6 +1473,9 @@ for v in title_bg_data:
 title_art_offset = len(bundle)
 for v in title_art_data:
 	bundle += bytes((v & 0xff, v >> 8))
+title_shield_offset = len(bundle)
+for v in title_shield_data:
+	bundle += bytes((v & 0xff, v >> 8))
 for sc in SCREENS:
 	sc["offsets"] = []
 	for t in sc["tiles"]:
@@ -1745,11 +1781,16 @@ with open("title.h", "w") as f:
 	f.write("#define TITLE_ART_FLASH\t0x%xUL\n" % flash_word(title_art_offset))
 	f.write("#define TITLE_ART_RAM\t0x%04x\n" % SPRITE_RAM)
 	f.write("#define TITLE_ART_WORDS\t%d\n\n" % len(title_art_data))
-	f.write("/* The GST shield, SHIELD_W x SHIELD_H, the background: SHIELD_STRIP_H\n")
-	f.write(" * rows of them one under another */\n")
-	f.write("#define SHIELD_ADDR\t0x%04x\n" % TITLE_BG_RAM)
-	f.write("#define SHIELD_W\t%d\n#define SHIELD_H\t%d\n" % (SHIELD_W, SHIELD_H))
-	f.write("#define SHIELD_STRIP_H\t%d\n\n" % len(shield))
+	f.write("/* The GST shield, SHIELD_W x SHIELD_H, the background: background layer 0,\n")
+	f.write(" * its tiles (4 bpp, shield_bg_palette) and then its map (32 tiles a\n")
+	f.write(" * row, TITLE_SHIELD_ROWS rows, at word TITLE_SHIELD_MAP): copy\n")
+	f.write(" * TITLE_SHIELD_WORDS words from TITLE_SHIELD_FLASH to TITLE_SHIELD_RAM */\n")
+	f.write("#define TITLE_SHIELD_FLASH\t0x%xUL\n" % flash_word(title_shield_offset))
+	f.write("#define TITLE_SHIELD_RAM\t0x%04x\n" % TILESET0)
+	f.write("#define TITLE_SHIELD_WORDS\t%d\n" % len(title_shield_data))
+	f.write("#define TITLE_SHIELD_MAP\t0x%04x\n" % TITLE_SHIELD_MAP)
+	f.write("#define TITLE_SHIELD_ROWS\t%d\n" % TITLE_SHIELD_ROWS)
+	f.write("#define SHIELD_W\t%d\n#define SHIELD_H\t%d\n\n" % (SHIELD_W, SHIELD_H))
 	f.write("/* The chain: CHAIN_FRAMES frames of it turning, side by side, each\n")
 	f.write(" * CHAIN_W x CHAIN_H and joining onto itself top to bottom */\n")
 	f.write("#define CHAIN_ADDR\t0x%04x\n" % (TITLE_BG_RAM + SHIELD_WORDS))
@@ -1778,10 +1819,13 @@ with open("title.h", "w") as f:
 	f.write("#define TITLE_W\t\t%d\n#define TITLE_H\t\t%d\n\n" % (TITLE_W, TITLE_H))
 	f.write("/* 0xRGB, 4 bits a channel; colour 0 is see-through (and title_palette[0]\n")
 	f.write(" * is the screen's background). The chain and the title art use\n")
-	f.write(" * title_palette, the shield shield_palette */\n")
+	f.write(" * title_palette, the boxer not chosen shield_palette (darker); the\n")
+	f.write(" * shield's tiles shield_bg_palette, its colours from shield_palette */\n")
 	f.write(c_array("title_palette", rgb444_list(title_rgb)))
 	f.write("\n")
 	f.write(c_array("shield_palette", rgb444_list(shield_rgb)))
+	f.write("\n")
+	f.write(c_array("shield_bg_palette", [0] + rgb444_list(shield_bg_rgb) + [0] * (15 - len(shield_bg_rgb))))
 
 with open("song.h", "w") as f:
 	f.write("/* song.h: the music, generated by gen-assets.py (it2stream.py), do not edit */\n\n")

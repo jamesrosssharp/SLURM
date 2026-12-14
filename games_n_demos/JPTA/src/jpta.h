@@ -100,7 +100,8 @@ void sprites_off(void);		/* none, from the next vertical blank */
 void load_palette_dim(const unsigned short* pal, short first, short n, short level);
 unsigned short colour_dim(unsigned short rgb, short level);	/* 0xRGB at level/FADE_FULL */
 /* screen.c: a picture for the whole screen, on both background layers */
-void picture_on(const unsigned char* map0, const unsigned char* map1);	/* from the next vertical blank */
+void picture_on(const unsigned char* map0, const unsigned char* map1);	/* from the next vertical blank: the maps copied to video memory */
+unsigned char* picture_map(short layer);	/* the copy the layer shows (32 x 16 tiles): picture_on() copies none onto itself */
 void picture_off(void);
 void picture_colours(const unsigned short* pal0, const unsigned short* pal1, short level);
 

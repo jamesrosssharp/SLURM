@@ -21,19 +21,18 @@
 #define FADE		32	/* frames to fade in, and out */
 #define SHOW		(6 * 60)	/* frames to show it, unless A or B */
 
-static unsigned char map1[sizeof(gameover_map1)] __attribute__((aligned(2)));
-
 short applet_main(short arg)
 {
 	unsigned short prev_keys = __in(0x1001);	/* a key held from before doesn't count */
 	unsigned short s = last_score;
+	unsigned char* map1 = picture_map(1);	/* as the hardware shows it */
 	short i, t;
 
 	(void)arg;
 	picture_colours(gameover_palette0, gameover_palette1, 0);
 	flash_copy(GAMEOVER_TILES0_FLASH, TILESET0, GAMEOVER_TILES0_WORDS);
 	flash_copy(GAMEOVER_TILES1_FLASH, TILESET1, GAMEOVER_TILES1_WORDS);
-	for (i = 0; i < (short)sizeof(map1); i++)
+	for (i = 0; i < (short)sizeof(gameover_map1); i++)
 		map1[i] = gameover_map1[i];
 	for (i = 4; i >= 0; i--)
 	{

@@ -13,7 +13,12 @@
  *	0x7300 - 0x7fff	the music's buffers (the resident program's)
  *	0x8000 - 0xffff	KAKADU_RAM: the enemies' frames (and in video memory
  *			at KAKADU_VRAM, those that don't fit), or the crawl's
- *			or the title's pictures
+ *			or the title's pictures, or a picture's maps (screen.c)
+ *
+ * The background layers and the sprites read only video memory: byte
+ * 0x8000 on (word 0x4000), not the memory below (slurm16_memory_arbiter.v).
+ * A layer's map in the applet's memory is never read, and the layer shows
+ * nothing, so the maps go up there too (screen.c, kakadu.c).
  *
  * An applet starts with a header (src/applets/header.asm): the address of
  * its applet_main(). The loader calls that with an argument, and it returns

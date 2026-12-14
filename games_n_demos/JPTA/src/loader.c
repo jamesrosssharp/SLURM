@@ -80,6 +80,7 @@ int main(void)
 	__out(0x5f02, 1);		/* 320x240 */
 	__out(0x5d20, 0);		/* no copper */
 	__out(0x5d21, 0);		/* no mirror */
+	__out(0x5d24, 0x800f);		/* opaque, whatever the palettes' alpha (copper.v) */
 
 	for (i = 0; i < 256; i++)
 		load_sprite_x(i, 0);

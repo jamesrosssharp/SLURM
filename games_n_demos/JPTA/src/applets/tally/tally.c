@@ -36,7 +36,7 @@
 
 #define N_NUMBERS	4
 
-static unsigned char map1[sizeof(tally_map1)] __attribute__((aligned(2)));
+static unsigned char* map1;	/* layer 1's map, as the hardware shows it (picture_map()) */
 
 /* Each number's first tile (column, row) and digits, in the order they count */
 static const unsigned char where[N_NUMBERS][3] = {
@@ -102,7 +102,8 @@ short applet_main(short arg)
 	picture_colours(tally_palette0, tally_palette1, 0);
 	flash_copy(TALLY_TILES0_FLASH, TILESET0, TALLY_TILES0_WORDS);
 	flash_copy(TALLY_TILES1_FLASH, TILESET1, TALLY_TILES1_WORDS);
-	for (i = 0; i < (short)sizeof(map1); i++)
+	map1 = picture_map(1);
+	for (i = 0; i < (short)sizeof(tally_map1); i++)
 		map1[i] = tally_map1[i];
 	for (i = 0; i < N_NUMBERS; i++)
 		put(i, 0, 1);

@@ -12,9 +12,10 @@
  *
  * The maps (LEVEL_W x LEVEL_H tiles, a byte each) stay in flash with the
  * rest of the asset bundle. Only a window of 32 x 24 tiles of each is in
- * memory, where the layers show it from and the collision tests read it,
- * and as the view moves the window is copied again by DMA, further along or
- * up or down (see "The map window" below). Enemies and power ups off the
+ * memory, twice: in video memory, where the layers show it from, and in
+ * the applet's, where the collision tests read it. As the view moves the
+ * window is copied again by DMA, further along or up or down (see "The map
+ * window" below). Enemies and power ups off the
  * screen sleep, and those outside the window are taken away until it comes
  * back to them (actors.c), so nothing needs the map outside the window.
  *
@@ -41,7 +42,8 @@
  * flash and the one on show is copied there by DMA. The enemy and power up
  * frames (kakadu.h) are copied by DMA at the start to KAKADU_RAM, in the
  * top half of the program's memory, which it doesn't use, and any that
- * don't fit there to KAKADU_VRAM, between the last tile and John's.
+ * don't fit there to KAKADU_VRAM, between the last tile and John's. The
+ * map window the layers show is beside John's frames in SPRITE_RAM.
  */
 
 #include <game_io.h>
@@ -71,21 +73,38 @@
 
 /*
  * The map window: map columns win_col to win_col + WIN_W - 1 and rows
- * win_row to win_row + WIN_H - 1 of both backgrounds, in one of two
- * buffers. The hardware shows the front one; a new window is copied into
- * the other, which it isn't reading, and the layers move over to it at the
- * next vblank (as John's frames do).
+ * win_row to win_row + WIN_H - 1 of both backgrounds.
+ *
+ * The layers can only read video memory, the upper three banks (word
+ * 0x4000 on: slurm16_memory_arbiter.v); a layer reading the applet's memory
+ * gets no answer, and shows nothing. So the window the layers show is in
+ * video memory, in one of two buffers: the hardware shows the front one;
+ * a new window is copied into the other, which it isn't reading, and the
+ * layers move over to it at the next vblank (as John's frames do). They
+ * are in SPRITE_RAM beside John's frames, which are in words 0 to
+ * 2 * SLOT_WORDS - 1 of its rows: a layer's map there is 128 tiles a row
+ * (stride code 1: 64 words, a row of SPRITE_RAM), of which the window
+ * uses the first WIN_W, layer 0's from word 32 and layer 1's from word 48;
+ * buffer 0 in rows 0 to WIN_H - 1, buffer 1 in the WIN_H rows under it.
+ * The collision tests read a copy of the window in the applet's memory
+ * (win_map), copied with it: only one, as nothing reads the one before.
  *
  * The window is moved only when the screen comes within WIN_EDGE columns
  * or rows of its edge, and then put back around the middle of the screen:
  * copying a window is 48 DMAs (a row of each layer at a time), so it's done
  * every two or three columns or rows rather than every one.
  */
-#define WIN_STRIDE	3			/* layer stride code for 32 tiles */
 #define WIN_WORDS	(WIN_W / 2 * WIN_H)	/* a window of one background */
 #define WIN_EDGE	3			/* columns and rows kept beyond the screen */
 
-static unsigned short win_map[2][2][WIN_WORDS];	/* [buffer][background] */
+#define VWIN_STRIDE	1			/* layer stride code for 128 tiles */
+#define VWIN_ROW	64			/* words from a row to the next */
+#define VWIN(buf, l)	(SPRITE_RAM + 32 + (l) * (WIN_W / 2) + (buf) * WIN_H * VWIN_ROW)
+
+_Static_assert(WIN_W / 2 * 2 <= VWIN_ROW - 32, "both layers' windows beside John's frames");
+_Static_assert(2 * WIN_H <= 64, "both buffers in SPRITE_RAM's 64 rows");
+
+static unsigned short win_map[2][WIN_WORDS];	/* [background]: for the collision tests */
 static short win_col = -WIN_W, win_row;		/* none yet */
 static short win_front;
 
@@ -114,16 +133,16 @@ static unsigned short layer_reg[2][5];	/* written at the next vblank */
  * Y can't be negative, so the map is started a whole row early (above the
  * top of the screen) and Y moved down by a row to match.
  */
-static void set_layer(short layer, const unsigned short* map, unsigned short tileset,
+static void set_layer(short layer, unsigned short map, unsigned short tileset,
 		      short x, short y)
 {
 	unsigned short* r = layer_reg[layer];
 	short k = (BG_TOP + 15) / 16;		/* rows to start early */
 
-	r[0] = BG_ENABLE | BG_PAL(0) | BG_STRIDE(WIN_STRIDE);
+	r[0] = BG_ENABLE | BG_PAL(0) | BG_STRIDE(VWIN_STRIDE);
 	r[1] = (x & 31) + 32 + 16 - BG_LEFT;
 	r[2] = y + k * 16 - BG_TOP;
-	r[3] = WORD_ADDR(map) - k * (WIN_W / 2) + (x >> 5) - 1;
+	r[3] = map - k * VWIN_ROW + (x >> 5) - 1;	/* map: its word address */
 	r[4] = tileset;
 }
 
@@ -133,8 +152,8 @@ static void set_camera(short x, short y)
 {
 	x -= win_col * 16;
 	y -= win_row * 16;
-	set_layer(0, win_map[win_front][0], TILESET0, x, y);
-	set_layer(1, win_map[win_front][1], TILESET1, x, y);
+	set_layer(0, VWIN(win_front, 0), TILESET0, x, y);
+	set_layer(1, VWIN(win_front, 1), TILESET1, x, y);
 }
 
 /*
@@ -181,6 +200,8 @@ static const struct look* me = &looks[PLAYER_JOHN];
  */
 
 #define SLOT_WORDS	16		/* slots side by side in the 64 word rows */
+
+_Static_assert(JOHN_WORDS <= SLOT_WORDS && 2 * SLOT_WORDS <= 32, "John's slots left of the map window (VWIN)");
 
 static short slot_frame[2] = { -1, -1 };	/* frame in each slot */
 static short shown;				/* slot the hardware is showing */
@@ -294,7 +315,8 @@ static const unsigned char* map0;
 static const unsigned char* map1;
 
 /* Copy the window from map column col (even) and row 'row' into the back
- * buffer, and make it the front; then the enemies and power ups in it */
+ * buffer, and make it the front, and into win_map; then the enemies and
+ * power ups in it */
 static void load_window(short col, short row)
 {
 	short back = win_front ^ 1;
@@ -303,19 +325,22 @@ static void load_window(short col, short row)
 	for (l = 0; l < 2; l++)
 	{
 		unsigned long from = level_flash[l] + (unsigned long)row * (LEVEL_W / 2) + col / 2;
-		unsigned short to = WORD_ADDR(win_map[back][l]);
+		unsigned short to = WORD_ADDR(win_map[l]);
+		unsigned short vto = VWIN(back, l);
 		for (r = 0; r < WIN_H; r++)
 		{
+			flash_copy(from, vto, WIN_W / 2);
 			flash_copy(from, to, WIN_W / 2);
 			from += LEVEL_W / 2;
 			to += WIN_W / 2;
+			vto += VWIN_ROW;
 		}
 	}
 	win_front = back;
 	win_col = col;
 	win_row = row;
-	map0 = (const unsigned char*)win_map[back][0];
-	map1 = (const unsigned char*)win_map[back][1];
+	map0 = (const unsigned char*)win_map[0];
+	map1 = (const unsigned char*)win_map[1];
 	actors_window(col, row);
 }
 
