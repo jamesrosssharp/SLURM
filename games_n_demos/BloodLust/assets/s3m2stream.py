@@ -423,8 +423,13 @@ def loudest(stream, samples, channels):
 			if not ch[c]:
 				continue
 			s, pos, frac, step, v = ch[c]
-			at = (frac + step * k) >> 16
-			mix += padded_data[s][pos + at] * v
+			at = frac + step * k
+			s0 = padded_data[s][pos + (at >> 16)]
+			s1 = padded_data[s][pos + (at >> 16) + 1]
+			# between s0 and s1 by the fraction, as music.asm: the high
+			# half of (s1 - s0) 2v times frac / 2 (the filter after it
+			# can't make the mix louder)
+			mix += s0 * v + (((s1 - s0) * 2 * v * ((at & 0xffff) >> 1)) >> 16)
 			adv = (frac + step * BLOCK)
 			pos += adv >> 16
 			frac = adv & 0xffff

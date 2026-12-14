@@ -2,10 +2,12 @@
 //
 // The audio core plays a 512 sample ring buffer and interrupts each time it
 // crosses into the other half. audio_handler mixes 256 samples of each
-// channel sounding into music_mixbuf, copies them into the half just
-// played, then calls music_block() (music.c), which queues the flash reads
-// for the next block and starts the first. flash_handler starts each of
-// the others as the one before it is done.
+// channel sounding into music_mixbuf, copies them through a low pass
+// filter into the half just played, then calls music_block() (music.c),
+// which queues the flash reads for the next block and starts the first.
+// flash_handler starts each of the others as the one before it is done.
+//
+// The mixing and the filter are JPTA's (games_n_demos/JPTA/src/music.asm).
 //
 // A channel (struct mix_chan, music.c), all 16 bit:
 //
@@ -66,6 +68,13 @@ audio_handler:
 	iret
 
 // Mix the channels and copy them to the audio core. Clobbers r1 - r12.
+//
+// Each output sample is between the sample byte a channel is at (s0) and
+// the next (s1), as far as the fraction (frac) says: s0 vol + (s1 - s0)
+// vol frac, the second part as (s1 - s0) 2vol (it fits 16 bits) times
+// frac / 2 (so that it is positive), the high half of a signed multiply
+// (mulu). The reads (music.c) take in the byte after the last.
+// s3m2stream.py's loudest() mixes the same way.
 music_mix:
 	mov	r12, mix_chans
 	ld	r11, [mix_n_chans]
@@ -79,12 +88,22 @@ music_mix.chan:
 	ld	r4, [r12, 4]
 	ld	r5, [r12, 6]
 	ld	r6, [r12, 8]
+	mov	r1, r6
+	add	r1, r1			// 2 vol
+	mov	x120, r1
 	mov	r1, music_mixbuf
 	mov	r7, 256
 
 music_mix.loop:
-	ldbsx	r9, [r2]		// the sample, at the volume
-	mul	r9, r6
+	ldbsx	r9, [r2]		// s0
+	ldbsx	r8, [r2, 1]		// s1
+	sub	r8, r9
+	mul	r8, x120		// (s1 - s0) 2 vol
+	mov	r10, r3
+	lsr	r10			// frac / 2
+	mulu	r8, r10			// (s1 - s0) vol frac
+	mul	r9, r6			// s0 vol
+	add	r9, r8
 	ld	r10, [r1, 0]
 	add	r10, r9
 	st	[r1, 0], r10
@@ -102,22 +121,49 @@ music_mix.next:
 	sub	r11, 1
 	bnz	music_mix.chan
 
-	// Copy to the half of the buffer the audio core is not playing (the
-	// song is mono), emptying the mix buffer for next time
+// Copy the block mixed to the half of the buffer the audio core is not
+// playing (the song is mono), emptying the mix buffer for the next.
+//
+// On the way it goes through a low pass filter, to take the edge off the
+// harmonics the mixing makes: two one pole stages, each y += 3/4 (x - y)
+// (-3 dB at 5.4 kHz; the two, about 3.5 kHz, and -12 dB an octave above).
+// Each y is kept at half the scale (music_lp, music_lp2), so that x - y
+// can't overflow. For one stage, or another cutoff: with one asr in a
+// stage it is about 2.7 kHz, with three 8.1 kHz.
 	in	r2, [r0, AUDIO_RIGHT_PTR]
 	and	r2, 0x100
 	xor	r2, 0x100
 	mov	r1, music_mixbuf
+	ld	r3, [music_lp]
+	ld	r4, [music_lp2]
 	mov	r11, 256
 music_mix.out:
 	ld	r9, [r1, 0]
 	st	[r1, 0], r0
+	asr	r9			// x / 2
+	sub	r9, r3			// d = x / 2 - y
+	mov	r10, r9
+	asr	r10			// d / 4
+	asr	r10
+	sub	r9, r10			// y += 3/4 d
+	add	r3, r9
+	mov	r9, r3			// the second stage, from the first's y
+	sub	r9, r4
+	mov	r10, r9
+	asr	r10
+	asr	r10
+	sub	r9, r10
+	add	r4, r9
+	mov	r9, r4
+	add	r9, r9			// back to the full scale
 	out	[r2, AUDIO_LEFT_RAM], r9
 	out	[r2, AUDIO_RIGHT_RAM], r9
 	add	r1, 2
 	add	r2, 1
 	sub	r11, 1
 	bnz	music_mix.out
+	st	[music_lp], r3
+	st	[music_lp2], r4
 	ret
 
 // A flash read is done: start the next one queued (dma_q, music.c)
@@ -168,6 +214,10 @@ flash_handler.done:
 
 music_mixbuf:
 	.times 512 db 0
+music_lp:				// the filter's stages' last outputs, at half scale
+	.times 2 db 0
+music_lp2:
+	.times 2 db 0
 
 	.global audio_handler
 	.global flash_handler
