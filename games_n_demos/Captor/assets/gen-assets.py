@@ -358,6 +358,44 @@ ace1 = picture("Ace1.png")
 ace2 = picture("Ace2.png")
 
 #
+#	The panorama (video.c) shows Ace1 and Ace2 side by side on the 640x480
+#	screen. Both as sprites would be 640 pixels of sprites on a line, more
+#	than the hardware's sprite controller can draw in one (it draws about
+#	half that), so Ace1 is sprites and Ace2 is a background layer: its
+#	16x16 tiles (each different one once, 0 being see-through as in a
+#	sprite; tile 255 is empty to the hardware), in a sheet 16 tiles across
+#	for the tile set's place, and a map 64 tiles a row, ACE2_MAP_ROWS rows,
+#	the picture from row ACE2_MAP_ROW and column ACE2_MAP_COL, empty around
+#	it, for map_buf1's place.
+#
+
+ACE2_MAP_ROWS = 32			# map_buf1: 64 x 32
+ACE2_MAP_ROW = 9			# rows above the picture
+ACE2_MAP_COL = 22			# columns left of it
+apx = ace2.load()
+ace2_tiles, ace2_index = [], {}
+ace2_map = [255] * (MAP_W * ACE2_MAP_ROWS)
+for ty in range((ace2.height + 15) // 16):
+	for tx in range(ace2.width // 16):
+		t = tuple(apx[tx * 16 + i, ty * 16 + j] & 15 if ty * 16 + j < ace2.height else 0
+			  for j in range(16) for i in range(16))
+		if not any(t):
+			continue
+		if t not in ace2_index:
+			ace2_index[t] = len(ace2_tiles)
+			ace2_tiles.append(t)
+		ace2_map[(ACE2_MAP_ROW + ty) * MAP_W + ACE2_MAP_COL + tx] = ace2_index[t]
+assert len(ace2_tiles) < 255, "Ace2.png has %d different tiles" % len(ace2_tiles)
+assert ACE2_MAP_COL + ace2.width // 16 <= MAP_W
+assert ACE2_MAP_ROW + (ace2.height + 15) // 16 <= ACE2_MAP_ROWS
+ace2_sheet = Image.new("P", (256, (len(ace2_tiles) + 15) // 16 * 16))
+spx = ace2_sheet.load()
+for n, t in enumerate(ace2_tiles):
+	for j in range(16):
+		for i in range(16):
+			spx[(n % 16) * 16 + i, (n // 16) * 16 + j] = t[j * 16 + i]
+
+#
 #	Output
 #
 
@@ -384,7 +422,8 @@ bundle = [
 	("TITLE", padded(pack4(title), 32768)),
 	("MAGNUS", padded(pack4(magnus), 32768)),
 	("ACE1", padded(pack4(ace1), 32768)),
-	("ACE2", padded(pack4(ace2), 32768)),
+	("ACE2_TILES", pack4(ace2_sheet)),
+	("ACE2_MAP", bytes(ace2_map)),
 ]
 songs, songs_h, songs_report = fmsongs.build("songs")
 bundle.append(("SONGS", songs))
@@ -402,6 +441,12 @@ with open("bundle.bin", "wb") as f, open("bundle.h", "w") as h:
 	h.write("\n#define MAP_W\t\t%d\n#define MAP_H\t\t%d\n" % (MAP_W, MAP_H))
 	for (n, img) in [("TITLE", title), ("MAGNUS", magnus), ("ACE1", ace1), ("ACE2", ace2)]:
 		h.write("#define %s_ROWS\t%d\n" % (n, img.height))
+	h.write("\n/* Ace2 as a background layer: copy ACE2_TILES_WORDS words from\n")
+	h.write(" * FLASH_ACE2_TILES to the tile set, and ACE2_MAP_WORDS from FLASH_ACE2_MAP\n")
+	h.write(" * to a map buffer; the picture is at ACE2_MAP_COL, ACE2_MAP_ROW in it */\n")
+	h.write("#define ACE2_TILES_WORDS\t%d\n" % (len(pack4(ace2_sheet)) // 2))
+	h.write("#define ACE2_MAP_WORDS\t%d\n" % (len(ace2_map) // 2))
+	h.write("#define ACE2_MAP_ROW\t%d\n#define ACE2_MAP_COL\t%d\n" % (ACE2_MAP_ROW, ACE2_MAP_COL))
 	h.write("\n/* The text layer's tile set: the font rows of the tile set */\n")
 	h.write("#define FONT_TILESET\t0x%x\n" % (TILE_BASE + FONT_Y * 64))
 	h.write("\n#endif\n")

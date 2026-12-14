@@ -91,23 +91,39 @@ __sleep:
 	sleep
 	ret	
 
+// The interrupt handlers keep r1 as they found it: an interrupt comes
+// between any two instructions, and the compiler keeps values in r1 (the
+// flags the CPU keeps itself). audio_handler (fm.asm) saves what it uses.
+
 dummy_handler:
+	sub r13, 2
+	st [r13, 0], r1
 	mov r1, 0xffff
 	out [r0, 0x7001], r1
+	ld r1, [r13, 0]
+	add r13, 2
 	iret
 
 flash_handler:
+	sub r13, 2
+	st [r13, 0], r1
 	mov r1, 1
 	st [flash_complete], r1
 	mov r1, 8
 	out [r0, 0x7001], r1
+	ld r1, [r13, 0]
+	add r13, 2
 	iret
 
 vsync_handler:
+	sub r13, 2
+	st [r13, 0], r1
 	mov r1, 1
 	st [vsync], r1
 	mov r1, 2
 	out [r0, 0x7001], r1
+	ld r1, [r13, 0]
+	add r13, 2
 	iret
 
 

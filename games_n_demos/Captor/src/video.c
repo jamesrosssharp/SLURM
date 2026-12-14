@@ -7,10 +7,31 @@
  * pictures over them by DMA from the asset bundle in flash, and the sprite
  * sheet and tile set are loaded back afterwards.
  *
- * Background layer 0 (in front) is the text layer: 8x8 characters from the
- * font rows of the tile set, in a 128x60 tile map. Background layer 1 is the
- * map: 16x16 tiles in a 64 tile wide window of 32 rows, streamed from flash
- * into one of two buffers while the other is displayed.
+ * The hardware's limits (gfx.v, background_controller2.v,
+ * sprite_controller.v) shape what goes where. Each line, in either mode,
+ * has about 800 cycles: the background fetches 44 tiles of layer 0 and
+ * then layer 1's, about 12 cycles a 16x16 tile (8 pixels for an 8x8 one)
+ * and 5 for an empty one (255); the sprites take about 2 cycles a sprite
+ * and 2 a pixel. Whatever doesn't fit in a line is not drawn.
+ *
+ * The game screen (640x480) shows all 40 columns of the map, so the map
+ * alone fills the background's line: it is layer 0, 16x16 tiles in a 64
+ * tile wide window of 32 rows, streamed from flash into one of two buffers
+ * while the other is displayed. A text layer as well (88 8x8 tiles a
+ * line, even when empty) would leave the map no time for the right of the
+ * screen, so there the text is sprites, one a character, from the font in
+ * the tile set, put before the game's own each frame so that they are
+ * always drawn.
+ *
+ * The story screens (320x240) have no map: background layer 0 is the text
+ * layer, 8x8 characters from the font rows of the tile set, in a 128x60
+ * tile map, and the picture is sprites. The panorama (640x480) is a
+ * picture each side: Ace1 sprites, 640 cycles a line, and Ace2 background
+ * layer 0, as two pictures of sprites would be twice what a line has.
+ *
+ * Sprites and layers read only video memory, from word 0x4000 (byte
+ * 0x8000) on: the tile maps are in .hidata (assets.asm), and so are the
+ * sprites' shadow registers, to save the memory below.
  */
 
 #include <game_io.h>
@@ -148,12 +169,12 @@ void flash_load(unsigned long from, unsigned short to, unsigned short words)
  * copied to the hardware at the start of the next vertical blank.
  */
 
-#define MAX_SPRITES	160
+#define MAX_SPRITES	256	/* the hardware's: the text takes up to about 100 */
 
-static unsigned short shadow_x[MAX_SPRITES];
-static unsigned short shadow_y[MAX_SPRITES];
-static unsigned short shadow_h[MAX_SPRITES];
-static unsigned short shadow_a[MAX_SPRITES];
+static unsigned short shadow_x[MAX_SPRITES] __attribute__((section(".hidata")));
+static unsigned short shadow_y[MAX_SPRITES] __attribute__((section(".hidata")));
+static unsigned short shadow_h[MAX_SPRITES] __attribute__((section(".hidata")));
+static unsigned short shadow_a[MAX_SPRITES] __attribute__((section(".hidata")));
 
 static short n_sprites;		/* sprites in the frame being built */
 static short n_ready;		/* sprites in the finished frame */
@@ -174,9 +195,12 @@ static void sprite_raw(unsigned short addr, short x, short y, short w, short h,
 	n_sprites++;
 }
 
+static void text_sprites(void);
+
 void sprite_begin(void)
 {
 	n_sprites = 0;
+	text_sprites();
 }
 
 void sprite_draw_w(const struct sprite_frame* f, short x, short y, short pal, short max_w)
@@ -228,12 +252,17 @@ void sprite_end(void)
 
 static const unsigned char* const font = FONT_MAP;
 
+static short text_as_sprites;			/* the game screen's */
+static unsigned char text_row_used[TEXT_ROWS];	/* a row may have characters */
+
 void text_clear(void)
 {
 	unsigned short* p = (unsigned short*)text_map;
 	short i;
 	for (i = 0; i < TEXT_STRIDE * TEXT_ROWS / 2; i++)
 		p[i] = 0xffff;
+	for (i = 0; i < TEXT_ROWS; i++)
+		text_row_used[i] = 0;
 }
 
 void text_clear_row(short row)
@@ -242,11 +271,13 @@ void text_clear_row(short row)
 	short i;
 	for (i = 0; i < TEXT_STRIDE / 2; i++)
 		p[i] = 0xffff;
+	text_row_used[row] = 0;
 }
 
 void text_print(short col, short row, const char* s)
 {
 	unsigned char* p = &text_map[row * TEXT_STRIDE + col];
+	text_row_used[row] = 1;
 	while (*s && col < mode->cols)
 	{
 		unsigned char c = *s++;
@@ -254,6 +285,31 @@ void text_print(short col, short row, const char* s)
 			c -= 32;
 		*p++ = (c >= 32 && c < 128) ? font[c - 32] : 255;
 		col++;
+	}
+}
+
+/* The game screen's text, as sprites: each character an 8x8 sprite from
+ * the font (8x8 glyphs, 32 a row of the tile set, 64 words a row of pixels) */
+static void text_sprites(void)
+{
+	short row, col;
+
+	if (!text_as_sprites)
+		return;
+	for (row = 0; row < TEXT_ROWS; row++)
+	{
+		const unsigned char* p = &text_map[row * TEXT_STRIDE];
+
+		if (!text_row_used[row])
+			continue;
+		for (col = 0; col < mode->cols; col++)
+		{
+			unsigned char t = p[col];
+
+			if (t != 255)
+				sprite_raw(FONT_TILESET + (t >> 5) * 8 * 64 + (t & 31) * 2,
+					   col * 8, row * 8, 8, 8, PAL_TEXT, 1);
+		}
 	}
 }
 
@@ -340,11 +396,13 @@ static void map_load(short row, short buf)
 		  MAP_W / 2 * MAP_WIN_ROWS);
 }
 
+/* The map is layer 0, on the game screen only */
 static void map_update_regs(void)
 {
 	cam_y = (long)win_row * 16 + sub_y;
-	bg_layer(1, map_on ? (BG_ENABLE | BG_PAL(PAL_TILES) | BG_STRIDE(2)) : 0,
-		 cam_x, sub_y, 16, MAP_W, map_buffer(front), TILE_SET);
+	if (map_on)
+		bg_layer(0, BG_ENABLE | BG_PAL(PAL_TILES) | BG_STRIDE(2),
+			 cam_x, sub_y, 16, MAP_W, map_buffer(front), TILE_SET);
 }
 
 /*
@@ -469,6 +527,15 @@ static void set_mode(short m)
 	__out(0x5f02, m);
 }
 
+/* Both layers off, until a screen turns on its own */
+static void layers_off(void)
+{
+	short l, i;
+	for (l = 0; l < 2; l++)
+		for (i = 0; i < 5; i++)
+			layer_reg[l][i] = 0;
+}
+
 void screen_game(void)
 {
 	flash_wait();
@@ -480,8 +547,9 @@ void screen_game(void)
 	flash_wait();
 	sheet_lost = tiles_lost = 0;
 	set_mode(0);
+	layers_off();
 	text_clear();
-	text_layer(1);
+	text_as_sprites = 1;
 	map_on = 1;
 	map_update_regs();
 }
@@ -505,7 +573,8 @@ void screen_picture(short pic)
 	sprites_off();
 	set_mode(1);
 	map_on = 0;
-	map_update_regs();
+	text_as_sprites = 0;
+	layers_off();
 	text_clear();
 	text_layer(1);
 	set_palette(pal[pic], PAL_IMAGE_A);
@@ -524,18 +593,23 @@ void screen_panorama(void)
 	sprites_off();
 	set_mode(0);
 	map_on = 0;
-	map_update_regs();
-	text_layer(0);		/* the font is in the tile set, which is replaced */
+	text_as_sprites = 0;	/* the font is in the tile set, which is replaced */
+	layers_off();
 	set_palette(ace1_palette, PAL_IMAGE_A);
 	set_palette(ace2_palette, PAL_IMAGE_B);
 	flash_dma(FLASH_ACE1, SPRITE_SHEET, ACE1_ROWS * 80);
-	flash_dma(FLASH_ACE2, TILE_SET, ACE2_ROWS * 80);
+	flash_dma(FLASH_ACE2_TILES, TILE_SET, ACE2_TILES_WORDS);
+	flash_dma(FLASH_ACE2_MAP, WORD_ADDR(map_buf1), ACE2_MAP_WORDS);
 	flash_wait();
 	sheet_lost = tiles_lost = 1;
 
+	/* Ace2's top left at screen 320, (SCREEN_H - ACE2_ROWS) / 2 */
+	bg_layer(0, BG_ENABLE | BG_PAL(PAL_IMAGE_B) | BG_STRIDE(2),
+		 ACE2_MAP_COL * 16 - 320, ACE2_MAP_ROW * 16 - (SCREEN_H - ACE2_ROWS) / 2,
+		 16, MAP_W, map_buf1, TILE_SET);
+
 	sprite_begin();
 	picture_strips(SPRITE_SHEET, 0, (SCREEN_H - ACE1_ROWS) / 2, ACE1_ROWS, PAL_IMAGE_A);
-	picture_strips(TILE_SET, 320, (SCREEN_H - ACE2_ROWS) / 2, ACE2_ROWS, PAL_IMAGE_B);
 	sprite_end();
 }
 
