@@ -28,12 +28,24 @@
 AUDIO_RIGHT_PTR	equ	0x3402
 AUDIO_LEFT_RAM	equ	0x3000
 AUDIO_RIGHT_RAM	equ	0x3200
+INT_ENABLE	equ	0x7000
 INT_CLEAR	equ	0x7001
+INT_VSYNC	equ	2
 INT_AUDIO	equ	4
 INT_FLASH	equ	8
 
+// The mixing takes long enough (a block's, 30-40k cycles, more than the
+// vertical blank) that the vsync interrupt mustn't wait for it, or the
+// frame's registers (vblank_hook, top.asm) would go out after the blank
+// and tear the screen. So while they mix, the handlers let it in, and only
+// it: they mask the others, which stay pending until the mask is put back,
+// and turn the interrupts on. An interrupt overwrites the interrupt link
+// register (r14) and the copy of the flags and imm that iret restores, so
+// the handlers keep those, and the mask, on the stack (26, 28, 30), and
+// put them back with the interrupts off again.
+
 audio_handler:
-	sub	r13, 26
+	sub	r13, 32
 	st	[r13, 0], r1
 	st	[r13, 2], r2
 	st	[r13, 4], r3
@@ -51,9 +63,23 @@ audio_handler:
 	mov	r1, INT_AUDIO
 	out	[r0, INT_CLEAR], r1
 
+	stix	r2			// vsync may come while mixing
+	st	[r13, 26], r2
+	st	[r13, 28], r14
+	in	r2, [r0, INT_ENABLE]
+	st	[r13, 30], r2
+	mov	r2, INT_VSYNC
+	out	[r0, INT_ENABLE], r2
+	sti
 	bl	music_finish
 	bl	music_out
 	bl	music_block
+	cli				// and no more
+	ld	r2, [r13, 30]
+	out	[r0, INT_ENABLE], r2
+	ld	r14, [r13, 28]
+	ld	r2, [r13, 26]
+	rsix	r2
 
 	ld	r1, [r13, 0]
 	ld	r2, [r13, 2]
@@ -68,7 +94,7 @@ audio_handler:
 	ld	r11, [r13, 20]
 	ld	r12, [r13, 22]
 	ld	r15, [r13, 24]
-	add	r13, 26
+	add	r13, 32
 	iret
 
 // Mix the channel at r12 into music_mixbuf, moving it on a block. Each
@@ -183,7 +209,7 @@ music_out.loop:
 // A flash read is done: start the next one queued (dma_q, music.c), then
 // mix the channel this one read
 flash_handler:
-	sub	r13, 28
+	sub	r13, 32
 	st	[r13, 0], r1
 	st	[r13, 2], r2
 	st	[r13, 4], r3
@@ -243,7 +269,21 @@ flash_handler.mix:
 	st	[r13, 22], r15
 	st	[r13, 24], r11
 	mov	r12, r3
+	stix	r2			// vsync may come while mixing
+	st	[r13, 26], r2
+	st	[r13, 28], r14
+	in	r2, [r0, INT_ENABLE]
+	st	[r13, 30], r2
+	mov	r2, INT_VSYNC
+	out	[r0, INT_ENABLE], r2
+	sti
 	bl	music_mix_one
+	cli				// and no more
+	ld	r2, [r13, 30]
+	out	[r0, INT_ENABLE], r2
+	ld	r14, [r13, 28]
+	ld	r2, [r13, 26]
+	rsix	r2
 	ld	r4, [r13, 6]
 	ld	r5, [r13, 8]
 	ld	r6, [r13, 10]
@@ -264,7 +304,7 @@ flash_handler.done:
 	ld	r1, [r13, 0]
 	ld	r2, [r13, 2]
 	ld	r3, [r13, 4]
-	add	r13, 28
+	add	r13, 32
 	iret
 
 	.section musicbuf

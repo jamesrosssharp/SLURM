@@ -84,8 +84,12 @@ void sprites_begin(void)
 	n_sprites = 0;
 }
 
+/* The start of the next vertical blank, not one already past: a frame
+ * that took too long waits for the next blank rather than going out in
+ * the middle of the screen */
 void frame_wait(void)
 {
+	vsync = 0;
 	while (!vsync)
 		__sleep();
 	vsync = 0;

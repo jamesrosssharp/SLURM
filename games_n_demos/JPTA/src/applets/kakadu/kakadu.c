@@ -256,17 +256,43 @@ void sprite_frame(short f, short x, short y, short pal)
 	}
 }
 
-/* Show the frame at the next vertical blank: the layers and the sprites
- * together */
-static void show(void)
+/*
+ * Show the frame at the next vertical blank: the layers, the sprites
+ * and, while it fades in, the colours, together. The vsync interrupt writes them itself (vblank_hook,
+ * loader.c), at the start of the blank: the main program can be held up
+ * past the blank by the music's interrupts, and the layers written late
+ * tore the screen. show() hands it the frame and waits until it's out.
+ */
+extern void (*volatile vblank_hook)(void);
+static volatile short posted;
+static short fade_level = -1;	/* the colours' for the frame; -1: as they are */
+
+static void level_palettes(short level);
+
+static void vblank_show(void)
 {
 	short l, i;
 
-	frame_wait();
+	if (!posted)
+		return;
+	if (fade_level >= 0)
+	{
+		level_palettes(fade_level);
+		fade_level = -1;
+	}
 	for (l = 0; l < 2; l++)
 		for (i = 0; i < 5; i++)
 			__out(0x5d00 + l * 5 + i, layer_reg[l][i]);
 	sprites_show();
+	posted = 0;
+}
+
+static void show(void)
+{
+	vblank_hook = vblank_show;
+	posted = 1;
+	while (posted)
+		__sleep();
 	shown = pending;
 }
 
@@ -875,11 +901,11 @@ __attribute__((minsize)) short applet_main(short player)
 		}
 #endif
 
-		show();
 		if (fade <= FADE_IN)
 		{
-			level_palettes(FADE_FULL * fade / FADE_IN);
+			fade_level = FADE_FULL * fade / FADE_IN;
 			fade++;
 		}
+		show();
 	}
 }

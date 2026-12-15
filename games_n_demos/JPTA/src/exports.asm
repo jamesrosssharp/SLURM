@@ -25,6 +25,7 @@
 	.extern load_sprite_a
 	.extern flash_copy
 	.extern vsync
+	.extern vblank_hook
 	.extern last_score
 	.extern tally
 	.extern music_start
@@ -53,9 +54,10 @@ exports:
 	dw load_sprite_h
 	dw load_sprite_a
 
-	// loader.c: the flag the vsync interrupt sets, the last game's score
-	// and the last stage's tally
+	// loader.c: the flag the vsync interrupt sets, the hook it calls, the
+	// last game's score and the last stage's tally
 	dw vsync
+	dw vblank_hook
 	dw last_score
 	dw tally
 

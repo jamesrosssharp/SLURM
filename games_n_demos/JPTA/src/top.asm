@@ -98,15 +98,42 @@ dummy_handler:
 
 // flash_handler and audio_handler are in music.asm
 
+// The vsync interrupt: sets vsync, and calls vblank_hook (loader.c) if an
+// applet has set one, to write the frame's registers in the blank. It can
+// come in the middle of the music's interrupts (music.asm lets it), so it
+// keeps every register; the hook, as C does, keeps r10 - r12.
 vsync_handler:
-	sub r13, 2
+	sub r13, 20
 	st [r13, 0], r1
-	mov r1, 1
-	st [vsync], r1
 	mov r1, 2
 	out [r0, 0x7001], r1
+	mov r1, 1
+	st [vsync], r1
+	ld r1, [vblank_hook]
+	cmp r1, 0
+	bz vsync_handler.done
+	st [r13, 2], r2
+	st [r13, 4], r3
+	st [r13, 6], r4
+	st [r13, 8], r5
+	st [r13, 10], r6
+	st [r13, 12], r7
+	st [r13, 14], r8
+	st [r13, 16], r9
+	st [r13, 18], r15
+	bl [r1, 0]
+	ld r2, [r13, 2]
+	ld r3, [r13, 4]
+	ld r4, [r13, 6]
+	ld r5, [r13, 8]
+	ld r6, [r13, 10]
+	ld r7, [r13, 12]
+	ld r8, [r13, 14]
+	ld r9, [r13, 16]
+	ld r15, [r13, 18]
+vsync_handler.done:
 	ld r1, [r13, 0]
-	add r13, 2
+	add r13, 20
 	iret
 
 

@@ -28,6 +28,13 @@ extern void load_sprite_x(short sprite, short x);
 volatile short vsync;
 volatile short flash_complete;
 
+/* An applet's, called by the vsync interrupt (top.asm) at the start of each
+ * vertical blank, to write the frame's registers there itself: the main
+ * program can be held up past the blank by the music's interrupts, but the
+ * vsync interrupt comes in the middle of those (music.asm). 0: none. Run
+ * with the interrupts off; it must keep r10-r12 (as C does). */
+void (*volatile vblank_hook)(void);
+
 /* The score at the end of the last game: the level leaves it for the game
  * over screen */
 unsigned short last_score;
@@ -59,6 +66,7 @@ void flash_dma(unsigned long from, unsigned short to, unsigned short words)
 /* Load applet n over the last one and run it, with arg; its flags back */
 static __attribute__((noinline)) short run(short n, short arg)
 {
+	vblank_hook = 0;	/* not into the last applet's code, as it's loaded over */
 	flash_copy(APPLET_FLASH(n), APPLET_BASE / 2, APPLET_WORDS);
 	return (*(const applet_main_t*)APPLET_BASE)(arg);
 }

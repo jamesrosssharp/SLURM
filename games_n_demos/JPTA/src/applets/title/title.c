@@ -111,13 +111,52 @@ static const signed char sine[256] = {
 #define BG_TOP		16
 #define SHIELD_LAYER	(1 | (0 << 4) | (3 << 8))	/* on, colours 0-15, 32 tiles a row */
 
+static short shield_x, shield_y;	/* X and Y for the next frame */
+
 static void shield_layer(short sx, short sy)
 {
+	shield_x = (sx & (SHIELD_W - 1)) + 32 + 16 - BG_LEFT;
+	shield_y = (sy & (SHIELD_H - 1)) + 16 - BG_TOP;
+}
+
+/*
+ * Each frame (the shield, the sprites and, while it fades out, the
+ * colours) goes out from the vsync interrupt (vblank_hook, loader.c),
+ * at the start of the blank: the main program can be held up past the
+ * blank by the music's interrupts, and the shield written late tore.
+ * frame_post() hands it the frame and waits until it's out.
+ */
+extern void (*volatile vblank_hook)(void);
+static volatile short posted;
+static short fade_level = -1;	/* the colours' for the frame; -1: as they are */
+
+static void vblank_show(void)
+{
+	if (!posted)
+		return;
+	if (fade_level >= 0)
+	{
+		__out(0x5d22, colour_dim(title_palette[0], fade_level));
+		load_palette_dim(title_palette, PAL_TITLE * 16, 32, fade_level);
+		load_palette_dim(shield_palette, PAL_SHIELD * 16, 32, fade_level);
+		load_palette_dim(shield_bg_palette, 0, 16, fade_level);
+		fade_level = -1;
+	}
 	__out(0x5d00, SHIELD_LAYER);
-	__out(0x5d01, (sx & (SHIELD_W - 1)) + 32 + 16 - BG_LEFT);
-	__out(0x5d02, (sy & (SHIELD_H - 1)) + 16 - BG_TOP);
+	__out(0x5d01, shield_x);
+	__out(0x5d02, shield_y);
 	__out(0x5d03, TITLE_SHIELD_MAP - 16 - 1);
 	__out(0x5d04, TITLE_SHIELD_RAM);
+	sprites_show();
+	posted = 0;
+}
+
+static void frame_post(void)
+{
+	vblank_hook = vblank_show;
+	posted = 1;
+	while (posted)
+		__sleep();
 }
 
 /* From 'from' at frame 0 to 'to' at frame n, fast then slowing to a stop */
@@ -267,24 +306,16 @@ short applet_main(short arg)
 				   CHAIN_W, CHAIN_H, PAL_TITLE);
 		}
 		draw_wide(TITLE_ART_RAM, TITLE_X, title_y, TITLE_W, TITLE_H, PAL_TITLE);
-		frame_wait();
 		shield_layer(sx, sy);
-		sprites_show();
-
 		if (fade)
-		{
-			short level = FADE_FULL - FADE_FULL * fade / FADE_OUT;
-
-			__out(0x5d22, colour_dim(title_palette[0], level));
-			load_palette_dim(title_palette, PAL_TITLE * 16, 32, level);
-			load_palette_dim(shield_palette, PAL_SHIELD * 16, 32, level);
-			load_palette_dim(shield_bg_palette, 0, 16, level);
-			if (fade++ == FADE_OUT)
-				break;
-		}
+			fade_level = FADE_FULL - FADE_FULL * fade / FADE_OUT;
+		frame_post();
+		if (fade && fade++ == FADE_OUT)
+			break;
 	}
 
 	/* off the screen before the game copies its own over them */
+	vblank_hook = 0;
 	sprites_begin();
 	frame_wait();
 	__out(0x5d00, 0);
