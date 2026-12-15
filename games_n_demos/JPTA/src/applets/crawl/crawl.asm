@@ -1,6 +1,8 @@
 // crawl.asm: drawing the opening crawl's rows (crawl.c), a row of the text
 // at a time: its bits spread out to a byte a pixel (crawl_expand), then
-// read back at the row's size into the 4 bpp picture (crawl_span).
+// read back at the row's size into the 4 bpp picture (crawl_span). The
+// pictures are in the upper bank: written with st.ex, at their byte
+// addresses there.
 
 	.section text
 
@@ -33,10 +35,11 @@ crawl_expand.nib:
 	bnz	crawl_expand.word
 	ret
 
-// void crawl_span(unsigned short* last, const struct crawl_row* row,
+// void crawl_span(unsigned short last, const struct crawl_row* row,
 //		   const unsigned char* exp);
 //
-// A row of the picture, from the right: 'last' is its last word. The row
+// A row of the picture, from the right: 'last' is its last word's byte
+// address in the upper bank. The row
 // (struct crawl_row, crawl.c) gives
 //
 //	 0 step_lo	a pixel to the left, in the text, 16.16 (negative)
@@ -84,7 +87,7 @@ crawl_span.word:
 	add	r3, r5
 	adc	r2, r6
 	and	r8, r7
-	st	[r4, 0], r8
+	st.ex	[r4], r8
 	sub	r4, 2
 	sub	r10, 1
 	bnz	crawl_span.word
@@ -127,9 +130,20 @@ crawl_clear:
 	bnz	crawl_clear
 	ret
 
+// void crawl_clear_ex(unsigned short dst, short words);	(words > 0)
+//
+// dst: a byte address in the upper bank
+crawl_clear_ex:
+	st.ex	[r4], r0
+	add	r4, 2
+	sub	r5, 1
+	bnz	crawl_clear_ex
+	ret
+
 	.global crawl_expand
 	.global crawl_span
 	.global crawl_copy_ex
 	.global crawl_or_ex
 	.global crawl_clear
+	.global crawl_clear_ex
 	.end

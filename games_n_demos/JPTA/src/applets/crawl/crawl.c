@@ -17,9 +17,13 @@
  * The text's rows are in video memory (the upper bank, read with ld.ex),
  * where the title art goes afterwards: there isn't room for them here.
  *
- * The rows are drawn from the top down straight after the vertical blank:
- * the top ones are narrow and quick, so the drawing stays ahead of the
- * picture going out to the screen, and one picture is enough.
+ * There are two pictures, there too (written with st.ex): one is shown
+ * while the other is drawn, and the vsync interrupt swaps them
+ * (vblank_hook, loader.c). Drawing the crawl takes more than half a frame
+ * (and more again with the music's interrupts in the middle of it), so
+ * the beam would catch up with the drawing of a single picture, and on the
+ * hardware the rows it caught flashed. A frame that takes too long shows
+ * the last one for another frame instead.
  *
  * The stars are in the top corners of the picture, which the text never
  * reaches, and each column of a word of them there is a sprite 4 pixels
@@ -28,7 +32,7 @@
  * black, or the corners, with every star of every sprite, would be
  * crowded with them.
  *
- * All of it is in KAKADU_RAM. The
+ * The rest is at the top of KAKADU_RAM. The
  * music (INTRO.IT) starts with the crawl and plays on, while the title
  * screen loads, into it.
  */
@@ -47,12 +51,14 @@ struct crawl_row {
 };
 
 void crawl_expand(const unsigned short* src, unsigned char* dst, short words, const unsigned short* nib);
-void crawl_span(unsigned short* last, const struct crawl_row* row, const unsigned char* exp);
+void crawl_span(unsigned short last, const struct crawl_row* row, const unsigned char* exp);	/* last: EX() */
 void crawl_copy_ex(unsigned short* dst, unsigned short src, short words);	/* src: in the upper bank */
 void crawl_or_ex(unsigned short* dst, unsigned short src, short words);
 void crawl_clear(unsigned short* dst, short words);
+void crawl_clear_ex(unsigned short dst, short words);	/* dst: EX() */
 
 #define PTR(w)		((void*)((unsigned short)(w) * 2u))	/* word address to pointer */
+#define EX(w)		((unsigned short)((w) - 0x8000u) * 2u)	/* word address to st.ex's in the upper bank */
 #define FB_STRIDE	64		/* words a row of the picture */
 #define FB_LEFT		((SCREEN_W - 256) / 2)	/* the picture on the screen */
 #define FB_WORDS	(CRAWL_ROWS * FB_STRIDE)
@@ -81,7 +87,6 @@ static const unsigned short* const zt = PTR(CRAWL_ZT);
 static const struct crawl_row* const rows = PTR(CRAWL_TAB);
 static const unsigned short* const nib = PTR(CRAWL_NIB);
 static const unsigned short* const text_index = PTR(CRAWL_INDEX);
-static unsigned short* const fb = PTR(CRAWL_FB);
 static unsigned char* const exp_buf = PTR(CRAWL_EXP);
 static unsigned short* const tmp = PTR(CRAWL_TMP);
 static unsigned char* const dirty = PTR(CRAWL_DIRTY);
@@ -108,13 +113,16 @@ static unsigned short dim(unsigned short rgb, short level)
 	return (r * level / 15) << 8 | (g * level / 15) << 4 | (b * level / 15);
 }
 
-/* The crawl's picture, the rows first to last of it */
-static void draw_picture(short first, short last)
+/* The pictures' word addresses: 0 has the stars the star sprites show */
+static const unsigned short pictures[2] = { CRAWL_FB, CRAWL_FB2 };
+
+/* A picture of the crawl, the rows first to last of it */
+static void draw_picture(unsigned short pic, short first, short last)
 {
 	short k;
 
 	for (k = 0; k < 4; k++)
-		sprite_raw4(CRAWL_FB + first * FB_STRIDE + k * 16, FB_LEFT + k * 64, CRAWL_TOP + first,
+		sprite_raw4(pic + first * FB_STRIDE + k * 16, FB_LEFT + k * 64, CRAWL_TOP + first,
 			    64, last - first + 1, PAL_CRAWL);
 }
 
@@ -161,13 +169,15 @@ static void twinkle(short t, short level)
 
 /*
  * The crawl at 'scroll' (1/32 rows of the text past the bottom of the
- * screen): screen row i shows the text's rows from where it starts to
- * where the row under it starts.
+ * screen), into picture p: screen row i shows the text's rows from where
+ * it starts to where the row under it starts. dirty[i] has bit p set while
+ * row i of picture p has text in it.
  */
-static void draw_crawl(short scroll)
+static void draw_crawl(short scroll, short p)
 {
 	const struct crawl_row* row = rows;
-	unsigned short* line = fb;
+	unsigned short line = pictures[p];
+	unsigned char bit = 1 << p;
 	short next = (scroll - (short)zt[0]) >> CRAWL_Z_SHIFT;
 	short i;
 
@@ -202,13 +212,13 @@ static void draw_crawl(short scroll)
 		if (src)
 		{
 			crawl_expand(src, EXP, CRAWL_ROW_WORDS, nib);
-			crawl_span(line + FB_STRIDE / 2 + row->n / 2 - 1, row, EXP);
-			dirty[i] = 1;
+			crawl_span(EX(line + FB_STRIDE / 2 + row->n / 2 - 1), row, EXP);
+			dirty[i] |= bit;
 		}
-		else if (dirty[i])
+		else if (dirty[i] & bit)
 		{
-			crawl_clear(line + FB_STRIDE / 2 - row->n / 2, row->n);
-			dirty[i] = 0;
+			crawl_clear_ex(EX(line + FB_STRIDE / 2 - row->n / 2), row->n);
+			dirty[i] &= ~bit;
 		}
 	}
 }
@@ -229,7 +239,7 @@ static void draw_intro(void)
 		{
 			flash_copy(INTRO_FLASH + (line * 8 + r) * INTRO_ROW_WORDS, CRAWL_TMP, INTRO_ROW_WORDS);
 			crawl_expand(tmp, EXP, INTRO_ROW_WORDS, nib);
-			crawl_span(fb + (INTRO_ROW + line * INTRO_PITCH + r + 1) * FB_STRIDE - 1, &flat, EXP);
+			crawl_span(EX(CRAWL_FB + (INTRO_ROW + line * INTRO_PITCH + r + 1) * FB_STRIDE - 1), &flat, EXP);
 		}
 }
 
@@ -237,13 +247,41 @@ static void draw_intro(void)
 static void intro_frame(void)
 {
 	sprites_begin();
-	draw_picture(INTRO_ROW, INTRO_ROW + (INTRO_LINES - 1) * INTRO_PITCH + 7);
+	draw_picture(CRAWL_FB, INTRO_ROW, INTRO_ROW + (INTRO_LINES - 1) * INTRO_PITCH + 7);
 	frame_end();
+}
+
+/*
+ * Each frame of the crawl (its sprites, so which picture, and the stars'
+ * colours) goes out from the vsync interrupt (vblank_hook, loader.c), at
+ * the start of the blank: the main program can be held up past the blank
+ * by the music's interrupts. frame_post() hands it the frame and waits
+ * until it's out.
+ */
+extern void (*volatile vblank_hook)(void);
+static volatile short posted;
+static short twinkle_t, twinkle_level;
+
+static void vblank_show(void)
+{
+	if (!posted)
+		return;
+	twinkle(twinkle_t, twinkle_level);
+	sprites_show();
+	posted = 0;
+}
+
+static void frame_post(void)
+{
+	vblank_hook = vblank_show;
+	posted = 1;
+	while (posted)
+		__sleep();
 }
 
 short applet_main(short arg)
 {
-	short i, t, flags = 0;
+	short i, t, flags = 0, p;
 	short scroll, end;
 
 	__out(0x5d22, 0);			/* black */
@@ -279,11 +317,12 @@ short applet_main(short arg)
 		}
 	}
 
-	/* The crawl: the picture empty again, and the row buffer (the
-	 * intro's rows were wider than the crawl's) */
+	/* The crawl: both pictures empty but for the stars, and the row
+	 * buffer (the intro's rows were wider than the crawl's) */
 	sprites_begin();
 	frame_end();
 	flash_copy(CRAWL_FB_FLASH, CRAWL_FB, FB_WORDS);
+	flash_copy(CRAWL_FB_FLASH, CRAWL_FB2, FB_WORDS);
 	crawl_clear((unsigned short*)exp_buf, (EXP_PAD * 2 + 256) / 2);
 	for (i = 0; i < CRAWL_ROWS; i++)
 		dirty[i] = 0;
@@ -294,17 +333,22 @@ short applet_main(short arg)
 	/* until the last row of the text has gone past the top */
 	end = (CRAWL_TEXT_ROWS << CRAWL_Z_SHIFT) + zt[0];
 	scroll = -(1 << CRAWL_Z_SHIFT);
+	p = 0;				/* the picture drawn, then shown */
 	for (t = 0; scroll < end + (STARS_AFTER + FADE_OUT) * SPEED; t++, scroll += SPEED)
 	{
 		short after = (scroll - end) / SPEED;	/* frames since the text went */
 
-		twinkle(t, after < STARS_AFTER ? 15 : (STARS_AFTER + FADE_OUT - after) * 15 / FADE_OUT);
+		if (scroll < end)
+		{
+			p ^= 1;			/* not the one on the screen */
+			draw_crawl(scroll, p);
+		}
+		twinkle_t = t;
+		twinkle_level = after < STARS_AFTER ? 15 : (STARS_AFTER + FADE_OUT - after) * 15 / FADE_OUT;
 		sprites_begin();
 		draw_stars();
-		draw_picture(0, CRAWL_ROWS - 1);
-		frame_end();
-		if (scroll < end)
-			draw_crawl(scroll);
+		draw_picture(pictures[p], 0, CRAWL_ROWS - 1);
+		frame_post();
 		if (skip_pressed())
 		{
 			flags = APPLET_SKIPPED;
@@ -314,6 +358,7 @@ short applet_main(short arg)
 
 done:
 	/* off the screen: the title loads its own pictures over this */
+	vblank_hook = 0;
 	sprites_off();
 	return flags;
 }

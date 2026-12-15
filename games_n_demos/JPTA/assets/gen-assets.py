@@ -1877,11 +1877,17 @@ with open("song.h", "w") as f:
 		f.write("\t{ 0x%xUL, %dUL, %dUL, %dUL },\n" % (flash_word(off), ln, ln, ln))
 	f.write("};\n\n#endif\n")
 
-# The crawl's memory (word addresses): its picture at the top of
-# KAKADU_RAM, the tables and the text under it, then room for drawing.
-CRAWL_FB = 0x8000 - CRAWL_ROWS * FB_STRIDE
+# The crawl's memory (word addresses). Its two pictures (one shown while
+# the other is drawn) are in video memory under the text, in the upper
+# bank, free until the title loads: the one with the stars (CRAWL_FB) in
+# TILESET1, the other in TILESET0. The room for drawing, then the tables
+# and the text, are at the top of KAKADU_RAM.
+CRAWL_FB = TILESET1
+CRAWL_FB2 = TILESET0
+if CRAWL_FB + CRAWL_ROWS * FB_STRIDE > CRAWL_TEXT_RAM or CRAWL_FB2 + CRAWL_ROWS * FB_STRIDE > CRAWL_FB:
+	tmx2bg.fail("the crawl's pictures overlap each other or the text")
 CRAWL_EXP_BYTES = 8 + INTRO_W + 8		# a row, a byte a pixel, with zeros each side
-CRAWL_EXP = CRAWL_FB - CRAWL_EXP_BYTES // 2
+CRAWL_EXP = 0x8000 - CRAWL_EXP_BYTES // 2
 CRAWL_TMP = CRAWL_EXP - CRAWL_ROW_WORDS
 CRAWL_DIRTY = CRAWL_TMP - (CRAWL_ROWS + 1) // 2
 CRAWL_DATA = CRAWL_DIRTY - len(crawl_data)
@@ -1975,10 +1981,11 @@ with open("crawl.h", "w") as f:
 		f.write(" *\t%s\n" % line)
 	f.write(" */\n\n")
 	f.write("/* The picture: CRAWL_ROWS rows of the screen from CRAWL_TOP, 256 pixels\n")
-	f.write(" * (64 words) a row at 4 bpp, at word address CRAWL_FB; to start with,\n")
-	f.write(" * CRAWL_FB_FLASH (the stars in its corners, see STAR_*) */\n")
+	f.write(" * (64 words) a row at 4 bpp, at word addresses CRAWL_FB and CRAWL_FB2 (in\n")
+	f.write(" * the upper bank: written with st.ex); to start with, CRAWL_FB_FLASH (the\n")
+	f.write(" * stars in its corners, see STAR_*) */\n")
 	f.write("#define CRAWL_TOP\t%d\n#define CRAWL_ROWS\t%d\n" % (CRAWL_TOP, CRAWL_ROWS))
-	f.write("#define CRAWL_FB\t0x%04x\n" % CRAWL_FB)
+	f.write("#define CRAWL_FB\t0x%04x\n#define CRAWL_FB2\t0x%04x\n" % (CRAWL_FB, CRAWL_FB2))
 	f.write("#define CRAWL_FB_FLASH\t0x%xUL\n\n" % flash_word(crawl_offsets[2]))
 	f.write("/* Copy CRAWL_DATA_WORDS words from CRAWL_DATA_FLASH to CRAWL_DATA (word\n")
 	f.write(" * addresses): the tables and the text, at these places in it */\n")
