@@ -1035,22 +1035,26 @@ for y in range(CRAWL_TOP, 240):
 	step = (-du * 256) & 0xffffffff		# 16.16, going left a pixel
 	crawl_tab += [step & 0xffff, step >> 16, u0, n, col * 0x1111]
 
-# The stars: the corners of the crawl's picture are outside the text (the
-# top rows are narrow), so the stars are drawn there, and each of the
-# columns of words STAR_COLS by STAR_ROWS rows there is also a sprite 4
-# pixels wide, put about the screen by the program (crawl.c).
+# The stars: a background layer behind the crawl's sprites (as sprites
+# they took more of each line's time than the hardware has, and the
+# crawl's sprites flashed). STAR_TILES tiles, each with a star or two, and
+# a map of the screen with one of them, or none (0xff), in each place.
 import random
 rng = random.Random(1977)
-STAR_ROWS = 60
-STAR_COLS = list(range(0, 12)) + list(range(52, 64))
-for i in range(STAR_ROWS):
-	half = crawl_tab[5 * i + 3] // 2
-	if 32 - half <= STAR_COLS[11] or 32 + half > STAR_COLS[12]:
-		tmx2bg.fail("the crawl: row %d of the text covers the stars" % i)
-fb_init = [0] * (CRAWL_ROWS * FB_STRIDE)
-for c in STAR_COLS:
-	for row in rng.sample(range(STAR_ROWS), 3):
-		fb_init[row * FB_STRIDE + c] = rng.choice(STAR_COLOURS) << (4 * rng.randrange(4))
+STAR_TILES = 16
+star_tiles = []
+for t in range(STAR_TILES):
+	idx = [0] * 256
+	for _ in range(1 if t < 12 else 2):
+		idx[rng.randrange(256)] = rng.choice(STAR_COLOURS)
+	star_tiles.append(tuple(idx))
+star_map = [0xff] * (32 * 16)
+for cy in range(15):
+	for cx in range(20):
+		if rng.random() < 0.6:
+			star_map[cy * 32 + cx] = rng.randrange(STAR_TILES)
+STAR_MAP_PAD = 16 + 1		# the layer is set up a row and a word before the map (picture_on())
+star_block = [0xffff] * STAR_MAP_PAD + [star_map[i] | star_map[i + 1] << 8 for i in range(0, len(star_map), 2)]
 
 # A nibble of the text (left pixel in bit 3) to 4 bytes, a pixel each, 15
 # where it is set: for drawing a row (crawl.asm)
@@ -1491,8 +1495,11 @@ for pc in PICTURES30:
 		for v in pc["lyric_words"]:
 			bundle += bytes((v & 0xff, v >> 8))
 crawl_offsets = []
-for block in (crawl_data, intro_data, fb_init, crawl_text):
+for block in (crawl_data, intro_data, None, crawl_text):
 	crawl_offsets.append(len(bundle))
+	if block is None:		# the stars: their tiles, then their map
+		bundle += screen_pack(star_tiles)
+		block = star_block
 	for v in block:
 		bundle += bytes((v & 0xff, v >> 8))
 
@@ -1886,6 +1893,11 @@ CRAWL_FB = TILESET1
 CRAWL_FB2 = TILESET0
 if CRAWL_FB + CRAWL_ROWS * FB_STRIDE > CRAWL_TEXT_RAM or CRAWL_FB2 + CRAWL_ROWS * FB_STRIDE > CRAWL_FB:
 	tmx2bg.fail("the crawl's pictures overlap each other or the text")
+# The stars' tiles and map, after the second picture
+CRAWL_STARS = 0xb000
+CRAWL_STARS_WORDS = STAR_TILES // 16 * 1024 + len(star_block)
+if CRAWL_STARS < CRAWL_FB2 + CRAWL_ROWS * FB_STRIDE or CRAWL_STARS + CRAWL_STARS_WORDS > CRAWL_FB:
+	tmx2bg.fail("the crawl's stars overlap its pictures")
 CRAWL_EXP_BYTES = 8 + INTRO_W + 8		# a row, a byte a pixel, with zeros each side
 CRAWL_EXP = 0x8000 - CRAWL_EXP_BYTES // 2
 CRAWL_TMP = CRAWL_EXP - CRAWL_ROW_WORDS
@@ -1982,11 +1994,15 @@ with open("crawl.h", "w") as f:
 	f.write(" */\n\n")
 	f.write("/* The picture: CRAWL_ROWS rows of the screen from CRAWL_TOP, 256 pixels\n")
 	f.write(" * (64 words) a row at 4 bpp, at word addresses CRAWL_FB and CRAWL_FB2 (in\n")
-	f.write(" * the upper bank: written with st.ex); to start with, CRAWL_FB_FLASH (the\n")
-	f.write(" * stars in its corners, see STAR_*) */\n")
+	f.write(" * the upper bank: written with st.ex) */\n")
 	f.write("#define CRAWL_TOP\t%d\n#define CRAWL_ROWS\t%d\n" % (CRAWL_TOP, CRAWL_ROWS))
-	f.write("#define CRAWL_FB\t0x%04x\n#define CRAWL_FB2\t0x%04x\n" % (CRAWL_FB, CRAWL_FB2))
-	f.write("#define CRAWL_FB_FLASH\t0x%xUL\n\n" % flash_word(crawl_offsets[2]))
+	f.write("#define CRAWL_FB\t0x%04x\n#define CRAWL_FB2\t0x%04x\n\n" % (CRAWL_FB, CRAWL_FB2))
+	f.write("/* The stars, a background layer: copy CRAWL_STARS_WORDS words from\n")
+	f.write(" * CRAWL_STARS_FLASH to CRAWL_STARS, the tile set; the map (32 tiles a row,\n")
+	f.write(" * 16 rows, 0xff: none) is at CRAWL_STARS_MAP */\n")
+	f.write("#define CRAWL_STARS_FLASH\t0x%xUL\n" % flash_word(crawl_offsets[2]))
+	f.write("#define CRAWL_STARS\t0x%04x\n#define CRAWL_STARS_WORDS\t%d\n" % (CRAWL_STARS, CRAWL_STARS_WORDS))
+	f.write("#define CRAWL_STARS_MAP\t0x%04x\n\n" % (CRAWL_STARS + STAR_TILES // 16 * 1024 + STAR_MAP_PAD))
 	f.write("/* Copy CRAWL_DATA_WORDS words from CRAWL_DATA_FLASH to CRAWL_DATA (word\n")
 	f.write(" * addresses): the tables and the text, at these places in it */\n")
 	f.write("#define CRAWL_DATA_FLASH\t0x%xUL\n" % flash_word(crawl_offsets[0]))
@@ -2020,8 +2036,4 @@ with open("crawl.h", "w") as f:
 	f.write("/* Colours: the text's 1 to TEXT_COLOURS, dim to bright, and the stars'\n")
 	f.write(" * STAR_COLOUR0 on */\n")
 	f.write("#define TEXT_COLOURS\t%d\n#define STAR_COLOUR0\t%d\n\n" % (TEXT_COLOURS, STAR_COLOURS[0]))
-	f.write("/* Star pictures, 4 pixels wide and STAR_ROWS tall, at STAR_COLS columns\n")
-	f.write(" * of words of the picture's top rows: from word 0, and from STAR_COL2 */\n")
-	f.write("#define STAR_ROWS\t%d\n#define STAR_COLS\t%d\n#define STAR_COL2\t%d\n\n"
-		% (STAR_ROWS, len(STAR_COLS), STAR_COLS[12]))
 	f.write("#endif\n")

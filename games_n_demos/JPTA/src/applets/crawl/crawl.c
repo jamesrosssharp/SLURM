@@ -25,12 +25,11 @@
  * hardware the rows it caught flashed. A frame that takes too long shows
  * the last one for another frame instead.
  *
- * The stars are in the top corners of the picture, which the text never
- * reaches, and each column of a word of them there is a sprite 4 pixels
- * wide, put about the screen behind the picture. They twinkle. The sprites
- * have a palette of their own: in the picture's the stars' colours are
- * black, or the corners, with every star of every sprite, would be
- * crowded with them.
+ * The stars are background layer 0 (behind the sprites), tiles with a
+ * star or two in them, in video memory after the second picture
+ * (CRAWL_STARS). They twinkle. They were sprites once, but with the
+ * crawl's on the same lines they came close to the time the sprite
+ * hardware has for a line; now the crawl's four sprites are all there is.
  *
  * The rest is at the top of KAKADU_RAM. The
  * music (INTRO.IT) starts with the crawl and plays on, while the title
@@ -56,6 +55,7 @@ void crawl_copy_ex(unsigned short* dst, unsigned short src, short words);	/* src
 void crawl_or_ex(unsigned short* dst, unsigned short src, short words);
 void crawl_clear(unsigned short* dst, short words);
 void crawl_clear_ex(unsigned short dst, short words);	/* dst: EX() */
+void load_sprite_a(short sprite, short a);	/* sprite.asm */
 
 #define PTR(w)		((void*)((unsigned short)(w) * 2u))	/* word address to pointer */
 #define EX(w)		((unsigned short)((w) - 0x8000u) * 2u)	/* word address to st.ex's in the upper bank */
@@ -63,6 +63,8 @@ void crawl_clear_ex(unsigned short dst, short words);	/* dst: EX() */
 #define FB_LEFT		((SCREEN_W - 256) / 2)	/* the picture on the screen */
 #define FB_WORDS	(CRAWL_ROWS * FB_STRIDE)
 #define EXP_PAD		8		/* zero bytes each side of the row */
+#define BG_LEFT		24		/* screen (0, 0) in background raster coordinates (screen.c) */
+#define BG_TOP		16
 
 #define PALETTE		0x5e00		/* the colours, from 0 */
 #define COL(c)		(PAL_CRAWL * 16 + (c))
@@ -80,8 +82,6 @@ void crawl_clear_ex(unsigned short dst, short words);	/* dst: EX() */
 #define SPEED		8		/* 1/32 rows of the text a frame */
 #define STARS_AFTER	90		/* frames of stars after the text has gone */
 #define FADE_OUT	32		/* then they fade, over this many */
-
-#define STAR_SPRITES	56
 
 static const unsigned short* const zt = PTR(CRAWL_ZT);
 static const struct crawl_row* const rows = PTR(CRAWL_TAB);
@@ -113,7 +113,7 @@ static unsigned short dim(unsigned short rgb, short level)
 	return (r * level / 15) << 8 | (g * level / 15) << 4 | (b * level / 15);
 }
 
-/* The pictures' word addresses: 0 has the stars the star sprites show */
+/* The pictures' word addresses */
 static const unsigned short pictures[2] = { CRAWL_FB, CRAWL_FB2 };
 
 /* A picture of the crawl, the rows first to last of it */
@@ -126,31 +126,9 @@ static void draw_picture(unsigned short pic, short first, short last)
 			    64, last - first + 1, PAL_CRAWL);
 }
 
-/* 0 to n - 1, from a random 16 bits */
-#define RANGE(r, n)	((short)(((unsigned long)(r) * (n)) >> 16))
-
-/* The star sprites: from a seed, so they are in the same places each frame */
-static void draw_stars(void)
-{
-	unsigned short seed = 1977;
-	short i;
-
-	for (i = 0; i < STAR_SPRITES; i++)
-	{
-		short x, y, c;
-
-		seed = seed * 25173 + 13849;
-		x = RANGE(seed, SCREEN_W - 4);
-		seed = seed * 25173 + 13849;
-		y = RANGE(seed, SCREEN_H - STAR_ROWS);
-		seed = seed * 25173 + 13849;
-		c = RANGE(seed, STAR_COLS);
-		c = c < STAR_COLS / 2 ? c : STAR_COL2 + c - STAR_COLS / 2;
-		sprite_raw4(CRAWL_FB + c, x, y, 4, STAR_ROWS, PAL_STARS);
-	}
-}
-
 /* The stars' colours, twinkling, at level/15 of their brightness */
+static unsigned short star_rgb[4];	/* for the next frame, vblank_show() */
+
 static void twinkle(short t, short level)
 {
 	short k;
@@ -163,7 +141,7 @@ static void twinkle(short t, short level)
 		if (g > 15)
 			g = 15;
 		g = g * level / 15;
-		__out(PALETTE + PAL_STARS * 16 + STAR_COLOUR0 + k, g << 8 | g << 4 | g);
+		star_rgb[k] = g << 8 | g << 4 | g;
 	}
 }
 
@@ -252,27 +230,40 @@ static void intro_frame(void)
 }
 
 /*
- * Each frame of the crawl (its sprites, so which picture, and the stars'
- * colours) goes out from the vsync interrupt (vblank_hook, loader.c), at
- * the start of the blank: the main program can be held up past the blank
- * by the music's interrupts. frame_post() hands it the frame and waits
- * until it's out.
+ * Each frame of the crawl (which picture, and the stars' colours) goes out
+ * from the vsync interrupt (vblank_hook, loader.c), at the start of the
+ * blank: the main program can be held up past the blank by the music's
+ * interrupts. The crawl's four sprites are set up once (their places
+ * never change), and each frame the interrupt writes only their picture
+ * addresses, worked out from shown: as little as it can, since a whole
+ * sprite went black now and then, with the music playing, when it wrote
+ * all of each sprite's registers from screen.c's tables. frame_post()
+ * hands it the frame and waits until it's out.
  */
 extern void (*volatile vblank_hook)(void);
 static volatile short posted;
-static short twinkle_t, twinkle_level;
+static volatile unsigned short shown;	/* the picture's word address */
 
 static void vblank_show(void)
 {
+	unsigned short a;
+	short k;
+
 	if (!posted)
 		return;
-	twinkle(twinkle_t, twinkle_level);
-	sprites_show();
+	for (k = 0; k < 4; k++)
+		__out(PALETTE + PAL_STARS * 16 + STAR_COLOUR0 + k, star_rgb[k]);
+	a = shown;
+	load_sprite_a(0, a);
+	load_sprite_a(1, a + 16);
+	load_sprite_a(2, a + 32);
+	load_sprite_a(3, a + 48);
 	posted = 0;
 }
 
-static void frame_post(void)
+static void frame_post(unsigned short pic)
 {
+	shown = pic;
 	vblank_hook = vblank_show;
 	posted = 1;
 	while (posted)
@@ -292,11 +283,11 @@ short applet_main(short arg)
 	}
 	prev_keys = __in(0x1001);		/* a key held from before doesn't count */
 
-	/* The tables and the text, and the picture empty but for the stars
-	 * (unseen: their colours are black) */
+	/* The tables, the text and the stars, and the picture empty */
 	flash_copy(CRAWL_DATA_FLASH, CRAWL_DATA, CRAWL_DATA_WORDS);
 	flash_copy(CRAWL_TEXT_FLASH, CRAWL_TEXT_RAM, CRAWL_TEXT_WORDS);
-	flash_copy(CRAWL_FB_FLASH, CRAWL_FB, FB_WORDS);
+	flash_copy(CRAWL_STARS_FLASH, CRAWL_STARS, CRAWL_STARS_WORDS);
+	crawl_clear_ex(EX(CRAWL_FB), FB_WORDS);
 	crawl_clear(tmp, CRAWL_ROW_WORDS + (EXP_PAD * 2 + 256) / 2);	/* and the row after it */
 
 	/* A long time ago... */
@@ -317,18 +308,33 @@ short applet_main(short arg)
 		}
 	}
 
-	/* The crawl: both pictures empty but for the stars, and the row
-	 * buffer (the intro's rows were wider than the crawl's) */
+	/* The crawl: both pictures empty, and the row buffer (the intro's
+	 * rows were wider than the crawl's) */
 	sprites_begin();
 	frame_end();
-	flash_copy(CRAWL_FB_FLASH, CRAWL_FB, FB_WORDS);
-	flash_copy(CRAWL_FB_FLASH, CRAWL_FB2, FB_WORDS);
+	crawl_clear_ex(EX(CRAWL_FB), FB_WORDS);
+	crawl_clear_ex(EX(CRAWL_FB2), FB_WORDS);
 	crawl_clear((unsigned short*)exp_buf, (EXP_PAD * 2 + 256) / 2);
 	for (i = 0; i < CRAWL_ROWS; i++)
 		dirty[i] = 0;
 	for (i = 1; i <= TEXT_COLOURS; i++)
 		__out(PALETTE + COL(i), dim(TEXT_RGB, i * 15 / TEXT_COLOURS));
 	music_start(SONG_INTRO);
+
+	/* The crawl's sprites: their places, for good (draw_picture()'s
+	 * order: sprite k shows the picture's words 16 k on) */
+	sprites_begin();
+	draw_picture(pictures[0], 0, CRAWL_ROWS - 1);
+	frame_end();
+
+	/* The stars' layer on (their colours black until the first frame),
+	 * set up as picture_on() sets up a layer; the other layer off */
+	__out(0x5d00, 1 | (PAL_STARS << 4) | (3 << 8));	/* on, colours 16 * PAL_STARS, 32 tiles a row */
+	__out(0x5d01, 32 + 16 - BG_LEFT);
+	__out(0x5d02, 16 - BG_TOP);
+	__out(0x5d03, CRAWL_STARS_MAP - 16 - 1);
+	__out(0x5d04, CRAWL_STARS);
+	__out(0x5d05, 0);
 
 	/* until the last row of the text has gone past the top */
 	end = (CRAWL_TEXT_ROWS << CRAWL_Z_SHIFT) + zt[0];
@@ -343,12 +349,8 @@ short applet_main(short arg)
 			p ^= 1;			/* not the one on the screen */
 			draw_crawl(scroll, p);
 		}
-		twinkle_t = t;
-		twinkle_level = after < STARS_AFTER ? 15 : (STARS_AFTER + FADE_OUT - after) * 15 / FADE_OUT;
-		sprites_begin();
-		draw_stars();
-		draw_picture(pictures[p], 0, CRAWL_ROWS - 1);
-		frame_post();
+		twinkle(t, after < STARS_AFTER ? 15 : (STARS_AFTER + FADE_OUT - after) * 15 / FADE_OUT);
+		frame_post(pictures[p]);
 		if (skip_pressed())
 		{
 			flags = APPLET_SKIPPED;
@@ -360,5 +362,7 @@ done:
 	/* off the screen: the title loads its own pictures over this */
 	vblank_hook = 0;
 	sprites_off();
+	__out(0x5d00, 0);
+	__out(0x5d05, 0);
 	return flags;
 }
