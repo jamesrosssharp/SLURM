@@ -96,6 +96,10 @@ void frame_end(void);		/* show them at the next vertical blank */
 void frame_wait(void);		/* or: wait for the vertical blank, */
 void sprites_show(void);	/* then show them */
 void sprites_off(void);		/* none, from the next vertical blank */
+/* The frame being built: n_sprites, their registers (for an applet that
+ * writes them itself, title.c) */
+extern unsigned short shadow_x[], shadow_y[], shadow_h[], shadow_a[];
+extern short n_sprites;
 #define FADE_FULL	16	/* the brightest level of a fade */
 void load_palette_dim(const unsigned short* pal, short first, short n, short level);
 unsigned short colour_dim(unsigned short rgb, short level);	/* 0xRGB at level/FADE_FULL */

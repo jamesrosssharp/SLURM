@@ -21,9 +21,9 @@ extern volatile short vsync;	/* set by the vsync interrupt (top.asm) */
 
 #define MAX_SPRITES	64
 
-static unsigned short shadow_x[MAX_SPRITES], shadow_y[MAX_SPRITES];
-static unsigned short shadow_h[MAX_SPRITES], shadow_a[MAX_SPRITES];
-static short n_sprites;		/* in the frame being built */
+unsigned short shadow_x[MAX_SPRITES], shadow_y[MAX_SPRITES];	/* jpta.h */
+unsigned short shadow_h[MAX_SPRITES], shadow_a[MAX_SPRITES];
+short n_sprites;		/* in the frame being built */
 static short n_shown;		/* enabled in the hardware */
 
 /* The width field counts 4 per 3 pixels at 5 bpp (the last pixel's count) */

@@ -36,6 +36,11 @@
 #include "title.h"
 #include "music.h"
 
+void load_sprite_x(short sprite, short x);	/* sprite.asm */
+void load_sprite_y(short sprite, short y);
+void load_sprite_h(short sprite, short h);
+void load_sprite_a(short sprite, short a);
+
 #define PART_W		48	/* the widest a 5 bpp sprite can be */
 
 #define CHAIN_X		4	/* the left chain's x; the right one is as far in from the right */
@@ -99,56 +104,109 @@ static const signed char sine[256] = {
 #define SWAY_Y_STEP	3
 
 /*
- * The shields, moved left by sx and up by sy: background layer 0, in
- * colours 0-15 (shield_bg_palette), 32 tiles a row, written in the vertical
- * blank. The map is the shield's tiles over and over, so moving it by a
- * whole shield changes nothing: X and Y move it by less than one. As
- * kakadu.c's set_layer() places a layer, the map starts a row and a word
- * early, and X and Y are moved on to match, so that every column on the
- * screen is read from inside its row.
- */
-#define BG_LEFT		24	/* screen (0, 0) in background raster coordinates */
-#define BG_TOP		16
-#define SHIELD_LAYER	(1 | (0 << 4) | (3 << 8))	/* on, colours 0-15, 32 tiles a row */
-
-static short shield_x, shield_y;	/* X and Y for the next frame */
-
-static void shield_layer(short sx, short sy)
-{
-	shield_x = (sx & (SHIELD_W - 1)) + 32 + 16 - BG_LEFT;
-	shield_y = (sy & (SHIELD_H - 1)) + 16 - BG_TOP;
-}
-
-/*
- * Each frame (the shield, the sprites and, while it fades out, the
- * colours) goes out from the vsync interrupt (vblank_hook, loader.c),
+ * Each frame goes out from the vsync interrupt (vblank_hook, loader.c),
  * at the start of the blank: the main program can be held up past the
  * blank by the music's interrupts, and the shield written late tore.
  * frame_post() hands it the frame and waits until it's out.
+ *
+ * The interrupt does as little as it can (as the crawl's does, crawl.c):
+ * on hardware, with the music playing, sprites flashed now and then while
+ * it wrote every register of every sprite from screen.c's tables, and
+ * "PRESS A" still did while it moved from slot to slot (as the credits'
+ * parts before it came and went) and was turned on and off. So each
+ * sprite has a slot of its own (*_SLOT; a part off the screen leaves its
+ * slot turned off, and the rest stay where they are), "PRESS A" blinks by
+ * its address alone (BLANK_RAM when it's off), and the main loop works
+ * out which of their
+ * registers have changed since the last frame (hw_*: what the hardware
+ * has) and lists just those, with the shield's X and Y and, while it fades,
+ * the colours (worked out here, with no division in the interrupt). Most
+ * frames that is a handful of writes.
  */
+/* The slots, bottom first: the credits' lines, CREDIT_PARTS each, and
+ * "PRESS A"; or (choosing) the boxers, "CHOOSE PLAYER" and the name; then
+ * the chains, a pair a row; then the title */
+#define CREDIT_PARTS	4		/* credit_w[] up to 4 * PART_W */
+#define PRESS_SLOT	(2 * CREDIT_PARTS)	/* two lines on a card at most */
+#define JOHN_SLOT	0
+#define PETE_SLOT	1
+#define CHOOSE_SLOT	2		/* 3 parts */
+#define NAME_SLOT	5
+#define VAR_SLOTS	(PRESS_SLOT + 2)
+#define CHAIN_SLOTS	(2 * ((SCREEN_H + CHAIN_H - 1) / CHAIN_H))
+#define TITLE_SLOTS	((TITLE_W + PART_W - 1) / PART_W)
+#define SLOTS		(VAR_SLOTS + CHAIN_SLOTS + TITLE_SLOTS)
+#define SPRITE_EN	(1 << 10)	/* in X */
+
+/* "PRESS A" off: WORD_H empty rows (of SPRITE_ROW words), in KAKADU_RAM
+ * below the title's pictures (TITLE_BG_RAM) */
+#define BLANK_RAM	0x4000
+#define BLANK_WORDS	(WORD_H * SPRITE_ROW)
+#if BLANK_RAM + BLANK_WORDS > TITLE_BG_RAM
+#error "the blank picture overlaps the title's"
+#endif
+
+#define MAX_WRITES	(SLOTS * 4 + 2 + 1 + 32 + 32 + 16)
+
 extern void (*volatile vblank_hook)(void);
 static volatile short posted;
-static short fade_level = -1;	/* the colours' for the frame; -1: as they are */
+static unsigned short w_port[MAX_WRITES], w_val[MAX_WRITES];
+static short n_writes;
+static unsigned short hw_x[SLOTS], hw_y[SLOTS], hw_h[SLOTS], hw_a[SLOTS];
 
 static void vblank_show(void)
 {
+	short i, n;
+
 	if (!posted)
 		return;
-	if (fade_level >= 0)
-	{
-		__out(0x5d22, colour_dim(title_palette[0], fade_level));
-		load_palette_dim(title_palette, PAL_TITLE * 16, 32, fade_level);
-		load_palette_dim(shield_palette, PAL_SHIELD * 16, 32, fade_level);
-		load_palette_dim(shield_bg_palette, 0, 16, fade_level);
-		fade_level = -1;
-	}
-	__out(0x5d00, SHIELD_LAYER);
-	__out(0x5d01, shield_x);
-	__out(0x5d02, shield_y);
-	__out(0x5d03, TITLE_SHIELD_MAP - 16 - 1);
-	__out(0x5d04, TITLE_SHIELD_RAM);
-	sprites_show();
+	n = n_writes;
+	for (i = 0; i < n; i++)
+		__out(w_port[i], w_val[i]);
 	posted = 0;
+}
+
+static void put(unsigned short port, unsigned short val)
+{
+	w_port[n_writes] = port;
+	w_val[n_writes] = val;
+	n_writes++;
+}
+
+/* The sprites drawn so far fill out to 'slot' with sprites turned off */
+static void pad_to(short slot)
+{
+	while (n_sprites < slot)
+		shadow_x[n_sprites++] = 0;
+}
+
+/* The registers of the frame's sprites that the hardware doesn't have */
+static void sprites_changed(void)
+{
+	short i;
+
+	for (i = 0; i < SLOTS; i++)
+	{
+		if (shadow_x[i] != hw_x[i])
+			put(0x5000 + i, hw_x[i] = shadow_x[i]);
+		if (!(shadow_x[i] & SPRITE_EN))
+			continue;	/* off: the rest can stay as they are */
+		if (shadow_y[i] != hw_y[i])
+			put(0x5100 + i, hw_y[i] = shadow_y[i]);
+		if (shadow_h[i] != hw_h[i])
+			put(0x5200 + i, hw_h[i] = shadow_h[i]);
+		if (shadow_a[i] != hw_a[i])
+			put(0x5300 + i, hw_a[i] = shadow_a[i]);
+	}
+}
+
+/* n colours to the list, from colour 'first', at 'level' */
+static void put_colours(const unsigned short* pal, short first, short n, short level)
+{
+	short i;
+
+	for (i = 0; i < n; i++)
+		put(0x5e00 + first + i, colour_dim(pal[i], level));
 }
 
 static void frame_post(void)
@@ -157,6 +215,27 @@ static void frame_post(void)
 	posted = 1;
 	while (posted)
 		__sleep();
+	n_writes = 0;
+}
+
+/*
+ * The shields, moved left by sx and up by sy: background layer 0, in
+ * colours 0-15 (shield_bg_palette), 32 tiles a row, set up once: each
+ * frame, only X and Y go out in the vertical blank. The map is the
+ * shield's tiles over and over, so moving it by a whole shield changes
+ * nothing: X and Y move it by less than one. As
+ * kakadu.c's set_layer() places a layer, the map starts a row and a word
+ * early, and X and Y are moved on to match, so that every column on the
+ * screen is read from inside its row.
+ */
+#define BG_LEFT		24	/* screen (0, 0) in background raster coordinates */
+#define BG_TOP		16
+#define SHIELD_LAYER	(1 | (0 << 4) | (3 << 8))	/* on, colours 0-15, 32 tiles a row */
+
+static void shield_layer(short sx, short sy)
+{
+	put(0x5d01, (sx & (SHIELD_W - 1)) + 32 + 16 - BG_LEFT);
+	put(0x5d02, (sy & (SHIELD_H - 1)) + 16 - BG_TOP);
 }
 
 /* From 'from' at frame 0 to 'to' at frame n, fast then slowing to a stop */
@@ -175,11 +254,14 @@ static short ease_in(short from, short to, short i, short n)
 	return from + (short)((long)(to - from) * i * i / ((long)n * n));
 }
 
-/* A picture wider than a sprite, as sprites side by side */
-static void draw_wide(unsigned short addr, short x, short y, short w, short h, short pal)
+/* A picture wider than a sprite, as sprites side by side, from 'slot' on:
+ * each part has its own slot, whether the parts before it are on the
+ * screen or not */
+static void draw_wide(short slot, unsigned short addr, short x, short y, short w, short h, short pal)
 {
 	while (w > 0)
 	{
+		pad_to(slot++);
 		sprite_raw(addr, x, y, w > PART_W ? PART_W : w, h, pal);
 		addr += PART_W / 3;
 		x += PART_W;
@@ -199,6 +281,7 @@ short applet_main(short arg)
 	short choosing = 0;	/* A pressed: choosing a player */
 	short rise = 0;		/* frames since, up to RISE */
 	short card = 0, card_t = 0;	/* the credits' card, and frames into it */
+	short i;
 
 	__out(0x5d22, title_palette[0]);	/* the screen's background */
 	load_palette((const short*)title_palette, PAL_TITLE * 16, 32);
@@ -210,6 +293,25 @@ short applet_main(short arg)
 	flash_copy(TITLE_SHIELD_FLASH, TITLE_SHIELD_RAM, TITLE_SHIELD_WORDS);
 	__out(0x5d05, 0);	/* no layer 1 */
 	music_start(SONG_INTRO);
+
+	for (i = 0; i < BLANK_WORDS; i++)
+		((unsigned short*)(BLANK_RAM * 2u))[i] = 0;
+
+	/* The sprites' slots all off, and the shield's layer, but for X and
+	 * Y (each frame's), set up: hw_* has what the hardware has */
+	frame_wait();
+	for (i = 0; i < SLOTS; i++)
+	{
+		load_sprite_x(i, 0);
+		load_sprite_y(i, 0);
+		load_sprite_h(i, 0);
+		load_sprite_a(i, 0);
+	}
+	__out(0x5d01, 32 + 16 - BG_LEFT);
+	__out(0x5d02, 16 - BG_TOP);
+	__out(0x5d03, TITLE_SHIELD_MAP - 16 - 1);
+	__out(0x5d04, TITLE_SHIELD_RAM);
+	__out(0x5d00, SHIELD_LAYER);
 
 	while (1)
 	{
@@ -261,12 +363,15 @@ short applet_main(short arg)
 		bob += BOB_STEP;
 		if (choosing)
 		{
+			pad_to(JOHN_SLOT);
 			sprite_raw(JOHN_BOXER_ADDR, JOHN_BOXER_X, player == PLAYER_JOHN ? bob_y : boxer_y,
 				   JOHN_BOXER_W, JOHN_BOXER_H, player == PLAYER_JOHN ? PAL_TITLE : PAL_SHIELD);
+			pad_to(PETE_SLOT);
 			sprite_raw(PETE_BOXER_ADDR, PETE_BOXER_X, player == PLAYER_PETE ? bob_y : boxer_y,
 				   PETE_BOXER_W, PETE_BOXER_H, player == PLAYER_PETE ? PAL_TITLE : PAL_SHIELD);
-			draw_wide(WORD_CHOOSE_ADDR, MIDDLE - WORD_CHOOSE_W / 2, boxer_y - CHOOSE_ABOVE,
+			draw_wide(CHOOSE_SLOT, WORD_CHOOSE_ADDR, MIDDLE - WORD_CHOOSE_W / 2, boxer_y - CHOOSE_ABOVE,
 				  WORD_CHOOSE_W, WORD_H, PAL_TITLE);
+			pad_to(NAME_SLOT);
 			if (player == PLAYER_JOHN)
 				sprite_raw(WORD_JOHN_ADDR, JOHN_BOXER_X + (JOHN_BOXER_W - WORD_JOHN_W) / 2,
 					   boxer_y - NAME_ABOVE, WORD_JOHN_W, WORD_H, PAL_TITLE);
@@ -287,7 +392,7 @@ short applet_main(short arg)
 			else
 				dx = ease_in(0, -CREDIT_OFF, card_t - CREDIT_FLY - CREDIT_HOLD, CREDIT_FLY);
 			for (i = 0; i < n; i++)
-				draw_wide(credit_addr[first + i], MIDDLE - credit_w[first + i] / 2 + dx,
+				draw_wide(i * CREDIT_PARTS, credit_addr[first + i], MIDDLE - credit_w[first + i] / 2 + dx,
 					  CREDIT_Y - n * LINE_GAP / 2 + i * LINE_GAP, credit_w[first + i], WORD_H, PAL_TITLE);
 			if (++card_t == CREDIT_TIME)
 			{
@@ -295,20 +400,31 @@ short applet_main(short arg)
 				if (++card == CREDIT_CARDS)
 					card = 0;
 			}
-			/* and "PRESS A", flashing */
-			if (t < CHAIN_SPEED * CHAIN_FRAMES * 2 / 3)
-				draw_wide(WORD_PRESS_ADDR, MIDDLE - WORD_PRESS_W / 2, PRESS_Y, WORD_PRESS_W, WORD_H, PAL_TITLE);
+			/* and "PRESS A", flashing: blank when it's off */
+			draw_wide(PRESS_SLOT, t < CHAIN_SPEED * CHAIN_FRAMES * 2 / 3 ? WORD_PRESS_ADDR : BLANK_RAM,
+				  MIDDLE - WORD_PRESS_W / 2, PRESS_Y, WORD_PRESS_W, WORD_H, PAL_TITLE);
 		}
 		for (y0 = 0; y0 < SCREEN_H; y0 += CHAIN_H)
 		{
+			pad_to(VAR_SLOTS + y0 / CHAIN_H * 2);
 			sprite_raw(CHAIN_ADDR + frame * CHAIN_FRAME_WORDS, chain_x, y0, CHAIN_W, CHAIN_H, PAL_TITLE);
+			pad_to(VAR_SLOTS + y0 / CHAIN_H * 2 + 1);
 			sprite_raw(CHAIN_ADDR + frame * CHAIN_FRAME_WORDS, SCREEN_W - CHAIN_W - chain_x, y0,
 				   CHAIN_W, CHAIN_H, PAL_TITLE);
 		}
-		draw_wide(TITLE_ART_RAM, TITLE_X, title_y, TITLE_W, TITLE_H, PAL_TITLE);
+		draw_wide(VAR_SLOTS + CHAIN_SLOTS, TITLE_ART_RAM, TITLE_X, title_y, TITLE_W, TITLE_H, PAL_TITLE);
+		pad_to(SLOTS);
+		sprites_changed();
 		shield_layer(sx, sy);
 		if (fade)
-			fade_level = FADE_FULL - FADE_FULL * fade / FADE_OUT;
+		{
+			short level = FADE_FULL - FADE_FULL * fade / FADE_OUT;
+
+			put(0x5d22, colour_dim(title_palette[0], level));
+			put_colours(title_palette, PAL_TITLE * 16, 32, level);
+			put_colours(shield_palette, PAL_SHIELD * 16, 32, level);
+			put_colours(shield_bg_palette, 0, 16, level);
+		}
 		frame_post();
 		if (fade && fade++ == FADE_OUT)
 			break;
@@ -316,9 +432,9 @@ short applet_main(short arg)
 
 	/* off the screen before the game copies its own over them */
 	vblank_hook = 0;
-	sprites_begin();
 	frame_wait();
 	__out(0x5d00, 0);
-	sprites_show();
+	for (i = 0; i < SLOTS; i++)
+		load_sprite_x(i, 0);
 	return player == PLAYER_PETE ? APPLET_PETE : 0;
 }
