@@ -95,8 +95,12 @@ __sleep:
 	ret	
 
 dummy_handler:
+	sub r13, 2
+	st [r13, 0], r1
 	mov r1, 0xffff
 	out [r0, 0x7001], r1
+	ld r1, [r13, 0]
+	add r13, 2
 	iret
 
 g_audio:
@@ -105,18 +109,25 @@ g_vsync:
 	dw 0
 
 vsync_handler:
-	
+	sub r13, 2
+	st [r13, 0], r1
 	mov r1, 0x2
 	out [r0, 0x7001], r1
 	mov r1, 1
 	st [g_vsync], r1
+	ld r1, [r13, 0]
+	add r13, 2
 	iret
 
 audio_handler:
+	sub r13, 2
+	st [r13, 0], r1
 	mov r1, 0x4
 	out [r0, 0x7001], r1
 	mov r1, 1
 	st [g_audio], r1
+	ld r1, [r13, 0]
+	add r13, 2
 	iret
 
 
